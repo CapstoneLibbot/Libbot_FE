@@ -335,7 +335,7 @@ export default function DispatchWorkflowPage() {
     if (!draft) return
     if (mode === 'INITIAL_POSE') {
       await setInitialPose(runtimeId, draft, leaseId)
-      setNotice('Đã gửi vị trí ban đầu. Đang chờ định vị.')
+      setNotice('Đã gửi vị trí ban đầu. Robot sẽ chờ định vị ổn định rồi tự quay về điểm WAIT/PARK.')
     } else {
       const response = await sendNavigationGoal(runtimeId, draft, leaseId)
       setNotice(`Điểm đích điều hướng ${response.commandId.slice(0, 8)} đã được chấp nhận.`)
@@ -447,7 +447,7 @@ export default function DispatchWorkflowPage() {
                 <button type="button" disabled={!isReal} onClick={() => { setMode('INITIAL_POSE'); setDraft(null) }} className={`${buttonClass} px-2 text-xs ${mode === 'INITIAL_POSE' ? 'bg-[#087f9a] text-white' : 'bg-[#14272f] text-[#9fb1b8]'}`}>Vị trí ban đầu</button>
                 <button type="button" onClick={() => { setMode('GOAL'); setDraft(null) }} className={`${buttonClass} px-2 text-xs ${mode === 'GOAL' ? 'bg-[#087f9a] text-white' : 'bg-[#14272f] text-[#9fb1b8]'}`}>Điểm đích điều hướng</button>
               </div>
-              <p className="mt-3 text-xs leading-5 text-[#8da3ab]">Nhấp lên bản đồ 2D để đặt điểm. Kéo để xác định hướng.</p>
+              <p className="mt-3 text-xs leading-5 text-[#8da3ab]">Đặt đúng vị trí và hướng hiện tại của robot trên bản đồ. Sau khi định vị ổn định, robot sẽ tự quay về điểm WAIT/PARK.</p>
               {draft && (
                 <div className="mt-3 grid grid-cols-2 gap-1 rounded-md bg-[#172d36] p-2 font-mono text-xs">
                   <strong className="col-span-2 text-[#faad37]">Vị trí đã chọn</strong>
