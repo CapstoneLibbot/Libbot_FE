@@ -3,13 +3,42 @@ import { ArrowLeft, Check, QrCode } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import { apiErrorMessage, createJob, getDispatchWorkflows } from '@/features/dispatch/api'
 import type { DispatchWorkflow } from '@/features/dispatch/types'
-import { apiClient, getRobotRuntimes, getSavedMapEndpoints, type SavedMapEndpoint } from '@/features/maps/api/runtimeApi'
+import { apiClient, getRobotRuntimes } from '@/features/maps/api/runtimeApi'
 import type { RobotRuntime } from '@/features/maps/types/runtime'
-import { shelfApi, type InventoryShelfRecord } from '@/lib/shelfApi'
+import { listInventoryShelvesOnMap, shelfApi, type InventoryShelfOnMapRecord } from '@/lib/shelfApi'
 
 type MapDetails = { id: string; name: string; floorId: string | null; status: string }
+type InventoryShelfOption = InventoryShelfOnMapRecord & { issue: string | null }
 
 const fieldClass = 'h-10 w-full border border-[#d7d9e2] bg-white px-3 text-sm text-[#252933] outline-none focus:border-primary'
+
+function shelfEndpointIssue(
+  startEndpoint: InventoryShelfOnMapRecord['startEndpoint'],
+  endEndpoint: InventoryShelfOnMapRecord['endEndpoint'],
+  mapId: string,
+) {
+  if (!startEndpoint || !endEndpoint) return 'Kệ cần có điểm đầu và điểm cuối đang hoạt động trên bản đồ này.'
+  if (!startEndpoint.isActive || !endEndpoint.isActive || startEndpoint.mapId !== mapId || endEndpoint.mapId !== mapId) {
+    return 'Điểm điều hướng của kệ không thuộc bản đồ đang hoạt động hoặc đã bị tạm ngưng.'
+  }
+
+  const values = [startEndpoint.positionX, startEndpoint.positionY, startEndpoint.theta,
+    endEndpoint.positionX, endEndpoint.positionY, endEndpoint.theta]
+  if (!values.every(Number.isFinite)) return 'Tọa độ điểm điều hướng của kệ không hợp lệ.'
+  if (startEndpoint.id === endEndpoint.id) return null
+
+  const dx = endEndpoint.positionX - startEndpoint.positionX
+  const dy = endEndpoint.positionY - startEndpoint.positionY
+  const length = Math.sqrt(dx * dx + dy * dy)
+  const yawDifference = Math.atan2(
+    Math.sin(startEndpoint.theta - endEndpoint.theta),
+    Math.cos(startEndpoint.theta - endEndpoint.theta),
+  )
+  const forward = dx * Math.cos(startEndpoint.theta) + dy * Math.sin(startEndpoint.theta)
+  return length < 0.02 || Math.abs(yawDifference) > 0.1 || Math.abs(forward) > 0.05
+    ? 'Hai điểm của kệ cần nằm ngang và cùng hướng để robot quét dọc kệ.'
+    : null
+}
 
 function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
   const navigate = useNavigate()
@@ -17,7 +46,7 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
   const [runtimes, setRuntimes] = useState<RobotRuntime[]>([])
   const [runtimeId, setRuntimeId] = useState('')
   const [map, setMap] = useState<MapDetails | null>(null)
-  const [shelves, setShelves] = useState<InventoryShelfRecord[]>([])
+  const [shelfOptions, setShelfOptions] = useState<InventoryShelfOption[]>([])
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [name, setName] = useState('Kiểm kê kệ sách')
   const [description, setDescription] = useState('Quét mã QR ở cả hai tầng của từng kệ được chọn.')
@@ -63,7 +92,7 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     let active = true
     setMap(null)
-    setShelves([])
+    setShelfOptions([])
     setSelectedIds([])
     if (!activeMapId) {
       if (!loading && runtimeId) setError('Môi trường robot đã chọn chưa có bản đồ hoạt động. Hãy kích hoạt bản đồ và đợi telemetry mới trước khi tạo nhiệm vụ kiểm kê.')
@@ -72,19 +101,14 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
 
     const loadMapAndShelves = async () => {
       try {
-        const [mapResponse, allShelves, mapEndpoints, allShelfLevels] = await Promise.all([
+        const [mapResponse, allShelfLevels] = await Promise.all([
           apiClient.get<MapDetails>(`/maps/${encodeURIComponent(activeMapId)}`),
-          shelfApi.listInventoryShelves(),
-          getSavedMapEndpoints(activeMapId),
           shelfApi.listInventoryShelfLevels(),
         ])
         if (!active) return
         const mapDetails = mapResponse.data
-        const mapEndpointIds = new Set(mapEndpoints.filter((endpoint: SavedMapEndpoint) => endpoint.isActive).map((endpoint) => endpoint.id))
-        const allAisles = await shelfApi.listInventoryAisles(mapDetails.floorId)
-        const floorAisleIds = new Set(allAisles
-          .filter((aisle) => aisle.status.toLowerCase() === 'active')
-          .map((aisle) => aisle.id))
+        const shelvesOnMap = await listInventoryShelvesOnMap(activeMapId, mapDetails.floorId)
+        if (!active) return
         const activeLevelsByShelf = allShelfLevels
           .filter((level) => level.status.toLowerCase() === 'active')
           .reduce((byShelf, level) => {
@@ -93,15 +117,23 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
             byShelf.set(level.shelfId, levels)
             return byShelf
           }, new Map<string, number[]>())
-        const readyShelfIds = new Set(Array.from(activeLevelsByShelf.entries())
-          .filter(([, levels]) => levels.length === 2 && levels.includes(1) && levels.includes(2))
-          .map(([shelfId]) => shelfId))
         setMap(mapDetails)
-        setShelves(allShelves.filter((shelf) => floorAisleIds.has(shelf.aisleId)
-          && shelf.status.toLowerCase() === 'active'
-          && readyShelfIds.has(shelf.id)
-          && mapEndpointIds.has(shelf.startEndpointId)
-          && mapEndpointIds.has(shelf.endEndpointId)))
+        setShelfOptions(shelvesOnMap
+          .map((shelfOnMap) => {
+            const { shelf, aisle, startEndpoint, endEndpoint } = shelfOnMap
+            const activeLevels = activeLevelsByShelf.get(shelf.id) ?? []
+            const endpointIssue = shelfEndpointIssue(startEndpoint, endEndpoint, activeMapId)
+            const issue = shelf.status.toLowerCase() !== 'active'
+              ? 'Kệ đang tạm ngưng.'
+              : aisle?.status.toLowerCase() !== 'active'
+                ? 'Lối đi của kệ đang tạm ngưng.'
+                : endpointIssue
+                  ? endpointIssue
+                  : activeLevels.length !== 2 || !activeLevels.includes(1) || !activeLevels.includes(2)
+                    ? 'Kệ cần có đúng hai tầng đang hoạt động: tầng 1 và tầng 2.'
+                    : null
+            return { ...shelfOnMap, issue }
+          }))
         setError('')
       } catch (cause) {
         if (active) setError(apiErrorMessage(cause, 'Không thể tải danh sách kệ trên bản đồ đang hoạt động.'))
@@ -111,10 +143,13 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
     return () => { active = false }
   }, [activeMapId, loading, runtimeId])
 
-  const orderedShelves = useMemo(() => [...shelves].sort((left, right) => left.name.localeCompare(right.name)), [shelves])
+  const orderedShelves = useMemo(
+    () => [...shelfOptions].sort((left, right) => left.shelf.name.localeCompare(right.shelf.name)),
+    [shelfOptions],
+  )
   const selectedShelves = selectedIds
-    .map((id) => orderedShelves.find((shelf) => shelf.id === id))
-    .filter((shelf): shelf is InventoryShelfRecord => shelf !== undefined)
+    .map((id) => orderedShelves.find((option) => option.shelf.id === id))
+    .filter((option): option is InventoryShelfOption => option !== undefined && option.issue === null)
 
   const toggleShelf = (shelfId: string) => {
     setSelectedIds((current) => current.includes(shelfId)
@@ -129,7 +164,7 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
       setError('Hãy chọn robot đang kết nối với bản đồ hoạt động đã gắn tầng.')
       return
     }
-    if (!selectedIds.length) {
+    if (!selectedShelves.length) {
       setError('Hãy chọn ít nhất một kệ để kiểm kê.')
       return
     }
@@ -151,7 +186,7 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
           map_id: activeMapId,
           floor_id: map.floorId,
           scope_type: 'SHELVES',
-          target_shelves: selectedIds,
+          target_shelves: selectedShelves.map(({ shelf }) => shelf.id),
         },
       })
       navigate(`/tasks/${job.id}`)
@@ -203,25 +238,25 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
                 <textarea maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)} className="min-h-20 w-full border border-[#d7d9e2] bg-white px-3 py-2 text-sm outline-none focus:border-primary" />
               </label>
               <div className="sm:col-span-2">
-                <p className="text-sm font-medium text-[#3f4654]">Các kệ trên bản đồ đang hoạt động</p>
-                <p className="mt-1 text-xs text-[#687386]">Mỗi kệ cần có điểm điều hướng và được cấu hình đúng hai tầng 1 và 2.</p>
+                <p className="text-sm font-medium text-[#3f4654]">Kệ thuộc tầng của bản đồ đang hoạt động</p>
+                <p className="mt-1 text-xs text-[#687386]">Kệ chưa đủ điều kiện vẫn được hiển thị kèm lý do; chỉ chọn được kệ có điểm điều hướng hoạt động và đủ tầng 1, tầng 2.</p>
                 {orderedShelves.length ? (
                   <div className="mt-3 divide-y divide-[#e9ebef] border border-[#d9dce5]">
-                    {orderedShelves.map((shelf) => (
-                      <label key={shelf.id} className="flex cursor-pointer items-center gap-3 px-3 py-3 hover:bg-[#f8f9fb]">
-                        <input type="checkbox" checked={selectedIds.includes(shelf.id)} onChange={() => toggleShelf(shelf.id)} className="h-4 w-4 accent-primary" />
-                        <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-[#252933]">{shelf.name}</span><span className="text-[11px] text-[#89909d]">{shelf.id}</span></span>
+                    {orderedShelves.map(({ shelf, issue }) => (
+                      <label key={shelf.id} className={`flex items-center gap-3 px-3 py-3 ${issue ? 'cursor-not-allowed bg-[#fafbfc]' : 'cursor-pointer hover:bg-[#f8f9fb]'}`}>
+                        <input type="checkbox" checked={selectedIds.includes(shelf.id)} disabled={!!issue} onChange={() => toggleShelf(shelf.id)} className="h-4 w-4 accent-primary disabled:opacity-40" />
+                        <span className="min-w-0 flex-1"><span className={`block text-sm font-medium ${issue ? 'text-[#687386]' : 'text-[#252933]'}`}>{shelf.name}</span><span className="text-[11px] text-[#89909d]">{issue ?? shelf.id}</span></span>
                         {selectedIds.includes(shelf.id) && <Check className="h-4 w-4 text-primary" />}
                       </label>
                     ))}
                   </div>
-                ) : <p className="mt-3 border border-dashed border-[#cfd3dd] bg-[#fbfbfc] px-4 py-6 text-center text-sm text-[#687386]">Không tìm thấy kệ hoạt động nào có điểm điều hướng và đủ tầng 1, tầng 2 trên bản đồ này.</p>}
+                ) : <p className="mt-3 border border-dashed border-[#cfd3dd] bg-[#fbfbfc] px-4 py-6 text-center text-sm text-[#687386]">Không tìm thấy kệ nào thuộc tầng của bản đồ đang hoạt động.</p>}
               </div>
               {selectedShelves.length > 0 && (
                 <div className="sm:col-span-2">
                   <p className="text-sm font-medium text-[#3f4654]">Thứ tự kiểm kê ({selectedShelves.length})</p>
                   <ol className="mt-2 divide-y divide-[#e9ebef] border border-[#d9dce5]">
-                    {selectedShelves.map((shelf, index) => <li key={shelf.id} className="flex gap-3 px-3 py-2.5 text-sm"><span className="font-semibold text-primary">{index + 1}.</span><span>{shelf.name}</span></li>)}
+                    {selectedShelves.map(({ shelf }, index) => <li key={shelf.id} className="flex gap-3 px-3 py-2.5 text-sm"><span className="font-semibold text-primary">{index + 1}.</span><span>{shelf.name}</span></li>)}
                   </ol>
                 </div>
               )}
@@ -231,7 +266,7 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
             {(workflowError || error) && <div role="alert" className="border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{workflowError || error}</div>}
             <div className="flex flex-wrap justify-between gap-3">
               <Link to="/tasks" className="inline-flex h-10 items-center gap-2 border border-[#d7d9e2] bg-white px-4 text-sm font-medium text-[#596174] hover:bg-[#f8f9fb]">Hủy</Link>
-              <button type="submit" disabled={submitting || loading || !!workflowError || !workflow || !map?.floorId || selectedRuntime?.connected !== true || selectedRuntime.stale || selectedIds.length === 0} className="inline-flex h-10 items-center gap-2 bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="submit" disabled={submitting || loading || !!workflowError || !workflow || !map?.floorId || selectedRuntime?.connected !== true || selectedRuntime.stale || selectedShelves.length === 0} className="inline-flex h-10 items-center gap-2 bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
                 {submitting ? 'Đang tạo…' : <><Check className="h-4 w-4" />Tạo nhiệm vụ</>}
               </button>
             </div>

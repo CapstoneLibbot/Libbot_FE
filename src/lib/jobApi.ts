@@ -1,4 +1,6 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5205').replace(/\/$/, '')
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5205/api')
+  .replace(/\/$/, '')
+  .replace(/\/api$/i, '')
 
 export type BackendJob = {
   id: string
@@ -63,6 +65,7 @@ export type RobotRuntime = {
   connected: boolean
   stale: boolean
   telemetry: {
+    activeMapId?: string | null
     pose: { x: number; y: number; yaw: number }
     plannedPath: { x: number; y: number }[] | null
     battery: number | null

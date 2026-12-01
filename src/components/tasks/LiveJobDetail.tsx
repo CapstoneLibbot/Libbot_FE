@@ -86,11 +86,11 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const [execution, setExecution] = useState<JobExecutionState | null>(null)
   const [events, setEvents] = useState<StepEvent[]>([])
   const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
-  const [inventoryMap, setInventoryMap] = useState<SavedRobotMapDetails | null>(null)
-  const [inventoryMapEndpoints, setInventoryMapEndpoints] = useState<SavedMapEndpoint[]>([])
-  const [inventoryMapZones, setInventoryMapZones] = useState<SavedMapZone[]>([])
-  const [inventoryMapLoading, setInventoryMapLoading] = useState(false)
-  const [inventoryMapError, setInventoryMapError] = useState<string | null>(null)
+  const [libraryMap, setLibraryMap] = useState<SavedRobotMapDetails | null>(null)
+  const [libraryMapEndpoints, setLibraryMapEndpoints] = useState<SavedMapEndpoint[]>([])
+  const [libraryMapZones, setLibraryMapZones] = useState<SavedMapZone[]>([])
+  const [libraryMapLoading, setLibraryMapLoading] = useState(false)
+  const [libraryMapError, setLibraryMapError] = useState<string | null>(null)
   const [inventoryScans, setInventoryScans] = useState<InventoryScanResult[]>([])
   const [spawnPose, setSpawnPose] = useState<RobotPose | null>(null)
   const [simulationBookTarget, setSimulationBookTarget] = useState<SimulationBookTarget | null>(null)
@@ -108,6 +108,9 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const [submittedWaitKey, setSubmittedWaitKey] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const isLibraryPatrol = workflow?.type?.toUpperCase() === 'LIBRARY_PATROL'
+  const isBookshelfInventory = workflow?.type?.toUpperCase() === 'BOOKSHELF_INVENTORY'
+  const isLibraryMapWorkflow = isBookshelfInventory || isLibraryPatrol
 
   useEffect(() => {
     let active = true
@@ -167,21 +170,28 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   }, [])
 
   useEffect(() => {
-    if (workflow?.type?.toUpperCase() !== 'BOOKSHELF_INVENTORY') {
-      setInventoryMap(null)
-      setInventoryMapEndpoints([])
-      setInventoryMapZones([])
+    if (!isLibraryMapWorkflow) {
+      setLibraryMap(null)
+      setLibraryMapEndpoints([])
+      setLibraryMapZones([])
+      setLibraryMapLoading(false)
+      setLibraryMapError(null)
       return
     }
 
     let active = true
-    setInventoryMapLoading(true)
-    setInventoryMapError(null)
+    setLibraryMap(null)
+    setLibraryMapEndpoints([])
+    setLibraryMapZones([])
+    setLibraryMapLoading(true)
+    setLibraryMapError(null)
     const loadLibraryMap = async () => {
       try {
         const maps = await getSavedMaps()
-        const selectedMap = maps.find((map) => map.name.trim().toLowerCase() === 'libotmapv4')
-        if (!selectedMap) throw new Error('Không tìm thấy map LiBotmapV4 trong database.')
+        const activeMapId = runtime?.telemetry?.activeMapId
+        const selectedMap = maps.find((map) => map.id === activeMapId)
+          ?? maps.find((map) => map.name.trim().toLowerCase() === 'libotmapv4')
+        if (!selectedMap) throw new Error('Không tìm thấy bản đồ thư viện đang hoạt động.')
 
         const [details, endpoints, zones] = await Promise.all([
           getSavedRobotMapDetails(selectedMap.id),
@@ -189,21 +199,21 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
           getSavedMapZones(selectedMap.id),
         ])
         if (!active) return
-        setInventoryMap(details)
-        setInventoryMapEndpoints(endpoints.filter((endpoint) => endpoint.isActive))
-        setInventoryMapZones(zones.filter((zone) => zone.isActive))
+        setLibraryMap(details)
+        setLibraryMapEndpoints(endpoints.filter((endpoint) => endpoint.isActive))
+        setLibraryMapZones(zones.filter((zone) => zone.isActive))
       } catch (requestError) {
         if (!active) return
-        setInventoryMap(null)
-        setInventoryMapError(requestError instanceof Error ? requestError.message : 'Không tải được map LiBotmapV4.')
+        setLibraryMap(null)
+        setLibraryMapError(requestError instanceof Error ? requestError.message : 'Không tải được bản đồ thư viện.')
       } finally {
-        if (active) setInventoryMapLoading(false)
+        if (active) setLibraryMapLoading(false)
       }
     }
 
     void loadLibraryMap()
     return () => { active = false }
-  }, [workflow?.type])
+  }, [isLibraryMapWorkflow, runtime?.telemetry?.activeMapId])
 
   useEffect(() => {
     if (workflow?.type?.toUpperCase() !== 'BOOKSHELF_INVENTORY' || !job) {
@@ -315,9 +325,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const expectedEventType = execution?.expectedEventType?.trim().toUpperCase() ?? ''
   const waitKey = `${execution?.executionId ?? ''}:${execution?.currentStep ?? ''}:${expectedEventType}`
   const waitAlreadySubmitted = submittedWaitKey === waitKey
-  const isLibraryPatrol = workflow?.type?.toUpperCase() === 'LIBRARY_PATROL'
-  const isBookshelfInventory = workflow?.type?.toUpperCase() === 'BOOKSHELF_INVENTORY'
-  const poseForMap = isBookshelfInventory ? liveRobotPose : robotPose
+  const poseForMap = isLibraryMapWorkflow ? liveRobotPose : robotPose
   const isAiScanning = isBookshelfInventory && jobInProgress && currentStep?.type.toUpperCase() === 'SCAN'
   const latestInventoryScan = inventoryScans[inventoryScans.length - 1] ?? null
   const patrolResults = events.map((event) => asRecord(event.result)).filter((result): result is Record<string, unknown> => result !== null)
@@ -498,11 +506,11 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
           <div className="flex h-full min-h-[420px] flex-col">
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#121318] px-4 py-2.5">
               <div>
-                <h2 className="text-sm font-semibold">{isBookshelfInventory ? inventoryMap?.map.name ?? 'LiBotmapV4' : 'Mô phỏng thư viện'}</h2>
+                <h2 className="text-sm font-semibold">{isLibraryMapWorkflow ? libraryMap?.map.name ?? 'Bản đồ thư viện' : 'Mô phỏng thư viện'}</h2>
                 <p className="mt-0.5 text-xs text-white/45">
-                  {isBookshelfInventory && inventoryMap
-                    ? `${(inventoryMap.grid.width * inventoryMap.grid.resolution).toFixed(1)} × ${(inventoryMap.grid.height * inventoryMap.grid.resolution).toFixed(1)} m · ${inventoryMapEndpoints.length} điểm điều hướng · vị trí robot cập nhật trực tiếp`
-                    : isBookshelfInventory ? 'Đang tải occupancy map LiBotmapV4…' : '50 × 60 m · vị trí robot được cập nhật trực tiếp'}
+                  {isLibraryMapWorkflow && libraryMap
+                    ? `${(libraryMap.grid.width * libraryMap.grid.resolution).toFixed(1)} × ${(libraryMap.grid.height * libraryMap.grid.resolution).toFixed(1)} m · ${libraryMapEndpoints.length} điểm điều hướng · vị trí robot cập nhật trực tiếp`
+                    : isLibraryMapWorkflow ? 'Đang tải occupancy map…' : '50 × 60 m · vị trí robot được cập nhật trực tiếp'}
                 </p>
               </div>
               <div className="flex min-w-0 items-center gap-3">
@@ -520,7 +528,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                   >
                     2D map
                   </button>
-                  {!isBookshelfInventory && (
+                  {!isLibraryMapWorkflow && (
                     <button
                       type="button"
                       onClick={() => setMapViewMode('gazebo3d')}
@@ -551,18 +559,18 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
               </div>
             </div>
             <div className="min-h-[340px] flex-1">
-              {isBookshelfInventory ? inventoryMap ? (
+              {isLibraryMapWorkflow ? libraryMap ? (
                 <LiveOccupancyMap
-                  grid={inventoryMap.grid}
+                  grid={libraryMap.grid}
                   robot={liveRobotPose ?? undefined}
-                  endpoints={inventoryMapEndpoints}
-                  zones={inventoryMapZones}
+                  endpoints={libraryMapEndpoints}
+                  zones={libraryMapZones}
                   showEndpoints
                   showZones
                 />
               ) : (
                 <div className="grid h-full min-h-[340px] place-items-center bg-[#101820] px-6 text-center text-sm text-white/65">
-                  {inventoryMapLoading ? 'Đang tải map LiBotmapV4 từ database…' : inventoryMapError ?? 'Không tải được map LiBotmapV4.'}
+                  {libraryMapLoading ? 'Đang tải bản đồ thư viện từ database…' : libraryMapError ?? 'Không tải được bản đồ thư viện.'}
                 </div>
               ) : mapViewMode === '2d' ? (
                 <MapViewer
