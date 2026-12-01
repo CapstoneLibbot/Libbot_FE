@@ -34,6 +34,10 @@ function normalizeStatus(value?: string | null) {
   return (value ?? 'UNKNOWN').trim().toUpperCase()
 }
 
+function isTerminalStatus(value?: string | null) {
+  return ['COMPLETED', 'SUCCEEDED', 'FAILED', 'CANCELLED'].includes(normalizeStatus(value))
+}
+
 function inventoryScanLabel(scan: InventoryScanResult) {
   const scanStatus = scan.status?.trim().toUpperCase()
   if (scanStatus === 'AMBIGUOUS') return 'Mã trùng trên nhiều tầng'
@@ -50,6 +54,24 @@ function stepIdentifier(step: BackendWorkflow['steps'][number]) {
 
 function displayName(value: string) {
   return value.toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, (character) => character.toUpperCase())
+}
+
+function patrolObservationLabel(value: string) {
+  switch (value.trim().toUpperCase()) {
+    case 'LEANING_BOOK_PRESENT':
+    case 'TILTED_CARDBOARD_BOX':
+      return 'Sách nghiêng'
+    case 'FALLEN_BOOK':
+    case 'BOOK_FALLEN':
+      return 'Sách đổ'
+    case 'OBSTACLE':
+    case 'UNKNOWN_OBSTACLE':
+      return 'Vật cản'
+    case 'WARNING':
+      return 'Cảnh báo'
+    default:
+      return 'Quan sát khác'
+  }
 }
 
 function formatTime(value?: string | null) {
@@ -79,12 +101,73 @@ function numericValue(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+type PatrolShelfSummary = {
+  shelf_name: string
+  visit_count: number
+  leaning_book_count: number
+  fallen_book_count: number
+}
+
+function patrolShelfSummaries(report: Record<string, unknown>): PatrolShelfSummary[] {
+  const stored = Array.isArray(report.visited_shelves)
+    ? report.visited_shelves.map((item) => asRecord(item)).filter((item): item is Record<string, unknown> => item !== null)
+    : []
+  if (stored.length > 0) {
+    return stored.map((item) => ({
+      shelf_name: String(item.shelf_name ?? 'Chưa xác định'),
+      visit_count: numericValue(item.visit_count) ?? 0,
+      leaning_book_count: numericValue(item.leaning_book_count) ?? 0,
+      fallen_book_count: numericValue(item.fallen_book_count) ?? 0,
+    }))
+  }
+
+  const shelves = new Map<string, PatrolShelfSummary>()
+  const getShelf = (name: string) => {
+    const shelfName = name.trim() || 'Chưa xác định'
+    const key = shelfName.toLocaleLowerCase()
+    let summary = shelves.get(key)
+    if (!summary) {
+      summary = { shelf_name: shelfName, visit_count: 0, leaning_book_count: 0, fallen_book_count: 0 }
+      shelves.set(key, summary)
+    }
+    return summary
+  }
+
+  const coverage = asRecord(report.path_coverage)
+  const paths = Array.isArray(coverage?.paths) ? coverage.paths : []
+  const pathShelfNames = new Map<string, string>()
+  for (const item of paths) {
+    const path = asRecord(item)
+    if (!path) continue
+    const shelfName = String(path.to_endpoint_name ?? 'Chưa xác định')
+    const pathId = String(path.path_id ?? '')
+    if (pathId) pathShelfNames.set(pathId, shelfName)
+    getShelf(shelfName).visit_count += 1
+  }
+
+  const observations = Array.isArray(report.observations) ? report.observations : []
+  for (const item of observations) {
+    const observation = asRecord(item)
+    if (!observation) continue
+    const category = String(observation.category ?? '').trim().toUpperCase()
+    if (!['LEANING_BOOK_PRESENT', 'TILTED_CARDBOARD_BOX', 'FALLEN_BOOK', 'BOOK_FALLEN'].includes(category)) continue
+    const pathId = String(observation.path_id ?? '')
+    const shelfName = String(observation.shelf_name ?? pathShelfNames.get(pathId) ?? 'Chưa xác định')
+    const summary = getShelf(shelfName)
+    if (category === 'LEANING_BOOK_PRESENT' || category === 'TILTED_CARDBOARD_BOX') summary.leaning_book_count += 1
+    else summary.fallen_book_count += 1
+  }
+
+  return [...shelves.values()]
+}
+
 function LiveJobDetail({ jobId }: { jobId: string }) {
   const navigate = useNavigate()
   const [job, setJob] = useState<BackendJob | null>(null)
   const [workflow, setWorkflow] = useState<BackendWorkflow | null>(null)
   const [execution, setExecution] = useState<JobExecutionState | null>(null)
   const [events, setEvents] = useState<StepEvent[]>([])
+  const [executionPollVersion, setExecutionPollVersion] = useState(0)
   const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
   const [libraryMap, setLibraryMap] = useState<SavedRobotMapDetails | null>(null)
   const [libraryMapEndpoints, setLibraryMapEndpoints] = useState<SavedMapEndpoint[]>([])
@@ -136,6 +219,9 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
         if (requests[2].status === 'fulfilled') setEvents(requests[2].value)
         if (requests[0].status === 'fulfilled'
           && (requests[1].status === 'fulfilled' || requests[2].status === 'fulfilled')) setError(null)
+
+        const executionStatus = requests[1].status === 'fulfilled' ? requests[1].value.status : null
+        if (isTerminalStatus(jobResponse.status) || isTerminalStatus(executionStatus)) return
       } catch (requestError) {
         if (active) setError(requestError instanceof Error ? requestError.message : 'Không thể kết nối backend.')
       }
@@ -148,7 +234,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
       active = false
       if (nextPoll !== undefined) window.clearTimeout(nextPoll)
     }
-  }, [jobId])
+  }, [jobId, executionPollVersion])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -327,12 +413,21 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const waitAlreadySubmitted = submittedWaitKey === waitKey
   const poseForMap = isLibraryMapWorkflow ? liveRobotPose : robotPose
   const isAiScanning = isBookshelfInventory && jobInProgress && currentStep?.type.toUpperCase() === 'SCAN'
+  const isPatrolDetecting = isLibraryPatrol && jobInProgress && currentStep?.type.toUpperCase() === 'MOVE'
   const latestInventoryScan = inventoryScans[inventoryScans.length - 1] ?? null
   const patrolResults = events.map((event) => asRecord(event.result)).filter((result): result is Record<string, unknown> => result !== null)
   const patrolReport = patrolResults
     .filter((result) => String(result.action ?? '').toUpperCase() === 'GENERATE_PATROL_REPORT')
     .map((result) => asRecord(result.data))
     .find((result) => result !== null) ?? null
+  const patrolVisitedShelves = patrolReport ? patrolShelfSummaries(patrolReport) : []
+  const patrolOtherObservations = Array.isArray(patrolReport?.observations)
+    ? patrolReport.observations
+      .map((item) => asRecord(item))
+      .filter((item): item is Record<string, unknown> => item !== null)
+      .filter((item) => !['LEANING_BOOK_PRESENT', 'TILTED_CARDBOARD_BOX', 'FALLEN_BOOK', 'BOOK_FALLEN']
+        .includes(String(item.category ?? '').trim().toUpperCase()))
+    : []
   const latestCoverage = patrolResults
     .filter((result) => String(result.action ?? '').toUpperCase() === 'UPDATE_PATH_COVERAGE')
     .map((result) => asRecord(result.data)?.coverage)
@@ -353,6 +448,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
     setActionError(null)
     try {
       await apiPost(`/api/jobs/${jobId}/start`, { runtimeId: job?.runtimeId ?? 'sim', armLeaseId })
+      setExecutionPollVersion((version) => version + 1)
     } catch (requestError) {
       setActionError(requestError instanceof Error ? requestError.message : 'Không thể khởi chạy nhiệm vụ.')
     } finally {
@@ -747,18 +843,61 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                     <div className="h-full bg-primary transition-all" style={{ width: `${Math.min(100, Math.max(0, numericValue(latestCoverage.coverage_percent) ?? 0))}%` }} />
                   </div>
                 )}
+                <div className="mt-3">
+                  <RealtimeCamera
+                    runtimeId={job?.runtimeId || 'sim'}
+                    connected={Boolean(runtime?.connected && !runtime.stale)}
+                    mappingActive={false}
+                    scanActive={isPatrolDetecting}
+                    title="Camera AI tuần tra"
+                    activityLabel="AI đang phát hiện sách nghiêng"
+                  />
+                </div>
                 {patrolReport ? (
                   <div className="mt-3 space-y-2 border-t border-[#edf0f3] pt-3 text-xs text-[#596174]">
                     <p className="font-semibold text-[#252933]">Báo cáo {String(patrolReport.report_id ?? '')}</p>
-                    <p>{numericValue(patrolReport.observation_count) ?? 0} quan sát · {numericValue(asRecord(patrolReport.path_coverage)?.covered_paths) ?? 0} đoạn đường đã đi</p>
-                    <p>Sách đổ: {numericValue(patrolReport.fallen_book_count) ?? 0} · Vật cản: {numericValue(patrolReport.obstacle_count) ?? 0} · Cảnh báo khác: {numericValue(patrolReport.warning_count) ?? 0}</p>
-                    {Array.isArray(patrolReport.observations) && patrolReport.observations.length > 0 && (
-                      <ul className="mt-2 space-y-1.5">
-                        {patrolReport.observations.map((item, index) => {
-                          const observation = asRecord(item)
-                          return <li key={String(observation?.event_id ?? index)} className="border-l-2 border-amber-400 pl-2">{String(observation?.category ?? 'Quan sát')} · {String(observation?.path_id ?? '')}</li>
-                        })}
-                      </ul>
+                    <p>{patrolVisitedShelves.length} kệ đã ghé · {numericValue(asRecord(patrolReport.path_coverage)?.covered_paths) ?? 0} đoạn đường · {numericValue(patrolReport.observation_count) ?? 0} quan sát</p>
+                    <p>Sách nghiêng: {numericValue(patrolReport.leaning_book_count) ?? 0} · Sách đổ: {numericValue(patrolReport.fallen_book_count) ?? 0} · Vật cản: {numericValue(patrolReport.obstacle_count) ?? 0} · Cảnh báo khác: {numericValue(patrolReport.warning_count) ?? 0}</p>
+                    <div className="mt-3 overflow-x-auto border border-[#e2e5eb]">
+                      <table className="w-full min-w-[390px] text-left text-[11px]">
+                        <thead className="bg-[#f5f6f8] text-[#596174]">
+                          <tr>
+                            <th className="px-2.5 py-2 font-semibold">Kệ đã đi qua</th>
+                            <th className="px-2.5 py-2 text-right font-semibold">Lượt ghé</th>
+                            <th className="px-2.5 py-2 text-right font-semibold">Sách nghiêng</th>
+                            <th className="px-2.5 py-2 text-right font-semibold">Sách đổ</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#edf0f3]">
+                          {patrolVisitedShelves.length > 0 ? patrolVisitedShelves.map((shelf, index) => (
+                            <tr key={`${shelf.shelf_name}-${index}`}>
+                              <td className="px-2.5 py-2 font-medium text-[#252933]">{shelf.shelf_name}</td>
+                              <td className="px-2.5 py-2 text-right">{shelf.visit_count}</td>
+                              <td className="px-2.5 py-2 text-right">{shelf.leaning_book_count}</td>
+                              <td className="px-2.5 py-2 text-right">{shelf.fallen_book_count}</td>
+                            </tr>
+                          )) : (
+                            <tr><td colSpan={4} className="px-2.5 py-3 text-center text-[#89909d]">Chưa có kệ nào được ghi nhận là đã đi qua.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                    {patrolOtherObservations.length > 0 && (
+                      <div className="mt-3">
+                        <h3 className="mb-1.5 font-semibold text-[#252933]">Vật cản và cảnh báo trên lộ trình</h3>
+                        <ul className="space-y-1.5">
+                          {patrolOtherObservations.map((observation, index) => {
+                            const category = String(observation.category ?? '')
+                            const isObstacle = ['OBSTACLE', 'UNKNOWN_OBSTACLE'].includes(category.trim().toUpperCase())
+                            return <li key={String(observation.event_id ?? index)} className="border-l-2 border-amber-400 pl-2">
+                              {patrolObservationLabel(category)}
+                              {isObstacle
+                                ? ` · Từ ${String(observation.from_endpoint_name ?? 'Chưa xác định')} đến ${String(observation.to_endpoint_name ?? 'Chưa xác định')}`
+                                : ` · Kệ: ${String(observation.shelf_name ?? 'Chưa xác định')}`}
+                            </li>
+                          })}
+                        </ul>
+                      </div>
                     )}
                   </div>
                 ) : <p className="mt-2 text-xs text-[#89909d]">Báo cáo và các quan sát sẽ hiển thị khi robot tuần tra xong.</p>}

@@ -8,6 +8,8 @@ type RealtimeCameraProps = {
   connected: boolean
   mappingActive: boolean
   scanActive?: boolean
+  title?: string
+  activityLabel?: string
   latestScan?: { barcode: string; known: boolean; misplaced: boolean; status?: string } | null
 }
 
@@ -16,6 +18,8 @@ export default function RealtimeCamera({
   connected,
   mappingActive,
   scanActive = false,
+  title = 'Camera AI quét barcode',
+  activityLabel = 'AI đang tìm QR/barcode',
   latestScan = null,
 }: RealtimeCameraProps) {
   const [attempt, setAttempt] = useState(0)
@@ -37,7 +41,7 @@ export default function RealtimeCamera({
     >
       <div className="flex items-center justify-between gap-3 border-b border-[#d9dce5] px-4 py-3">
         <div>
-          <h3 className="text-sm font-semibold text-[#252933]">Camera AI quét barcode</h3>
+          <h3 className="text-sm font-semibold text-[#252933]">{title}</h3>
           <p className="mt-0.5 text-xs text-[#747b8b]">IMX500 · video trực tiếp</p>
         </div>
 
@@ -95,7 +99,7 @@ export default function RealtimeCamera({
         {connected && !failed && scanActive && (
           <div className="pointer-events-none absolute inset-x-8 inset-y-10 border border-dashed border-cyan-300/80 shadow-[0_0_0_999px_rgba(8,15,22,0.16)]">
             <span className="absolute -top-5 left-0 bg-cyan-400 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-950">
-              AI đang tìm QR/barcode
+              {activityLabel}
             </span>
             <span className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 animate-pulse bg-emerald-300/90 shadow-[0_0_10px_rgba(110,231,183,0.9)]" />
           </div>

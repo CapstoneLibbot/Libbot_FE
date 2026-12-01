@@ -40,15 +40,28 @@ export interface InventoryReportResult {
   totalMisplaced: number
   totalMissing: number
   totalUnknown?: number
+  visualCheckStatus?: 'COMPLETED' | 'PARTIAL' | 'UNAVAILABLE' | 'NOT_RUN'
+  totalLeaningBookDetections?: number
   details?: InventoryReportDetails
   createdAtUtc?: string
 }
 
 export interface InventoryReportDetails {
+  visual_check_status?: 'COMPLETED' | 'PARTIAL' | 'UNAVAILABLE' | 'NOT_RUN'
   shelves?: {
     shelf_id: string
     shelf_code: string
+    visual_check_status?: 'COMPLETED' | 'PARTIAL' | 'UNAVAILABLE' | 'NOT_RUN'
+    leaning_book_count?: number
     levels: { shelf_level_id: string; level_number: number; scanned_qr_codes: string[] }[]
+  }[]
+  leaning_book_observations?: {
+    observation_id: string
+    shelf_id: string
+    shelf_code: string
+    confidence: number
+    tilt_degrees: number
+    observed_at_utc: string
   }[]
   misplaced_qr_codes?: string[]
   missing_qr_codes?: string[]
