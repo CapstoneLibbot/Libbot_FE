@@ -56,11 +56,8 @@ function displayName(value: string) {
   return value.toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, (character) => character.toUpperCase())
 }
 
-function patrolObservationLabel(value: string) {
+function patrolEvidenceLabel(value: string) {
   switch (value.trim().toUpperCase()) {
-    case 'LEANING_BOOK_PRESENT':
-    case 'TILTED_CARDBOARD_BOX':
-      return 'Sách nghiêng'
     case 'FALLEN_BOOK':
     case 'BOOK_FALLEN':
       return 'Sách đổ'
@@ -72,6 +69,46 @@ function patrolObservationLabel(value: string) {
     default:
       return 'Quan sát khác'
   }
+}
+
+function patrolReportStatusLabel(value: unknown) {
+  switch (String(value ?? '').trim().toUpperCase()) {
+    case 'COMPLETED': return 'Hoàn tất'
+    case 'PARTIAL': return 'Hoàn tất một phần'
+    case 'FAILED': return 'Thất bại'
+    default: return 'Chưa rõ'
+  }
+}
+
+type PatrolEvidenceRecord = Record<string, unknown> & {
+  evidence_id?: string
+  object_key?: string | null
+  category?: string | null
+  observed_at?: string | null
+}
+
+function PatrolEvidenceThumbnail({ jobId, evidence }: { jobId: string; evidence: PatrolEvidenceRecord }) {
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
+  useEffect(() => {
+    const evidenceId = evidence.evidence_id
+    if (!evidenceId || !evidence.object_key) return
+    let active = true
+    void apiGet<{ downloadUrl: string }>(
+      `/api/workflow-data/patrol/evidence/${encodeURIComponent(evidenceId)}/download-url?jobId=${encodeURIComponent(jobId)}`,
+    ).then((response) => { if (active) setImageUrl(response.downloadUrl) })
+      .catch(() => { if (active) setImageUrl(null) })
+    return () => { active = false }
+  }, [evidence.evidence_id, evidence.object_key, jobId])
+
+  if (!evidence.object_key) return null
+  return <figure className="min-w-0 border border-[#e2e5eb] bg-white">
+    {imageUrl ? <img src={imageUrl} alt="Ảnh bằng chứng tuần tra" className="h-24 w-full object-cover" />
+      : <div className="flex h-24 items-center justify-center bg-[#f5f6f8] text-[10px] text-[#89909d]">Đang tải ảnh…</div>}
+    <figcaption className="space-y-0.5 p-2 text-[10px] text-[#596174]">
+      <span className="block truncate font-semibold text-[#252933]">{evidence.category ? patrolEvidenceLabel(evidence.category) : 'Ảnh tuần tra'}</span>
+      {evidence.observed_at && <span className="block">{new Date(evidence.observed_at).toLocaleString()}</span>}
+    </figcaption>
+  </figure>
 }
 
 function formatTime(value?: string | null) {
@@ -99,66 +136,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 function numericValue(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
-type PatrolShelfSummary = {
-  shelf_name: string
-  visit_count: number
-  leaning_book_count: number
-  fallen_book_count: number
-}
-
-function patrolShelfSummaries(report: Record<string, unknown>): PatrolShelfSummary[] {
-  const stored = Array.isArray(report.visited_shelves)
-    ? report.visited_shelves.map((item) => asRecord(item)).filter((item): item is Record<string, unknown> => item !== null)
-    : []
-  if (stored.length > 0) {
-    return stored.map((item) => ({
-      shelf_name: String(item.shelf_name ?? 'Chưa xác định'),
-      visit_count: numericValue(item.visit_count) ?? 0,
-      leaning_book_count: numericValue(item.leaning_book_count) ?? 0,
-      fallen_book_count: numericValue(item.fallen_book_count) ?? 0,
-    }))
-  }
-
-  const shelves = new Map<string, PatrolShelfSummary>()
-  const getShelf = (name: string) => {
-    const shelfName = name.trim() || 'Chưa xác định'
-    const key = shelfName.toLocaleLowerCase()
-    let summary = shelves.get(key)
-    if (!summary) {
-      summary = { shelf_name: shelfName, visit_count: 0, leaning_book_count: 0, fallen_book_count: 0 }
-      shelves.set(key, summary)
-    }
-    return summary
-  }
-
-  const coverage = asRecord(report.path_coverage)
-  const paths = Array.isArray(coverage?.paths) ? coverage.paths : []
-  const pathShelfNames = new Map<string, string>()
-  for (const item of paths) {
-    const path = asRecord(item)
-    if (!path) continue
-    const shelfName = String(path.to_endpoint_name ?? 'Chưa xác định')
-    const pathId = String(path.path_id ?? '')
-    if (pathId) pathShelfNames.set(pathId, shelfName)
-    getShelf(shelfName).visit_count += 1
-  }
-
-  const observations = Array.isArray(report.observations) ? report.observations : []
-  for (const item of observations) {
-    const observation = asRecord(item)
-    if (!observation) continue
-    const category = String(observation.category ?? '').trim().toUpperCase()
-    if (!['LEANING_BOOK_PRESENT', 'TILTED_CARDBOARD_BOX', 'FALLEN_BOOK', 'BOOK_FALLEN'].includes(category)) continue
-    const pathId = String(observation.path_id ?? '')
-    const shelfName = String(observation.shelf_name ?? pathShelfNames.get(pathId) ?? 'Chưa xác định')
-    const summary = getShelf(shelfName)
-    if (category === 'LEANING_BOOK_PRESENT' || category === 'TILTED_CARDBOARD_BOX') summary.leaning_book_count += 1
-    else summary.fallen_book_count += 1
-  }
-
-  return [...shelves.values()]
 }
 
 function LiveJobDetail({ jobId }: { jobId: string }) {
@@ -413,21 +390,25 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const waitAlreadySubmitted = submittedWaitKey === waitKey
   const poseForMap = isLibraryMapWorkflow ? liveRobotPose : robotPose
   const isAiScanning = isBookshelfInventory && jobInProgress && currentStep?.type.toUpperCase() === 'SCAN'
-  const isPatrolDetecting = isLibraryPatrol && jobInProgress && currentStep?.type.toUpperCase() === 'MOVE'
+  const isPatrolCapturing = isLibraryPatrol && jobInProgress && currentStep?.type.toUpperCase() === 'MOVE'
   const latestInventoryScan = inventoryScans[inventoryScans.length - 1] ?? null
   const patrolResults = events.map((event) => asRecord(event.result)).filter((result): result is Record<string, unknown> => result !== null)
   const patrolReport = patrolResults
     .filter((result) => String(result.action ?? '').toUpperCase() === 'GENERATE_PATROL_REPORT')
     .map((result) => asRecord(result.data))
     .find((result) => result !== null) ?? null
-  const patrolVisitedShelves = patrolReport ? patrolShelfSummaries(patrolReport) : []
-  const patrolOtherObservations = Array.isArray(patrolReport?.observations)
-    ? patrolReport.observations
-      .map((item) => asRecord(item))
-      .filter((item): item is Record<string, unknown> => item !== null)
-      .filter((item) => !['LEANING_BOOK_PRESENT', 'TILTED_CARDBOARD_BOX', 'FALLEN_BOOK', 'BOOK_FALLEN']
-        .includes(String(item.category ?? '').trim().toUpperCase()))
-    : []
+  const patrolEvidenceItems = useMemo(() => {
+    const records = [
+      ...(Array.isArray(patrolReport?.images) ? patrolReport.images : []),
+      ...(Array.isArray(patrolReport?.endpoint_captures) ? patrolReport.endpoint_captures : []),
+      ...(Array.isArray(patrolReport?.observations) ? patrolReport.observations : []),
+    ].map(asRecord).filter((item): item is PatrolEvidenceRecord => item !== null)
+    const unique = new Map<string, PatrolEvidenceRecord>()
+    records.forEach((item) => {
+      if (item.evidence_id && item.object_key) unique.set(String(item.evidence_id), item)
+    })
+    return [...unique.values()]
+  }, [patrolReport])
   const latestCoverage = patrolResults
     .filter((result) => String(result.action ?? '').toUpperCase() === 'UPDATE_PATH_COVERAGE')
     .map((result) => asRecord(result.data)?.coverage)
@@ -848,57 +829,22 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                     runtimeId={job?.runtimeId || 'sim'}
                     connected={Boolean(runtime?.connected && !runtime.stale)}
                     mappingActive={false}
-                    scanActive={isPatrolDetecting}
-                    title="Camera AI tuần tra"
-                    activityLabel="AI đang phát hiện sách nghiêng"
+                    scanActive={isPatrolCapturing}
+                    title="Camera tuần tra"
+                    activityLabel="Đang chụp ảnh lộ trình"
                   />
                 </div>
                 {patrolReport ? (
-                  <div className="mt-3 space-y-2 border-t border-[#edf0f3] pt-3 text-xs text-[#596174]">
-                    <p className="font-semibold text-[#252933]">Báo cáo {String(patrolReport.report_id ?? '')}</p>
-                    <p>{patrolVisitedShelves.length} kệ đã ghé · {numericValue(asRecord(patrolReport.path_coverage)?.covered_paths) ?? 0} đoạn đường · {numericValue(patrolReport.observation_count) ?? 0} quan sát</p>
-                    <p>Sách nghiêng: {numericValue(patrolReport.leaning_book_count) ?? 0} · Sách đổ: {numericValue(patrolReport.fallen_book_count) ?? 0} · Vật cản: {numericValue(patrolReport.obstacle_count) ?? 0} · Cảnh báo khác: {numericValue(patrolReport.warning_count) ?? 0}</p>
-                    <div className="mt-3 overflow-x-auto border border-[#e2e5eb]">
-                      <table className="w-full min-w-[390px] text-left text-[11px]">
-                        <thead className="bg-[#f5f6f8] text-[#596174]">
-                          <tr>
-                            <th className="px-2.5 py-2 font-semibold">Kệ đã đi qua</th>
-                            <th className="px-2.5 py-2 text-right font-semibold">Lượt ghé</th>
-                            <th className="px-2.5 py-2 text-right font-semibold">Sách nghiêng</th>
-                            <th className="px-2.5 py-2 text-right font-semibold">Sách đổ</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#edf0f3]">
-                          {patrolVisitedShelves.length > 0 ? patrolVisitedShelves.map((shelf, index) => (
-                            <tr key={`${shelf.shelf_name}-${index}`}>
-                              <td className="px-2.5 py-2 font-medium text-[#252933]">{shelf.shelf_name}</td>
-                              <td className="px-2.5 py-2 text-right">{shelf.visit_count}</td>
-                              <td className="px-2.5 py-2 text-right">{shelf.leaning_book_count}</td>
-                              <td className="px-2.5 py-2 text-right">{shelf.fallen_book_count}</td>
-                            </tr>
-                          )) : (
-                            <tr><td colSpan={4} className="px-2.5 py-3 text-center text-[#89909d]">Chưa có kệ nào được ghi nhận là đã đi qua.</td></tr>
-                          )}
-                        </tbody>
-                      </table>
+                  <div className="mt-3 border-t border-[#edf0f3] pt-3">
+                    <div className="mb-3 flex items-center justify-between gap-3 text-xs">
+                      <p className="font-semibold text-[#252933]">Ảnh tuần tra</p>
+                      <span className="text-[#687386]">{patrolReportStatusLabel(patrolReport.status)} · {patrolEvidenceItems.length} ảnh</span>
                     </div>
-                    {patrolOtherObservations.length > 0 && (
-                      <div className="mt-3">
-                        <h3 className="mb-1.5 font-semibold text-[#252933]">Vật cản và cảnh báo trên lộ trình</h3>
-                        <ul className="space-y-1.5">
-                          {patrolOtherObservations.map((observation, index) => {
-                            const category = String(observation.category ?? '')
-                            const isObstacle = ['OBSTACLE', 'UNKNOWN_OBSTACLE'].includes(category.trim().toUpperCase())
-                            return <li key={String(observation.event_id ?? index)} className="border-l-2 border-amber-400 pl-2">
-                              {patrolObservationLabel(category)}
-                              {isObstacle
-                                ? ` · Từ ${String(observation.from_endpoint_name ?? 'Chưa xác định')} đến ${String(observation.to_endpoint_name ?? 'Chưa xác định')}`
-                                : ` · Kệ: ${String(observation.shelf_name ?? 'Chưa xác định')}`}
-                            </li>
-                          })}
-                        </ul>
+                    {patrolEvidenceItems.length > 0 ? (
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+                        {patrolEvidenceItems.map((evidence) => <PatrolEvidenceThumbnail key={String(evidence.evidence_id)} jobId={jobId} evidence={evidence} />)}
                       </div>
-                    )}
+                    ) : <p className="border border-dashed border-[#cfd3dd] px-3 py-5 text-center text-xs text-[#89909d]">Chưa có ảnh được lưu. Kiểm tra camera và cấu hình lưu trữ R2.</p>}
                   </div>
                 ) : <p className="mt-2 text-xs text-[#89909d]">Báo cáo và các quan sát sẽ hiển thị khi robot tuần tra xong.</p>}
               </section>
