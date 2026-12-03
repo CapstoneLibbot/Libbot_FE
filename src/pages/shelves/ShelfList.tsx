@@ -4,12 +4,43 @@ import { Eye, Plus, RefreshCw, Search, Warehouse } from 'lucide-react'
 import { shelfApi } from '@/features/shelves/api/shelfApi'
 import { aisleApi } from '@/features/aisles/api/aisleApi'
 import type { EndpointOptionRecord, ShelfRecord, ShelfWriteRequest } from '@/features/shelves/types/shelf'
-import type { AisleOptionRecord } from '@/features/aisles/types/aisle'
+import type { AisleOptionRecord, AisleRecord } from '@/features/aisles/types/aisle'
 import { getErrorMessage } from '@/services/http/error'
 import { ShelfFormDialog } from './ShelfFormDialog'
 
 const inputClassName =
   'h-10 w-full border border-[#d7d9e2] bg-white px-3 text-sm text-[#17181c] outline-none placeholder:text-[#89909d] focus:border-primary disabled:bg-[#f5f5f7]'
+const EMPTY_GUID = '00000000-0000-0000-0000-000000000000'
+
+function hasShelfId(id: string): boolean {
+  return id.trim() !== '' && id.toLowerCase() !== EMPTY_GUID
+}
+
+async function restoreShelfIds(shelves: ShelfRecord[]): Promise<ShelfRecord[]> {
+  const shelvesWithoutId = shelves.filter((shelf) => !hasShelfId(shelf.id))
+  if (!shelvesWithoutId.length) return shelves
+
+  const aisleIds = [...new Set(shelvesWithoutId.map((shelf) => shelf.aisleId))]
+  const aisleRecords = await Promise.all(
+    aisleIds.map((aisleId) => aisleApi.getAisleById(aisleId, 'shelves')),
+  )
+  const shelvesByAisle = new Map<string, AisleRecord['shelves']>(
+    aisleRecords.map((aisle) => [aisle.id, aisle.shelves]),
+  )
+
+  return shelves.map((shelf) => {
+    if (hasShelfId(shelf.id)) return shelf
+
+    const matches = (shelvesByAisle.get(shelf.aisleId) || []).filter(
+      (aisleShelf) => aisleShelf.name === shelf.name && hasShelfId(aisleShelf.id),
+    )
+    if (matches.length !== 1) {
+      throw new Error(`Không thể xác định mã duy nhất cho kệ "${shelf.name}" trong dãy sách.`)
+    }
+
+    return { ...shelf, id: matches[0].id }
+  })
+}
 
 export default function ShelfList() {
   const navigate = useNavigate()
@@ -73,7 +104,7 @@ export default function ShelfList() {
         status: selectedStatus === 'ALL' ? undefined : selectedStatus,
         expand: 'aisle',
       })
-      setShelves(res.items)
+      setShelves(await restoreShelfIds(res.items))
       setTotalCount(res.totalCount)
     } catch (error) {
       setLoadError(getErrorMessage(error))

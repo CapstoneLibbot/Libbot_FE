@@ -142,7 +142,7 @@ export default function ShelfDetail() {
           .catch(() => [] as ShelfLevelRecord[]),
       ])
 
-      setShelf(shelfData)
+      setShelf({ ...shelfData, id })
       setLevels(levelData.items || [])
       setAisles(aisleList)
       setEndpoints(endpointList)
