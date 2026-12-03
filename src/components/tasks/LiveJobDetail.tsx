@@ -85,6 +85,12 @@ type PatrolEvidenceRecord = Record<string, unknown> & {
   object_key?: string | null
   category?: string | null
   observed_at?: string | null
+  object_label?: string | null
+  confidence?: number | null
+  sensor_sources?: string[] | null
+  classification_error?: string | null
+  upload_status?: string | null
+  robot_pose?: { x?: number; y?: number } | null
 }
 
 function PatrolEvidenceThumbnail({ jobId, evidence }: { jobId: string; evidence: PatrolEvidenceRecord }) {
@@ -100,12 +106,16 @@ function PatrolEvidenceThumbnail({ jobId, evidence }: { jobId: string; evidence:
     return () => { active = false }
   }, [evidence.evidence_id, evidence.object_key, jobId])
 
-  if (!evidence.object_key) return null
   return <figure className="min-w-0 border border-[#e2e5eb] bg-white">
     {imageUrl ? <img src={imageUrl} alt="Ảnh bằng chứng tuần tra" className="h-24 w-full object-cover" />
-      : <div className="flex h-24 items-center justify-center bg-[#f5f6f8] text-[10px] text-[#89909d]">Đang tải ảnh…</div>}
+      : <div className="flex h-24 items-center justify-center bg-[#f5f6f8] text-[10px] text-[#89909d]">{evidence.object_key ? 'Đang tải ảnh…' : 'Không có ảnh'}</div>}
     <figcaption className="space-y-0.5 p-2 text-[10px] text-[#596174]">
       <span className="block truncate font-semibold text-[#252933]">{evidence.category ? patrolEvidenceLabel(evidence.category) : 'Ảnh tuần tra'}</span>
+      {evidence.category === 'OBSTACLE' && <span className="block">AI dự đoán: {evidence.object_label || 'Không xác định'}{typeof evidence.confidence === 'number' ? ` (${Math.round(evidence.confidence * 100)}%)` : ''}</span>}
+      {Array.isArray(evidence.sensor_sources) && evidence.sensor_sources.length > 0 && <span className="block">Cảm biến: {evidence.sensor_sources.join(', ')}</span>}
+      {evidence.robot_pose && typeof evidence.robot_pose.x === 'number' && typeof evidence.robot_pose.y === 'number' && <span className="block">Vị trí: {evidence.robot_pose.x.toFixed(2)}, {evidence.robot_pose.y.toFixed(2)}</span>}
+      {evidence.classification_error && <span className="block text-rose-700">Không thể nhận diện</span>}
+      {evidence.upload_status === 'FAILED' && <span className="block text-rose-700">Không lưu được ảnh</span>}
       {evidence.observed_at && <span className="block">{new Date(evidence.observed_at).toLocaleString()}</span>}
     </figcaption>
   </figure>
@@ -410,7 +420,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
     ].map(asRecord).filter((item): item is PatrolEvidenceRecord => item !== null)
     const unique = new Map<string, PatrolEvidenceRecord>()
     records.forEach((item) => {
-      if (item.evidence_id && item.object_key) unique.set(String(item.evidence_id), item)
+      if (item.evidence_id) unique.set(String(item.evidence_id), { ...unique.get(String(item.evidence_id)), ...item })
     })
     return [...unique.values()]
   }, [patrolReport])
@@ -843,7 +853,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                   <div className="mt-3 border-t border-[#edf0f3] pt-3">
                     <div className="mb-3 flex items-center justify-between gap-3 text-xs">
                       <p className="font-semibold text-[#252933]">Ảnh tuần tra</p>
-                      <span className="text-[#687386]">{patrolReportStatusLabel(patrolReport.status)} · {patrolEvidenceItems.length} ảnh</span>
+                      <span className="text-[#687386]">{patrolReportStatusLabel(patrolReport.status)} · {patrolEvidenceItems.length} mục</span>
                     </div>
                     {patrolEvidenceItems.length > 0 ? (
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
