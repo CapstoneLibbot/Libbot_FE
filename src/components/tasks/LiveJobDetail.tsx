@@ -34,6 +34,10 @@ function normalizeStatus(value?: string | null) {
   return (value ?? 'UNKNOWN').trim().toUpperCase()
 }
 
+function isTerminalStatus(value?: string | null) {
+  return ['COMPLETED', 'SUCCEEDED', 'FAILED', 'CANCELLED'].includes(normalizeStatus(value))
+}
+
 function inventoryScanLabel(scan: InventoryScanResult) {
   const scanStatus = scan.status?.trim().toUpperCase()
   if (scanStatus === 'AMBIGUOUS') return 'Mã trùng trên nhiều tầng'
@@ -50,6 +54,61 @@ function stepIdentifier(step: BackendWorkflow['steps'][number]) {
 
 function displayName(value: string) {
   return value.toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, (character) => character.toUpperCase())
+}
+
+function patrolEvidenceLabel(value: string) {
+  switch (value.trim().toUpperCase()) {
+    case 'FALLEN_BOOK':
+    case 'BOOK_FALLEN':
+      return 'Sách đổ'
+    case 'OBSTACLE':
+    case 'UNKNOWN_OBSTACLE':
+      return 'Vật cản'
+    case 'WARNING':
+      return 'Cảnh báo'
+    default:
+      return 'Quan sát khác'
+  }
+}
+
+function patrolReportStatusLabel(value: unknown) {
+  switch (String(value ?? '').trim().toUpperCase()) {
+    case 'COMPLETED': return 'Hoàn tất'
+    case 'PARTIAL': return 'Hoàn tất một phần'
+    case 'FAILED': return 'Thất bại'
+    default: return 'Chưa rõ'
+  }
+}
+
+type PatrolEvidenceRecord = Record<string, unknown> & {
+  evidence_id?: string
+  object_key?: string | null
+  category?: string | null
+  observed_at?: string | null
+}
+
+function PatrolEvidenceThumbnail({ jobId, evidence }: { jobId: string; evidence: PatrolEvidenceRecord }) {
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
+  useEffect(() => {
+    const evidenceId = evidence.evidence_id
+    if (!evidenceId || !evidence.object_key) return
+    let active = true
+    void apiGet<{ downloadUrl: string }>(
+      `/api/workflow-data/patrol/evidence/${encodeURIComponent(evidenceId)}/download-url?jobId=${encodeURIComponent(jobId)}`,
+    ).then((response) => { if (active) setImageUrl(response.downloadUrl) })
+      .catch(() => { if (active) setImageUrl(null) })
+    return () => { active = false }
+  }, [evidence.evidence_id, evidence.object_key, jobId])
+
+  if (!evidence.object_key) return null
+  return <figure className="min-w-0 border border-[#e2e5eb] bg-white">
+    {imageUrl ? <img src={imageUrl} alt="Ảnh bằng chứng tuần tra" className="h-24 w-full object-cover" />
+      : <div className="flex h-24 items-center justify-center bg-[#f5f6f8] text-[10px] text-[#89909d]">Đang tải ảnh…</div>}
+    <figcaption className="space-y-0.5 p-2 text-[10px] text-[#596174]">
+      <span className="block truncate font-semibold text-[#252933]">{evidence.category ? patrolEvidenceLabel(evidence.category) : 'Ảnh tuần tra'}</span>
+      {evidence.observed_at && <span className="block">{new Date(evidence.observed_at).toLocaleString()}</span>}
+    </figcaption>
+  </figure>
 }
 
 function formatTime(value?: string | null) {
@@ -85,12 +144,13 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const [workflow, setWorkflow] = useState<BackendWorkflow | null>(null)
   const [execution, setExecution] = useState<JobExecutionState | null>(null)
   const [events, setEvents] = useState<StepEvent[]>([])
+  const [executionPollVersion, setExecutionPollVersion] = useState(0)
   const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
-  const [inventoryMap, setInventoryMap] = useState<SavedRobotMapDetails | null>(null)
-  const [inventoryMapEndpoints, setInventoryMapEndpoints] = useState<SavedMapEndpoint[]>([])
-  const [inventoryMapZones, setInventoryMapZones] = useState<SavedMapZone[]>([])
-  const [inventoryMapLoading, setInventoryMapLoading] = useState(false)
-  const [inventoryMapError, setInventoryMapError] = useState<string | null>(null)
+  const [libraryMap, setLibraryMap] = useState<SavedRobotMapDetails | null>(null)
+  const [libraryMapEndpoints, setLibraryMapEndpoints] = useState<SavedMapEndpoint[]>([])
+  const [libraryMapZones, setLibraryMapZones] = useState<SavedMapZone[]>([])
+  const [libraryMapLoading, setLibraryMapLoading] = useState(false)
+  const [libraryMapError, setLibraryMapError] = useState<string | null>(null)
   const [inventoryScans, setInventoryScans] = useState<InventoryScanResult[]>([])
   const [spawnPose, setSpawnPose] = useState<RobotPose | null>(null)
   const [simulationBookTarget, setSimulationBookTarget] = useState<SimulationBookTarget | null>(null)
@@ -108,6 +168,9 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const [submittedWaitKey, setSubmittedWaitKey] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const isLibraryPatrol = workflow?.type?.toUpperCase() === 'LIBRARY_PATROL'
+  const isBookshelfInventory = workflow?.type?.toUpperCase() === 'BOOKSHELF_INVENTORY'
+  const isLibraryMapWorkflow = isBookshelfInventory || isLibraryPatrol
 
   useEffect(() => {
     let active = true
@@ -133,6 +196,9 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
         if (requests[2].status === 'fulfilled') setEvents(requests[2].value)
         if (requests[0].status === 'fulfilled'
           && (requests[1].status === 'fulfilled' || requests[2].status === 'fulfilled')) setError(null)
+
+        const executionStatus = requests[1].status === 'fulfilled' ? requests[1].value.status : null
+        if (isTerminalStatus(jobResponse.status) || isTerminalStatus(executionStatus)) return
       } catch (requestError) {
         if (active) setError(requestError instanceof Error ? requestError.message : 'Không thể kết nối backend.')
       }
@@ -145,7 +211,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
       active = false
       if (nextPoll !== undefined) window.clearTimeout(nextPoll)
     }
-  }, [jobId])
+  }, [jobId, executionPollVersion])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -167,21 +233,28 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   }, [])
 
   useEffect(() => {
-    if (workflow?.type?.toUpperCase() !== 'BOOKSHELF_INVENTORY') {
-      setInventoryMap(null)
-      setInventoryMapEndpoints([])
-      setInventoryMapZones([])
+    if (!isLibraryMapWorkflow) {
+      setLibraryMap(null)
+      setLibraryMapEndpoints([])
+      setLibraryMapZones([])
+      setLibraryMapLoading(false)
+      setLibraryMapError(null)
       return
     }
 
     let active = true
-    setInventoryMapLoading(true)
-    setInventoryMapError(null)
+    setLibraryMap(null)
+    setLibraryMapEndpoints([])
+    setLibraryMapZones([])
+    setLibraryMapLoading(true)
+    setLibraryMapError(null)
     const loadLibraryMap = async () => {
       try {
         const maps = await getSavedMaps()
-        const selectedMap = maps.find((map) => map.name.trim().toLowerCase() === 'libotmapv4')
-        if (!selectedMap) throw new Error('Không tìm thấy map LiBotmapV4 trong database.')
+        const activeMapId = runtime?.telemetry?.activeMapId
+        const selectedMap = maps.find((map) => map.id === activeMapId)
+          ?? maps.find((map) => map.name.trim().toLowerCase() === 'libotmapv4')
+        if (!selectedMap) throw new Error('Không tìm thấy bản đồ thư viện đang hoạt động.')
 
         const [details, endpoints, zones] = await Promise.all([
           getSavedRobotMapDetails(selectedMap.id),
@@ -189,21 +262,21 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
           getSavedMapZones(selectedMap.id),
         ])
         if (!active) return
-        setInventoryMap(details)
-        setInventoryMapEndpoints(endpoints.filter((endpoint) => endpoint.isActive))
-        setInventoryMapZones(zones.filter((zone) => zone.isActive))
+        setLibraryMap(details)
+        setLibraryMapEndpoints(endpoints.filter((endpoint) => endpoint.isActive))
+        setLibraryMapZones(zones.filter((zone) => zone.isActive))
       } catch (requestError) {
         if (!active) return
-        setInventoryMap(null)
-        setInventoryMapError(requestError instanceof Error ? requestError.message : 'Không tải được map LiBotmapV4.')
+        setLibraryMap(null)
+        setLibraryMapError(requestError instanceof Error ? requestError.message : 'Không tải được bản đồ thư viện.')
       } finally {
-        if (active) setInventoryMapLoading(false)
+        if (active) setLibraryMapLoading(false)
       }
     }
 
     void loadLibraryMap()
     return () => { active = false }
-  }, [workflow?.type])
+  }, [isLibraryMapWorkflow, runtime?.telemetry?.activeMapId])
 
   useEffect(() => {
     if (workflow?.type?.toUpperCase() !== 'BOOKSHELF_INVENTORY' || !job) {
@@ -315,16 +388,27 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const expectedEventType = execution?.expectedEventType?.trim().toUpperCase() ?? ''
   const waitKey = `${execution?.executionId ?? ''}:${execution?.currentStep ?? ''}:${expectedEventType}`
   const waitAlreadySubmitted = submittedWaitKey === waitKey
-  const isLibraryPatrol = workflow?.type?.toUpperCase() === 'LIBRARY_PATROL'
-  const isBookshelfInventory = workflow?.type?.toUpperCase() === 'BOOKSHELF_INVENTORY'
-  const poseForMap = isBookshelfInventory ? liveRobotPose : robotPose
+  const poseForMap = isLibraryMapWorkflow ? liveRobotPose : robotPose
   const isAiScanning = isBookshelfInventory && jobInProgress && currentStep?.type.toUpperCase() === 'SCAN'
+  const isPatrolCapturing = isLibraryPatrol && jobInProgress && currentStep?.type.toUpperCase() === 'MOVE'
   const latestInventoryScan = inventoryScans[inventoryScans.length - 1] ?? null
   const patrolResults = events.map((event) => asRecord(event.result)).filter((result): result is Record<string, unknown> => result !== null)
   const patrolReport = patrolResults
     .filter((result) => String(result.action ?? '').toUpperCase() === 'GENERATE_PATROL_REPORT')
     .map((result) => asRecord(result.data))
     .find((result) => result !== null) ?? null
+  const patrolEvidenceItems = useMemo(() => {
+    const records = [
+      ...(Array.isArray(patrolReport?.images) ? patrolReport.images : []),
+      ...(Array.isArray(patrolReport?.endpoint_captures) ? patrolReport.endpoint_captures : []),
+      ...(Array.isArray(patrolReport?.observations) ? patrolReport.observations : []),
+    ].map(asRecord).filter((item): item is PatrolEvidenceRecord => item !== null)
+    const unique = new Map<string, PatrolEvidenceRecord>()
+    records.forEach((item) => {
+      if (item.evidence_id && item.object_key) unique.set(String(item.evidence_id), item)
+    })
+    return [...unique.values()]
+  }, [patrolReport])
   const latestCoverage = patrolResults
     .filter((result) => String(result.action ?? '').toUpperCase() === 'UPDATE_PATH_COVERAGE')
     .map((result) => asRecord(result.data)?.coverage)
@@ -345,6 +429,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
     setActionError(null)
     try {
       await apiPost(`/api/jobs/${jobId}/start`, { runtimeId: job?.runtimeId ?? 'sim', armLeaseId })
+      setExecutionPollVersion((version) => version + 1)
     } catch (requestError) {
       setActionError(requestError instanceof Error ? requestError.message : 'Không thể khởi chạy nhiệm vụ.')
     } finally {
@@ -498,11 +583,11 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
           <div className="flex h-full min-h-[420px] flex-col">
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#121318] px-4 py-2.5">
               <div>
-                <h2 className="text-sm font-semibold">{isBookshelfInventory ? inventoryMap?.map.name ?? 'LiBotmapV4' : 'Mô phỏng thư viện'}</h2>
+                <h2 className="text-sm font-semibold">{isLibraryMapWorkflow ? libraryMap?.map.name ?? 'Bản đồ thư viện' : 'Mô phỏng thư viện'}</h2>
                 <p className="mt-0.5 text-xs text-white/45">
-                  {isBookshelfInventory && inventoryMap
-                    ? `${(inventoryMap.grid.width * inventoryMap.grid.resolution).toFixed(1)} × ${(inventoryMap.grid.height * inventoryMap.grid.resolution).toFixed(1)} m · ${inventoryMapEndpoints.length} điểm điều hướng · vị trí robot cập nhật trực tiếp`
-                    : isBookshelfInventory ? 'Đang tải occupancy map LiBotmapV4…' : '50 × 60 m · vị trí robot được cập nhật trực tiếp'}
+                  {isLibraryMapWorkflow && libraryMap
+                    ? `${(libraryMap.grid.width * libraryMap.grid.resolution).toFixed(1)} × ${(libraryMap.grid.height * libraryMap.grid.resolution).toFixed(1)} m · ${libraryMapEndpoints.length} điểm điều hướng · vị trí robot cập nhật trực tiếp`
+                    : isLibraryMapWorkflow ? 'Đang tải occupancy map…' : '50 × 60 m · vị trí robot được cập nhật trực tiếp'}
                 </p>
               </div>
               <div className="flex min-w-0 items-center gap-3">
@@ -520,7 +605,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                   >
                     2D map
                   </button>
-                  {!isBookshelfInventory && (
+                  {!isLibraryMapWorkflow && (
                     <button
                       type="button"
                       onClick={() => setMapViewMode('gazebo3d')}
@@ -551,18 +636,18 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
               </div>
             </div>
             <div className="min-h-[340px] flex-1">
-              {isBookshelfInventory ? inventoryMap ? (
+              {isLibraryMapWorkflow ? libraryMap ? (
                 <LiveOccupancyMap
-                  grid={inventoryMap.grid}
+                  grid={libraryMap.grid}
                   robot={liveRobotPose ?? undefined}
-                  endpoints={inventoryMapEndpoints}
-                  zones={inventoryMapZones}
+                  endpoints={libraryMapEndpoints}
+                  zones={libraryMapZones}
                   showEndpoints
                   showZones
                 />
               ) : (
                 <div className="grid h-full min-h-[340px] place-items-center bg-[#101820] px-6 text-center text-sm text-white/65">
-                  {inventoryMapLoading ? 'Đang tải map LiBotmapV4 từ database…' : inventoryMapError ?? 'Không tải được map LiBotmapV4.'}
+                  {libraryMapLoading ? 'Đang tải bản đồ thư viện từ database…' : libraryMapError ?? 'Không tải được bản đồ thư viện.'}
                 </div>
               ) : mapViewMode === '2d' ? (
                 <MapViewer
@@ -739,19 +824,27 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                     <div className="h-full bg-primary transition-all" style={{ width: `${Math.min(100, Math.max(0, numericValue(latestCoverage.coverage_percent) ?? 0))}%` }} />
                   </div>
                 )}
+                <div className="mt-3">
+                  <RealtimeCamera
+                    runtimeId={job?.runtimeId || 'sim'}
+                    connected={Boolean(runtime?.connected && !runtime.stale)}
+                    mappingActive={false}
+                    scanActive={isPatrolCapturing}
+                    title="Camera tuần tra"
+                    activityLabel="Đang chụp ảnh lộ trình"
+                  />
+                </div>
                 {patrolReport ? (
-                  <div className="mt-3 space-y-2 border-t border-[#edf0f3] pt-3 text-xs text-[#596174]">
-                    <p className="font-semibold text-[#252933]">Báo cáo {String(patrolReport.report_id ?? '')}</p>
-                    <p>{numericValue(patrolReport.observation_count) ?? 0} quan sát · {numericValue(asRecord(patrolReport.path_coverage)?.covered_paths) ?? 0} đoạn đường đã đi</p>
-                    <p>Sách đổ: {numericValue(patrolReport.fallen_book_count) ?? 0} · Vật cản: {numericValue(patrolReport.obstacle_count) ?? 0} · Cảnh báo khác: {numericValue(patrolReport.warning_count) ?? 0}</p>
-                    {Array.isArray(patrolReport.observations) && patrolReport.observations.length > 0 && (
-                      <ul className="mt-2 space-y-1.5">
-                        {patrolReport.observations.map((item, index) => {
-                          const observation = asRecord(item)
-                          return <li key={String(observation?.event_id ?? index)} className="border-l-2 border-amber-400 pl-2">{String(observation?.category ?? 'Quan sát')} · {String(observation?.path_id ?? '')}</li>
-                        })}
-                      </ul>
-                    )}
+                  <div className="mt-3 border-t border-[#edf0f3] pt-3">
+                    <div className="mb-3 flex items-center justify-between gap-3 text-xs">
+                      <p className="font-semibold text-[#252933]">Ảnh tuần tra</p>
+                      <span className="text-[#687386]">{patrolReportStatusLabel(patrolReport.status)} · {patrolEvidenceItems.length} ảnh</span>
+                    </div>
+                    {patrolEvidenceItems.length > 0 ? (
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+                        {patrolEvidenceItems.map((evidence) => <PatrolEvidenceThumbnail key={String(evidence.evidence_id)} jobId={jobId} evidence={evidence} />)}
+                      </div>
+                    ) : <p className="border border-dashed border-[#cfd3dd] px-3 py-5 text-center text-xs text-[#89909d]">Chưa có ảnh được lưu. Kiểm tra camera và cấu hình lưu trữ R2.</p>}
                   </div>
                 ) : <p className="mt-2 text-xs text-[#89909d]">Báo cáo và các quan sát sẽ hiển thị khi robot tuần tra xong.</p>}
               </section>

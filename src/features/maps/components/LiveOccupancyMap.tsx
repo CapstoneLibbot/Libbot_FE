@@ -56,6 +56,7 @@ type LiveOccupancyMapProps = {
   showEndpoints?: boolean
   showZones?: boolean
   selectedEndpointId?: string | null
+  selectedEndpointIds?: string[]
   selectedZoneId?: string | null
   onEndpointSelect?: (id: string) => void
   onZoneSelect?: (id: string) => void
@@ -82,6 +83,7 @@ export default function LiveOccupancyMap({
   showEndpoints = false,
   showZones = false,
   selectedEndpointId,
+  selectedEndpointIds = [],
   selectedZoneId,
   onEndpointSelect,
   onZoneSelect,
@@ -452,7 +454,8 @@ export default function LiveOccupancyMap({
                   x: point.x + Math.cos(mapTheta) * headingLength,
                   y: point.y - Math.sin(mapTheta) * headingLength,
                 }
-                const selected = endpoint.id === selectedEndpointId
+                const selected = endpoint.id === selectedEndpointId || selectedEndpointIds.includes(endpoint.id)
+                const selectedOrder = selectedEndpointIds.indexOf(endpoint.id)
                 const endpointColor = !endpoint.isActive
                   ? '#64748b'
                   : endpoint.endpointType === 'CHARGER'
@@ -471,7 +474,7 @@ export default function LiveOccupancyMap({
                     key={endpoint.id}
                     role="button"
                     tabIndex={0}
-                    aria-label={`Select endpoint ${endpoint.name}`}
+                    aria-label={selectedOrder >= 0 ? `Remove endpoint ${endpoint.name} at patrol order ${selectedOrder + 1}` : `Select endpoint ${endpoint.name}`}
                     className="pointer-events-auto cursor-pointer"
                     onClick={() => onEndpointSelect?.(endpoint.id)}
                     onKeyDown={(event) => {
@@ -499,10 +502,21 @@ export default function LiveOccupancyMap({
                       cx={point.x}
                       cy={point.y}
                       r={selected ? 1.5 : 1.1}
-                      fill={endpoint.isActive ? '#ecfdf5' : '#f1f5f9'}
-                      stroke={selected ? '#fef08a' : endpointColor}
+                      fill={selected ? '#4f46e5' : endpoint.isActive ? '#ecfdf5' : '#f1f5f9'}
+                      stroke={selected ? '#ffffff' : endpointColor}
                       strokeWidth={selected ? 0.8 : 0.55}
                     />
+                    {selectedOrder >= 0 && <text
+                      x={point.x}
+                      y={point.y + 0.6}
+                      fill="#ffffff"
+                      fontSize="1.6"
+                      fontWeight="800"
+                      textAnchor="middle"
+                      pointerEvents="none"
+                    >
+                      {selectedOrder + 1}
+                    </text>}
                     <rect
                       x={endpointLabelX}
                       y={endpointLabelY}

@@ -156,6 +156,19 @@ export async function setMapping(
   })
 }
 
+export async function setAutonomousMapping(
+  runtimeId: string,
+  enabled: boolean,
+  armLeaseId?: string | null,
+) {
+  await apiClient.post(`/robot-runtimes/${runtimeId}/autonomous-mapping`, null, {
+    params: {
+      enabled,
+      armLeaseId: armLeaseId || undefined,
+    },
+  })
+}
+
 export async function saveRobotMap(
   name: string,
   armLeaseId: string,

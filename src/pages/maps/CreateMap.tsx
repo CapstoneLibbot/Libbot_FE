@@ -39,6 +39,7 @@ import {
   getSavedRobotMapGrid,
   saveRobotMap,
   sendManualVelocity,
+  setAutonomousMapping,
   setMapping,
   startNavigationMode,
   stopManual,
@@ -196,6 +197,21 @@ function CreateMap() {
     [refresh, showNotice],
   )
 
+  const stopForOperator = useCallback(async () => {
+    const current = runtimeRef.current
+    if (current?.mappingActive && current.navigationActive) {
+      try {
+        await setAutonomousMapping(RUNTIME_ID, false, leaseRef.current)
+        await refresh()
+        showNotice('Đã dừng robot tự khám phá và lập bản đồ.', 'success')
+      } catch (error) {
+        showNotice(messageOf(error), 'error')
+      }
+      return
+    }
+    await stop()
+  }, [refresh, showNotice, stop])
+
   useEffect(() => {
     void refresh()
     void refreshMaps()
@@ -322,7 +338,7 @@ function CreateMap() {
 
       if (event.code === 'Space') {
         event.preventDefault()
-        void stop()
+        void stopForOperator()
       }
     }
 
@@ -345,7 +361,7 @@ function CreateMap() {
       window.removeEventListener('keyup', keyUp)
       document.removeEventListener('visibilitychange', release)
     }
-  }, [stop])
+  }, [stop, stopForOperator])
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -409,7 +425,17 @@ function CreateMap() {
 
   const disarm = async () => {
     setBusy(true)
-    await stop()
+    if (runtimeRef.current?.mappingActive && runtimeRef.current.navigationActive) {
+      try {
+        await setAutonomousMapping(RUNTIME_ID, false, leaseRef.current)
+      } catch (error) {
+        showNotice(messageOf(error), 'error')
+        setBusy(false)
+        return
+      }
+    } else {
+      await stop()
+    }
 
     try {
       await disarmRuntime(RUNTIME_ID)
@@ -441,6 +467,33 @@ function CreateMap() {
       await refresh()
       showNotice(
         enabled ? 'Đang lập bản đồ trực tiếp.' : 'Đã dừng lập bản đồ.',
+        'success',
+      )
+    } catch (error) {
+      showNotice(messageOf(error), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const toggleAutonomousMapping = async (enabled: boolean) => {
+    if (enabled && !leaseId) {
+      return
+    }
+
+    setBusy(true)
+
+    try {
+      await setAutonomousMapping(RUNTIME_ID, enabled, leaseId)
+      if (enabled) {
+        navigationRestartPending.current = false
+        held.current.clear()
+      }
+      await refresh()
+      showNotice(
+        enabled
+          ? 'Robot đang tự khám phá các vùng chưa có dữ liệu để lập bản đồ.'
+          : 'Đã dừng robot tự khám phá và lập bản đồ.',
         'success',
       )
     } catch (error) {
@@ -544,6 +597,9 @@ function CreateMap() {
   const connected = Boolean(runtime?.connected && !runtime.stale)
   const navActive = Boolean(runtime?.navigationActive)
   const mappingActive = Boolean(runtime?.mappingActive)
+  const autonomousMappingActive = mappingActive && navActive
+  const autonomousMappingState = runtime?.telemetry?.autonomousMappingState
+  const autonomousMappingMessage = runtime?.telemetry?.autonomousMappingMessage
   const mapPose = runtime?.telemetry?.pose
   const controlsDisabled = !leaseId || !connected || navActive || busy
 
@@ -635,11 +691,13 @@ function CreateMap() {
                       : 'bg-[#eef0f3] text-[#596174]'
                 }`}
               >
-                {mappingActive
-                  ? 'SLAM ĐANG CHẠY'
-                  : navActive
-                    ? 'NAV2 ĐANG CHẠY'
-                    : 'CHƯA LẬP BẢN ĐỒ'}
+                {autonomousMappingActive
+                  ? 'ROBOT ĐANG TỰ KHÁM PHÁ'
+                  : mappingActive
+                    ? 'SLAM ĐANG CHẠY'
+                    : navActive
+                      ? 'NAV2 ĐANG CHẠY'
+                      : 'CHƯA LẬP BẢN ĐỒ'}
               </span>
             </div>
 
@@ -758,8 +816,12 @@ function CreateMap() {
 
               <button
                 type="button"
-                disabled={navActive || busy}
-                onClick={() => void stop()}
+                disabled={busy || (navActive && !autonomousMappingActive)}
+                onClick={() =>
+                  void (autonomousMappingActive
+                    ? toggleAutonomousMapping(false)
+                    : stop())
+                }
                 className="mt-4 flex h-10 w-full items-center justify-center gap-2 bg-[#c62828] text-sm font-bold tracking-wide text-white hover:bg-[#a82020] disabled:opacity-50"
               >
                 <Square className="h-4 w-4 fill-current" />
@@ -791,12 +853,56 @@ function CreateMap() {
                 </button>
                 <button
                   type="button"
-                  disabled={!mappingActive || busy}
+                  disabled={!mappingActive || autonomousMappingActive || busy}
                   onClick={() => void toggleMapping(false)}
                   className="h-10 border border-[#d9dce5] bg-white px-3 text-sm font-semibold text-[#3f4654] hover:bg-[#f1eff5] disabled:opacity-50"
                 >
                   Dừng
                 </button>
+              </div>
+
+              <div className="mt-2 space-y-2">
+                <button
+                  type="button"
+                  disabled={
+                    !leaseId ||
+                    !connected ||
+                    mappingActive ||
+                    navActive ||
+                    busy
+                  }
+                  onClick={() => void toggleAutonomousMapping(true)}
+                  className="flex h-10 w-full items-center justify-center gap-2 border border-primary bg-primary/5 px-3 text-sm font-semibold text-primary hover:bg-primary/10 disabled:opacity-50"
+                >
+                  <Navigation className="h-4 w-4" />
+                  Bắt đầu robot tự di chuyển và lập bản đồ
+                </button>
+                {autonomousMappingActive && (
+                  <>
+                    <div className="border border-[#b8d4ff] bg-[#f0f6ff] px-3 py-2 text-xs text-primary">
+                      <strong className="block">
+                        {autonomousMappingState === 'COVERAGE_COMPLETE'
+                          ? 'Đã khám phá hết vùng có thể tiếp cận'
+                          : autonomousMappingState === 'NEEDS_ATTENTION' ||
+                              autonomousMappingState === 'ERROR'
+                            ? 'Robot cần được kiểm tra'
+                            : 'Robot đang tự tìm vùng chưa khám phá'}
+                      </strong>
+                      <span className="mt-1 block text-[#596174]">
+                        {autonomousMappingMessage ||
+                          'SLAM và Nav2 đang chạy cùng lúc để robot tự đi trong khu vực.'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void toggleAutonomousMapping(false)}
+                      className="h-10 w-full border border-[#d9dce5] bg-white px-3 text-sm font-semibold text-[#3f4654] hover:bg-[#f1eff5] disabled:opacity-50"
+                    >
+                      Dừng robot tự khám phá
+                    </button>
+                  </>
+                )}
               </div>
 
               <label className="mt-4 block text-xs font-medium text-[#596174]">
@@ -850,10 +956,16 @@ function CreateMap() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void stopNav()}
+                  onClick={() =>
+                    void (autonomousMappingActive
+                      ? toggleAutonomousMapping(false)
+                      : stopNav())
+                  }
                   className="mt-3 h-10 w-full border border-[#d9dce5] bg-white px-3 text-sm font-semibold text-[#3f4654] hover:bg-[#f1eff5] disabled:opacity-50"
                 >
-                  Dừng Nav2 để điều khiển thủ công
+                  {autonomousMappingActive
+                    ? 'Dừng robot tự khám phá'
+                    : 'Dừng Nav2 để điều khiển thủ công'}
                 </button>
               ) : (
                 <button

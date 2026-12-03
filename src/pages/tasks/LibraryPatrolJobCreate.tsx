@@ -1,14 +1,61 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ArrowDown, ArrowLeft, ArrowUp, Check, MapPinned } from 'lucide-react'
-import { Link, useNavigate } from 'react-router'
+import { ArrowDown, ArrowLeft, ArrowUp, Check, MapPinned, X } from 'lucide-react'
+import { useNavigate } from 'react-router'
 import { apiClient, getRobotRuntimes, getSavedMapEndpoints, type SavedMapEndpoint } from '@/features/maps/api/runtimeApi'
-import type { RobotRuntime } from '@/features/maps/types/runtime'
+import LiveOccupancyMap from '@/features/maps/components/LiveOccupancyMap'
+import type { LiveOccupancyGrid, RobotRuntime } from '@/features/maps/types/runtime'
 import { apiErrorMessage, createJob, getDispatchWorkflows } from '@/features/dispatch/api'
 import type { DispatchWorkflow } from '@/features/dispatch/types'
 
-type MapDetails = { id: string; name: string; floorId: string | null; status: string }
+type MapDetails = {
+  id: string
+  name: string
+  floorId: string | null
+  status: string
+  width: number
+  height: number
+  data: { format?: string; resolution?: number; origin?: unknown; cells?: unknown; timestamp?: string } | null
+}
 
 const fieldClass = 'h-10 w-full border border-[#d7d9e2] bg-white px-3 text-sm text-[#252933] outline-none focus:border-primary'
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+}
+
+function hasEndpointCaptureStep(workflow: DispatchWorkflow): boolean {
+  return Array.isArray(workflow.steps) && workflow.steps.some((step) => {
+    const configuration = asRecord(step.configuration)
+    const params = asRecord(configuration?.params)
+    const action = params?.action ?? params?.operation ?? configuration?.action ?? configuration?.operation
+    return String(action ?? '').toUpperCase() === 'CAPTURE_PATROL_ENDPOINT'
+  })
+}
+
+function mapGrid(map: MapDetails): LiveOccupancyGrid | null {
+  const origin = map.data?.origin
+  const cells = map.data?.cells
+  if (map.data?.format !== 'occupancy-grid-v1'
+    || !Number.isInteger(map.width) || map.width <= 0
+    || !Number.isInteger(map.height) || map.height <= 0
+    || typeof map.data.resolution !== 'number' || !Number.isFinite(map.data.resolution) || map.data.resolution <= 0
+    || !Array.isArray(origin) || origin.length < 3 || !origin.every((value) => typeof value === 'number' && Number.isFinite(value))
+    || !Array.isArray(cells) || cells.length !== map.width * map.height
+    || !cells.every((value) => typeof value === 'number' && Number.isFinite(value))) return null
+
+  return {
+    timestamp: map.data.timestamp ?? '',
+    width: map.width,
+    height: map.height,
+    resolution: map.data.resolution,
+    originX: origin[0] as number,
+    originY: origin[1] as number,
+    originYaw: origin[2] as number,
+    data: cells as number[],
+  }
+}
 
 function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
   const navigate = useNavigate()
@@ -16,10 +63,11 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
   const [runtimes, setRuntimes] = useState<RobotRuntime[]>([])
   const [runtimeId, setRuntimeId] = useState('')
   const [map, setMap] = useState<MapDetails | null>(null)
+  const [grid, setGrid] = useState<LiveOccupancyGrid | null>(null)
   const [endpoints, setEndpoints] = useState<SavedMapEndpoint[]>([])
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [name, setName] = useState('Library Patrol')
-  const [description, setDescription] = useState('Manual library patrol and environment monitoring.')
+  const [name, setName] = useState('Tuần tra thư viện')
+  const [description, setDescription] = useState('Tuần tra các endpoint đã chọn và ghi nhận tình trạng lối đi.')
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -34,14 +82,16 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
         const [allWorkflows, allRuntimes] = await Promise.all([getDispatchWorkflows(), getRobotRuntimes()])
         if (!active) return
         setRuntimes(allRuntimes)
-        const activePatrols = allWorkflows.filter((item) => item.isActive && item.type.toUpperCase() === 'LIBRARY_PATROL')
-        if (activePatrols.length > 1) {
-          setWorkflowError('Configuration error: more than one active LIBRARY_PATROL workflow exists. Keep only one active workflow.')
-          return
-        }
-        let patrol = activePatrols[0]
-        if (!patrol) {
-          patrol = (await apiClient.post<DispatchWorkflow>('/workflows/templates/library-patrol/create', {})).data
+        const patrolVersions = allWorkflows.filter((item) => item.type.toUpperCase() === 'LIBRARY_PATROL')
+        const activePatrols = patrolVersions.filter((item) => item.isActive)
+        let patrol = activePatrols.find(hasEndpointCaptureStep) ?? patrolVersions.find(hasEndpointCaptureStep)
+        if (patrol) {
+          if (!patrol.isActive || activePatrols.length > 1) {
+            patrol = (await apiClient.post<DispatchWorkflow>(`/workflows/${encodeURIComponent(patrol.id)}/activate`)).data
+          }
+        } else {
+          const created = (await apiClient.post<DispatchWorkflow>('/workflows/templates/library-patrol/create', {})).data
+          patrol = (await apiClient.post<DispatchWorkflow>(`/workflows/${encodeURIComponent(created.id)}/activate`)).data
         }
         setWorkflow(patrol)
         const preferred = allRuntimes.find((runtime) => runtime.kind === 'SIM' && runtime.connected && runtime.telemetry?.activeMapId)
@@ -49,7 +99,7 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
           ?? allRuntimes[0]
         if (preferred) setRuntimeId(preferred.id)
       } catch (cause) {
-        if (active) setError(apiErrorMessage(cause, 'Unable to load the active patrol workflow and robot runtimes.'))
+        if (active) setError(apiErrorMessage(cause, 'Không thể tải quy trình tuần tra và môi trường chạy.'))
       } finally {
         if (active) setLoading(false)
       }
@@ -60,35 +110,35 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
 
   const selectedRuntime = runtimes.find((runtime) => runtime.id === runtimeId) ?? null
   const activeMapId = selectedRuntime?.telemetry?.activeMapId ?? null
-  const selectableEndpoints = useMemo(
-    () => endpoints.filter((endpoint) => endpoint.isActive && endpoint.endpointType !== 'CHARGER'),
-    [endpoints],
-  )
+  const activeEndpoints = useMemo(() => endpoints.filter((endpoint) => endpoint.isActive), [endpoints])
   const selectedEndpoints = selectedIds
-    .map((id) => selectableEndpoints.find((endpoint) => endpoint.id === id))
+    .map((id) => activeEndpoints.find((endpoint) => endpoint.id === id))
     .filter((endpoint): endpoint is SavedMapEndpoint => endpoint !== undefined)
 
   useEffect(() => {
     let active = true
     setMap(null)
+    setGrid(null)
     setEndpoints([])
     setSelectedIds([])
     if (!activeMapId) {
-      if (!loading && runtimeId) setError('The selected runtime has no active map. Activate a map and wait for fresh telemetry before creating a patrol.')
+      if (!loading && runtimeId) setError('Robot đã chọn chưa có bản đồ hoạt động. Hãy kích hoạt bản đồ rồi chờ telemetry mới trước khi tạo nhiệm vụ tuần tra.')
       return () => { active = false }
     }
     const loadMap = async () => {
       try {
-        const [mapResponse, endpointResponse] = await Promise.all([
+        const [mapResponse, mapEndpoints] = await Promise.all([
           apiClient.get<MapDetails>(`/maps/${encodeURIComponent(activeMapId)}`),
           getSavedMapEndpoints(activeMapId),
         ])
         if (!active) return
-        setMap(mapResponse.data)
-        setEndpoints(endpointResponse)
+        const mapDetails = mapResponse.data
+        setMap(mapDetails)
+        setGrid(mapGrid(mapDetails))
+        setEndpoints(mapEndpoints)
         setError('')
       } catch (cause) {
-        if (active) setError(apiErrorMessage(cause, 'Unable to load active-map patrol endpoints.'))
+        if (active) setError(apiErrorMessage(cause, 'Không thể tải map và endpoint của robot.'))
       }
     }
     void loadMap()
@@ -115,20 +165,19 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
     event.preventDefault()
     setError('')
     if (!workflow || !selectedRuntime || !activeMapId || !map) {
-      setError('Choose a connected runtime with an active map.')
+      setError('Hãy chọn robot đang kết nối với bản đồ hoạt động.')
       return
     }
-    if (!selectedIds.length) {
-      setError('Select at least one active waypoint for the patrol route.')
+    if (!selectedEndpoints.length) {
+      setError('Hãy chọn ít nhất một endpoint đang hoạt động trên map.')
       return
     }
     setSubmitting(true)
     try {
       const latestRuntimes = await getRobotRuntimes()
       const latestRuntime = latestRuntimes.find((item) => item.id === runtimeId)
-      const latestMapId = latestRuntime?.telemetry?.activeMapId
-      if (!latestRuntime?.connected || latestRuntime.stale || latestMapId !== activeMapId) {
-        throw new Error('Runtime is offline, telemetry is stale, or its active map changed. Refresh the page and try again.')
+      if (!latestRuntime?.connected || latestRuntime.stale || latestRuntime.telemetry?.activeMapId !== activeMapId) {
+        throw new Error('Robot ngoại tuyến, telemetry đã cũ hoặc bản đồ hoạt động đã thay đổi. Hãy tải lại trang rồi thử lại.')
       }
       const job = await createJob({
         workflowId: workflow.id,
@@ -140,12 +189,12 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
           map_id: activeMapId,
           floor_id: map.floorId,
           scope_type: 'ENDPOINTS',
-          target_endpoints: selectedIds,
+          target_endpoints: selectedEndpoints.map((endpoint) => endpoint.id),
         },
       })
       navigate(`/tasks/${job.id}`)
     } catch (cause) {
-      setError(apiErrorMessage(cause, 'Unable to create the patrol job.'))
+      setError(apiErrorMessage(cause, 'Không thể tạo nhiệm vụ tuần tra.'))
     } finally {
       setSubmitting(false)
     }
@@ -153,16 +202,16 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="min-h-full bg-[#f9f7fd] p-5 sm:p-8">
-      <div className="mx-auto max-w-4xl space-y-6">
+      <div className="mx-auto max-w-6xl space-y-6">
         <header>
           <button type="button" onClick={onBack} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-[#596174] hover:text-primary">
-            <ArrowLeft className="h-4 w-4" />Back to task types
+            <ArrowLeft className="h-4 w-4" />Quay lại loại nhiệm vụ
           </button>
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-md bg-primary/10"><MapPinned className="h-5 w-5 text-primary" /></div>
             <div>
               <h1 className="text-2xl font-bold text-[#17181c]">Tạo nhiệm vụ tuần tra thư viện</h1>
-              <p className="mt-0.5 text-sm text-[#596174]">Chọn các điểm mốc trên bản đồ theo thứ tự tuần tra. Lộ trình bắt đầu từ vị trí hiện tại của robot.</p>
+              <p className="mt-0.5 text-sm text-[#596174]">Chọn endpoint trực tiếp trên map. Robot sẽ chụp ảnh theo hướng của từng endpoint.</p>
             </div>
           </div>
         </header>
@@ -173,63 +222,82 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
               <label className="space-y-1.5 text-sm font-medium text-[#3f4654]">
                 Robot runtime
                 <select required value={runtimeId} onChange={(event) => setRuntimeId(event.target.value)} className={fieldClass}>
-                  <option value="">Choose runtime</option>
+                  <option value="">Chọn môi trường chạy</option>
                   {runtimes.map((runtime) => <option key={runtime.id} value={runtime.id}>{runtime.displayName} · {runtime.id.toUpperCase()}</option>)}
                 </select>
-                <span className="block text-xs font-normal text-[#687386]">Nhiệm vụ trên robot thực cần được cấp quyền điều khiển hợp lệ trước khi bắt đầu.</span>
+                <span className="block text-xs font-normal text-[#687386]">Robot thật cần được cấp quyền điều khiển trước khi bắt đầu nhiệm vụ.</span>
               </label>
               <div className="space-y-1.5 text-sm font-medium text-[#3f4654]">
-                Active map
+                Bản đồ hoạt động
                 <div className="flex h-10 items-center border border-[#e1e4eb] bg-[#f8f9fb] px-3 text-sm text-[#596174]">
-                  {map ? `${map.name}${map.floorId ? ` · Floor ${map.floorId}` : ''}` : 'No active map'}
+                  {map ? `${map.name}${map.floorId ? ` · Tầng ${map.floorId}` : ''}` : 'Chưa có bản đồ hoạt động'}
                 </div>
-                <span className="block truncate text-xs font-normal text-[#89909d]">{activeMapId ?? 'The runtime must report its active map.'}</span>
+                <span className="block truncate text-xs font-normal text-[#89909d]">{activeMapId ?? 'Robot cần báo bản đồ đang hoạt động.'}</span>
               </div>
               <label className="space-y-1.5 text-sm font-medium text-[#3f4654] sm:col-span-2">
                 Tên nhiệm vụ tuần tra
                 <input required maxLength={150} value={name} onChange={(event) => setName(event.target.value)} className={fieldClass} />
               </label>
               <label className="space-y-1.5 text-sm font-medium text-[#3f4654] sm:col-span-2">
-                Description
+                Mô tả
                 <textarea maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)} className="min-h-20 w-full border border-[#d7d9e2] bg-white px-3 py-2 text-sm outline-none focus:border-primary" />
               </label>
-              <div className="sm:col-span-2">
-                <p className="text-sm font-medium text-[#3f4654]">Các điểm mốc đang hoạt động trên bản đồ</p>
-                <p className="mt-1 text-xs text-[#687386]">Mỗi lần nhấp sẽ thêm điểm mốc vào lộ trình. Dùng các mũi tên để thay đổi thứ tự.</p>
-                {selectableEndpoints.length ? (
-                  <div className="mt-3 divide-y divide-[#e9ebef] border border-[#d9dce5]">
-                    {selectableEndpoints.map((endpoint) => (
-                      <label key={endpoint.id} className="flex cursor-pointer items-center gap-3 px-3 py-3 hover:bg-[#f8f9fb]">
-                        <input type="checkbox" checked={selectedIds.includes(endpoint.id)} onChange={() => toggleEndpoint(endpoint.id)} className="h-4 w-4 accent-primary" />
-                        <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-[#252933]">{endpoint.name}</span><span className="text-[11px] text-[#89909d]">{endpoint.id} · ({endpoint.positionX.toFixed(2)}, {endpoint.positionY.toFixed(2)})</span></span>
-                        {selectedIds.includes(endpoint.id) && <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">{selectedIds.indexOf(endpoint.id) + 1}</span>}
-                      </label>
-                    ))}
-                  </div>
-                ) : <p className="mt-3 border border-dashed border-[#cfd3dd] bg-[#fbfbfc] px-4 py-6 text-center text-sm text-[#687386]">Không tìm thấy điểm mốc nào đang hoạt động trên bản đồ này.</p>}
-              </div>
-              {selectedEndpoints.length > 0 && (
-                <div className="sm:col-span-2">
-                  <p className="text-sm font-medium text-[#3f4654]">Thứ tự tuần tra ({selectedEndpoints.length})</p>
-                  <ol className="mt-2 space-y-2">
-                    {selectedEndpoints.map((endpoint, index) => (
-                      <li key={endpoint.id} className="flex items-center gap-3 border border-[#e0e3ea] bg-[#fbfcfe] px-3 py-2">
-                        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">{index + 1}</span>
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-[#252933]">{endpoint.name}</span>
-                        <button type="button" onClick={() => moveSelected(index, -1)} disabled={index === 0} aria-label={`Move ${endpoint.name} earlier`} className="rounded p-1 text-[#596174] hover:bg-white disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
-                        <button type="button" onClick={() => moveSelected(index, 1)} disabled={index === selectedEndpoints.length - 1} aria-label={`Move ${endpoint.name} later`} className="rounded p-1 text-[#596174] hover:bg-white disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              )}
-              {workflow && <p className="sm:col-span-2 text-xs text-[#687386]">Quy trình: <span className="font-medium text-[#3f4654]">{workflow.name}</span> · {workflow.id}</p>}
             </section>
 
             {(workflowError || error) && <div role="alert" className="border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{workflowError || error}</div>}
+
+            {map && (
+              <section className="grid gap-4 border border-[#d9dce5] bg-white p-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,.75fr)]">
+                <div className="min-h-[380px] border border-[#e2e5eb] bg-[#f7f8fa]">
+                  {grid ? (
+                    <LiveOccupancyMap
+                      grid={grid}
+                      orientVertically
+                      endpoints={activeEndpoints}
+                      showEndpoints
+                      selectedEndpointIds={selectedIds}
+                      onEndpointSelect={toggleEndpoint}
+                    />
+                  ) : <p role="alert" className="p-5 text-sm text-rose-700">Map này không có dữ liệu occupancy-grid để chọn endpoint trực tiếp.</p>}
+                </div>
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-sm font-semibold text-[#252933]">Endpoint trên map ({activeEndpoints.length})</p>
+                    <p className="mt-1 text-xs text-[#687386]">Chọn marker hoặc tên endpoint. Các điểm đã chọn được đánh số theo thứ tự tuần tra.</p>
+                    <div className="mt-3 max-h-56 divide-y divide-[#edf0f3] overflow-y-auto border border-[#e2e5eb]">
+                      {activeEndpoints.map((endpoint) => {
+                        const order = selectedIds.indexOf(endpoint.id)
+                        return <button key={endpoint.id} type="button" onClick={() => toggleEndpoint(endpoint.id)} className={`flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-[#f8f9fb] ${order >= 0 ? 'bg-primary/5' : ''}`}>
+                          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${order >= 0 ? 'bg-primary text-white' : 'bg-[#edf0f3] text-[#687386]'}`}>{order >= 0 ? order + 1 : '·'}</span>
+                          <span className="min-w-0 flex-1 truncate text-sm text-[#252933]">{endpoint.name}</span>
+                          <span className="text-[10px] uppercase text-[#89909d]">{endpoint.endpointType}</span>
+                        </button>
+                      })}
+                      {!activeEndpoints.length && <p className="px-3 py-4 text-sm text-[#687386]">Map chưa có endpoint đang hoạt động.</p>}
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="text-sm font-semibold text-[#252933]">Thứ tự tuần tra ({selectedEndpoints.length})</p>
+                    {selectedEndpoints.length ? <ol className="mt-2 space-y-2">
+                      {selectedEndpoints.map((endpoint, index) => (
+                        <li key={endpoint.id} className="flex items-center gap-2 border border-[#e0e3ea] bg-[#fbfcfe] px-2 py-2">
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">{index + 1}</span>
+                          <span className="min-w-0 flex-1 truncate text-sm font-medium text-[#252933]">{endpoint.name}</span>
+                          <button type="button" onClick={() => moveSelected(index, -1)} disabled={index === 0} aria-label={`Đưa ${endpoint.name} lên trước`} className="rounded p-1 text-[#596174] hover:bg-white disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
+                          <button type="button" onClick={() => moveSelected(index, 1)} disabled={index === selectedEndpoints.length - 1} aria-label={`Đưa ${endpoint.name} xuống sau`} className="rounded p-1 text-[#596174] hover:bg-white disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
+                          <button type="button" onClick={() => toggleEndpoint(endpoint.id)} aria-label={`Bỏ ${endpoint.name}`} className="rounded p-1 text-[#89909d] hover:text-rose-600"><X className="h-4 w-4" /></button>
+                        </li>
+                      ))}
+                    </ol> : <p className="mt-2 border border-dashed border-[#cfd3dd] px-3 py-4 text-center text-sm text-[#687386]">Chọn endpoint trên map để bắt đầu.</p>}
+                  </div>
+                </div>
+              </section>
+            )}
+
             <div className="flex flex-wrap justify-between gap-3">
-              <Link to="/tasks" className="inline-flex h-10 items-center gap-2 border border-[#d7d9e2] bg-white px-4 text-sm font-medium text-[#596174] hover:bg-[#f8f9fb]">Hủy</Link>
-              <button type="submit" disabled={submitting || loading || !!workflowError || !workflow || !map || selectedRuntime?.connected !== true || selectedRuntime.stale} className="inline-flex h-10 items-center gap-2 bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="button" onClick={onBack} className="inline-flex h-10 items-center gap-2 border border-[#d7d9e2] bg-white px-4 text-sm font-medium text-[#596174] hover:bg-[#f8f9fb]">Hủy</button>
+              <button type="submit" disabled={submitting || loading || !!workflowError || !workflow || !map || !grid || !selectedRuntime?.connected || selectedRuntime.stale || selectedEndpoints.length === 0} className="inline-flex h-10 items-center gap-2 bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
                 {submitting ? 'Đang tạo…' : <><Check className="h-4 w-4" />Tạo nhiệm vụ</>}
               </button>
             </div>
