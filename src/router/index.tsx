@@ -8,6 +8,7 @@ import {
 
 import Sidebar from '../components/layout/Sidebar'
 import OperationBanner from '../components/layout/OperationBanner'
+import LibrarianPatrolAlert from '../components/notifications/LibrarianPatrolAlert'
 import Overview from '../pages/overview/Overview'
 import DispatchWorkflowPage from '../features/dispatch/DispatchWorkflowPage'
 import AisleDetail from '../pages/aisles/AisleDetail'
@@ -61,6 +62,7 @@ function AppLayout() {
 
       <main className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <OperationBanner />
+        <LibrarianPatrolAlert />
         <div className="app-page-content min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
           <Outlet />
         </div>

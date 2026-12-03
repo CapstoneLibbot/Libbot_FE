@@ -59,6 +59,8 @@ export type RobotTelemetry = {
     | 'FAILED'
     | 'ERROR'
   activeMapId?: string | null
+  autonomousMappingState?: string | null
+  autonomousMappingMessage?: string | null
 }
 
 export type RobotRuntime = {
