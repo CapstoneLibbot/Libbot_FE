@@ -62,6 +62,8 @@ export interface InventoryReportDetails {
     confidence: number
     tilt_degrees: number
     observed_at_utc: string
+    object_key?: string | null
+    image_available?: boolean
   }[]
   misplaced_qr_codes?: string[]
   missing_qr_codes?: string[]

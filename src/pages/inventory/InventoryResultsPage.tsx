@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, Boxes, FileBarChart, RefreshCw } from 'lucide-react'
 import { useSearchParams } from 'react-router'
 import { inventoryApi } from '@/lib/inventoryApi'
+import { apiGet } from '@/lib/jobApi'
 import type { InventoryReportResult, InventoryRuntime } from '@/lib/inventoryApi'
 
 const inputClassName = 'h-10 w-full border border-[#d7d9e2] bg-white px-3 text-sm text-[#17181c] outline-none placeholder:text-[#89909d] focus:border-primary'
@@ -15,6 +16,7 @@ function InventoryResultsPage() {
   const [scopeType, setScopeType] = useState<'SHELF' | 'AREA'>('SHELF')
   const [reportType, setReportType] = useState<'INVENTORY' | 'MISPLACED_BOOK_DETECTION'>('INVENTORY')
   const [report, setReport] = useState<InventoryReportResult | null>(null)
+  const [reportJobId, setReportJobId] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -26,7 +28,7 @@ function InventoryResultsPage() {
     setRuntimeId(requestedRuntime)
     setError('')
     void inventoryApi.getReport(requestedJobId, requestedRuntime)
-      .then(setReport)
+      .then((result) => { setReport(result); setReportJobId(requestedJobId) })
       .catch((requestError) => setError(requestError instanceof Error ? requestError.message : 'Không thể tải báo cáo kiểm kê này.'))
   }, [searchParams])
 
@@ -48,6 +50,7 @@ function InventoryResultsPage() {
         reportType,
       })
       setReport(result)
+      setReportJobId(jobId.trim())
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Không thể tạo báo cáo.')
     } finally {
@@ -114,6 +117,7 @@ function InventoryResultsPage() {
                   {observations.length > 0 ? <ul className="mt-2 space-y-1.5 text-xs text-[#596174]">
                     {observations.map((item) => <li key={item.observation_id}>
                       Góc {item.tilt_degrees.toFixed(1)}° · độ tin cậy {(item.confidence * 100).toFixed(0)}% · {new Date(item.observed_at_utc).toLocaleString()}
+                      <InventoryEvidenceImage jobId={reportJobId} observationId={item.observation_id} />
                     </li>)}
                   </ul> : <p className="mt-2 text-xs text-[#687386]">{emptyVisualCheckMessage(shelfStatus)}</p>}
                 </div>
@@ -130,6 +134,35 @@ function InventoryResultsPage() {
       </div>
     </div>
   )
+}
+
+function InventoryEvidenceImage({ jobId, observationId }: { jobId: string; observationId: string }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [error, setError] = useState(false)
+  const [loading, setLoading] = useState(false)
+  async function loadImage() {
+    setLoading(true)
+    setError(false)
+    try {
+      const result = await apiGet<{ downloadUrl?: string; imageBase64?: string }>(
+        `/api/workflow-data/inventory/evidence/${encodeURIComponent(observationId)}/download-url?jobId=${encodeURIComponent(jobId)}`,
+      )
+      const nextUrl = result.downloadUrl ?? (result.imageBase64 ? `data:image/jpeg;base64,${result.imageBase64}` : null)
+      if (!nextUrl) throw new Error('Image unavailable')
+      setUrl(nextUrl)
+    } catch {
+      setError(true)
+    } finally {
+      setLoading(false)
+    }
+  }
+  return <div className="mt-1">
+    {url ? <img src={url} alt="Ảnh sách nghiêng" className="max-h-48 max-w-full object-contain" /> :
+      <button type="button" onClick={() => void loadImage()} disabled={loading || !jobId} className="text-primary underline">
+        {loading ? 'Đang tải ảnh…' : 'Xem ảnh'}
+      </button>}
+    {error && <span className="ml-2 text-rose-700">Không tải được ảnh.</span>}
+  </div>
 }
 
 function visualCheckStatusLabel(status: string | undefined) {
