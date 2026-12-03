@@ -393,6 +393,11 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const isPatrolCapturing = isLibraryPatrol && jobInProgress && currentStep?.type.toUpperCase() === 'MOVE'
   const latestInventoryScan = inventoryScans[inventoryScans.length - 1] ?? null
   const patrolResults = events.map((event) => asRecord(event.result)).filter((result): result is Record<string, unknown> => result !== null)
+  const patrolCaptureAttempts = patrolResults
+    .filter((result) => String(result.action ?? '').toUpperCase() === 'CAPTURE_PATROL_ENDPOINT')
+    .map((result) => asRecord(result.data))
+    .filter((result): result is Record<string, unknown> => result !== null)
+  const latestPatrolCapture = patrolCaptureAttempts[patrolCaptureAttempts.length - 1] ?? null
   const patrolReport = patrolResults
     .filter((result) => String(result.action ?? '').toUpperCase() === 'GENERATE_PATROL_REPORT')
     .map((result) => asRecord(result.data))
@@ -844,7 +849,18 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
                         {patrolEvidenceItems.map((evidence) => <PatrolEvidenceThumbnail key={String(evidence.evidence_id)} jobId={jobId} evidence={evidence} />)}
                       </div>
-                    ) : <p className="border border-dashed border-[#cfd3dd] px-3 py-5 text-center text-xs text-[#89909d]">Chưa có ảnh được lưu. Kiểm tra camera và cấu hình lưu trữ R2.</p>}
+                    ) : (
+                      <div className="border border-dashed border-[#cfd3dd] px-3 py-4 text-center text-xs text-[#89909d]">
+                        <p>Chưa có ảnh được lưu. Kiểm tra camera và cấu hình lưu trữ R2.</p>
+                        {latestPatrolCapture && (
+                          <p className="mt-2 text-rose-700">
+                            Capture: {String(latestPatrolCapture.capture_status ?? 'UNKNOWN')}
+                            {typeof latestPatrolCapture.message === 'string' && latestPatrolCapture.message.trim()
+                              ? ` · ${latestPatrolCapture.message}` : ''}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ) : <p className="mt-2 text-xs text-[#89909d]">Báo cáo và các quan sát sẽ hiển thị khi robot tuần tra xong.</p>}
               </section>
