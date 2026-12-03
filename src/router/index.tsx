@@ -12,6 +12,7 @@ import LibrarianPatrolAlert from '../components/notifications/LibrarianPatrolAle
 import Overview from '../pages/overview/Overview'
 import DispatchWorkflowPage from '../features/dispatch/DispatchWorkflowPage'
 import AisleDetail from '../pages/aisles/AisleDetail'
+import AisleList from '../pages/aisles/AisleList'
 import FloorList from '../pages/floors/FloorList'
 import FloorDetail from '../pages/floors/FloorDetail'
 import ListMap from '../pages/maps/ListMap'
@@ -106,7 +107,7 @@ function AppRouter() {
 
           <Route
             path="/aisles"
-            element={<AisleDetail />}
+            element={<AisleList />}
           />
 
           <Route
