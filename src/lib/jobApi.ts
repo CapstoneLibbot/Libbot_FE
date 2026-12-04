@@ -17,6 +17,16 @@ export type BackendJob = {
   runtimeId: string | null
 }
 
+export type BackendJobListItem = Pick<BackendJob, 'id' | 'workflowName' | 'status' | 'runtimeId'>
+
+export type BackendJobListResponse = {
+  items: BackendJobListItem[]
+  page: number
+  pageSize: number
+  totalCount: number
+  totalPages: number
+}
+
 export type BackendWorkflowStep = {
   id: string
   sequence: number
