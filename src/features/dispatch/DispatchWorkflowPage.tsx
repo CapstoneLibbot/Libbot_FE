@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { authenticatedFetch } from '@/services/http/authTokens'
 import {
   Activity,
   AlertTriangle,
@@ -81,6 +82,7 @@ const jobStatusLabels: Record<string, string> = {
   QUEUED: 'Đang xếp hàng',
   RUNNING: 'Đang chạy',
   WAITING: 'Đang chờ',
+  CANCEL_REQUESTED: 'Đang yêu cầu hủy',
   COMPLETED: 'Hoàn thành',
   FAILED: 'Thất bại',
   CANCELLED: 'Đã hủy',
@@ -119,6 +121,7 @@ export default function DispatchWorkflowPage() {
   const navigationReady = Boolean(telemetry?.navigationReady)
   const isNavigating = ['SENDING', 'NAVIGATING', 'CANCELING'].includes(telemetry?.navigationState ?? '')
   const terminalJob = isTerminalJobStatus(execution?.status)
+  const cancellationPending = execution?.status?.toUpperCase() === 'CANCEL_REQUESTED'
   const canDispatch = Boolean(
     selectedWorkflow && online && localized && navigationReady && (!isReal || (runtime?.armed && leaseId)),
   )
@@ -281,7 +284,7 @@ export default function DispatchWorkflowPage() {
   useEffect(() => {
     const release = () => {
       if (!leaseRef.current) return
-      void fetch(`/api/robot-runtimes/${runtimeIdRef.current}/arm`, { method: 'DELETE', keepalive: true })
+      void authenticatedFetch(`/api/robot-runtimes/${runtimeIdRef.current}/arm`, { method: 'DELETE', keepalive: true })
     }
     window.addEventListener('beforeunload', release)
     return () => {
@@ -371,9 +374,12 @@ export default function DispatchWorkflowPage() {
 
   const handleCancelJob = () => runAction('cancel-job', async () => {
     if (!jobId) return
-    await cancelJob(jobId)
-    setExecution((current) => current ? { ...current, status: 'CANCELLED' } : current)
-    setNotice('Đã gửi yêu cầu hủy nhiệm vụ.')
+    const response = await cancelJob(jobId)
+    const status = response?.status?.toUpperCase() ?? 'CANCELLED'
+    setExecution((current) => current ? { ...current, ...response, status } : current)
+    setNotice(status === 'CANCEL_REQUESTED'
+      ? 'Đã lưu yêu cầu hủy. Đang chờ robot xác nhận.'
+      : 'Nhiệm vụ đã được hủy.')
   })
 
   const sendEvent = (data?: unknown) => runAction('event', async () => {
@@ -542,7 +548,7 @@ export default function DispatchWorkflowPage() {
                     )}
                   </div>
                 )}
-                {!terminalJob && <button type="button" onClick={() => void handleCancelJob()} disabled={Boolean(busyAction)} className={`${buttonClass} border border-rose-300 text-rose-700`}><CircleStop className="h-4 w-4" /> Hủy nhiệm vụ</button>}
+                {!terminalJob && <button type="button" onClick={() => void handleCancelJob()} disabled={Boolean(busyAction) || cancellationPending} className={`${buttonClass} border border-rose-300 text-rose-700`}><CircleStop className="h-4 w-4" /> {cancellationPending ? 'Đang chờ robot xác nhận' : 'Hủy nhiệm vụ'}</button>}
               </div>
             ) : <p className="mt-3 text-sm text-[#687386]">Điều phối quy trình để xem trạng thái thực thi trực tiếp.</p>}
           </div>

@@ -11,10 +11,12 @@ import {
 } from 'lucide-react'
 
 import { httpClient } from '@/services/http/client'
+import { storeTokenPair } from '@/services/http/authTokens'
 import './login.css'
 
 interface LoginResponse {
   accessToken?: string
+  refreshToken?: string
 }
 
 function Login() {
@@ -42,11 +44,11 @@ function Login() {
         password,
       })
 
-      if (!response.accessToken) {
+      if (!response.accessToken || !response.refreshToken) {
         throw new Error('Phản hồi đăng nhập không có access token.')
       }
 
-      localStorage.setItem('access_token', response.accessToken)
+      storeTokenPair({ accessToken: response.accessToken, refreshToken: response.refreshToken })
       if (rememberUsername) {
         localStorage.setItem('libbot_username', username.trim())
       } else {

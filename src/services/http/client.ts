@@ -2,6 +2,7 @@ import axios from 'axios'
 import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios'
 import { ENV } from '@/config/env'
 import { ApiError } from './error'
+import { attachAuthInterceptors } from './authTokens'
 import type { BaseResponse } from '@/types/api'
 
 export interface AppHttpClient extends Omit<AxiosInstance, 'get' | 'post' | 'put' | 'patch' | 'delete'> {
@@ -22,14 +23,12 @@ const rawAxios = axios.create({
   },
 })
 
+attachAuthInterceptors(rawAxios)
+
 // Request Interceptor: Tự động đính kèm Token xác thực và chuẩn hóa URL prefix
 rawAxios.interceptors.request.use((config) => {
   if (config.url && config.url.startsWith('/api/')) {
     config.url = config.url.slice(4) // Tránh lặp /api/api khi baseURL đã có /api
-  }
-  const token = localStorage.getItem('access_token')
-  if (token && config.headers) {
-    config.headers.Authorization = `Bearer ${token}`
   }
   return config
 })

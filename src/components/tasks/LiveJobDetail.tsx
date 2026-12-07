@@ -388,7 +388,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const status = normalizeStatus(execution?.status ?? job?.status)
   const jobIsComplete = status === 'SUCCEEDED' || status === 'COMPLETED'
   const jobHasFailed = status === 'FAILED' || status === 'CANCELLED'
-  const jobInProgress = status === 'ACCEPTED' || status === 'RUNNING' || status === 'WAITING'
+  const jobInProgress = status === 'ACCEPTED' || status === 'RUNNING' || status === 'WAITING' || status === 'CANCEL_REQUESTED'
   const isSimulation = (job?.runtimeId ?? 'sim').toLowerCase() === 'sim'
   const liveRobotPose = runtime?.telemetry?.pose ?? null
   const robotPose = liveRobotPose ?? spawnPose

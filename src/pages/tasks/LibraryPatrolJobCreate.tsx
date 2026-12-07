@@ -71,7 +71,7 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
-  const [workflowError, setWorkflowError] = useState('')
+  const [workflowError] = useState('')
 
   useEffect(() => {
     let active = true

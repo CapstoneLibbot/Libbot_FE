@@ -4,6 +4,7 @@ import {
   LogLevel,
 } from '@microsoft/signalr'
 import type { HubConnection } from '@microsoft/signalr'
+import { getSignalRAccessToken } from '@/services/http/authTokens'
 
 type SignalREventName =
   | 'RobotTelemetryUpdated'
@@ -36,7 +37,9 @@ class SignalRClient {
 
     if (!this.connection) {
       this.connection = new HubConnectionBuilder()
-        .withUrl(import.meta.env.VITE_SIGNALR_URL ?? '/robotHub')
+        .withUrl(import.meta.env.VITE_SIGNALR_URL ?? '/robotHub', {
+          accessTokenFactory: () => getSignalRAccessToken(),
+        })
         .withAutomaticReconnect()
         .configureLogging(LogLevel.Warning)
         .build()
@@ -70,7 +73,14 @@ class SignalRClient {
     }
 
     try {
-      await this.connection.start()
+      try {
+        await this.connection.start()
+      } catch (error) {
+        if (!isUnauthorized(error)) throw error
+        const token = await getSignalRAccessToken(true)
+        if (!token) return
+        await this.connection.start()
+      }
 
       for (const runtimeId of this.runtimeSubscriptions) {
         await this.connection.invoke('SubscribeRuntime', runtimeId)
@@ -139,6 +149,10 @@ class SignalRClient {
     const callbacks = this.handlers[event] ?? []
     callbacks.forEach((callback) => callback(payload))
   }
+}
+
+function isUnauthorized(error: unknown): boolean {
+  return error instanceof Error && /401|unauthorized/i.test(error.message)
 }
 
 export const signalRClient = new SignalRClient()

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, RefreshCw } from 'lucide-react'
 
+import { authenticatedFetch } from '@/services/http/authTokens'
 import { getCameraStreamUrl } from '../api/runtimeApi'
 
 type RealtimeCameraProps = {
@@ -24,18 +25,92 @@ export default function RealtimeCamera({
 }: RealtimeCameraProps) {
   const [attempt, setAttempt] = useState(0)
   const [failed, setFailed] = useState(false)
-  const imgRef = useRef<HTMLImageElement | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const streamUrl = useMemo(
     () => getCameraStreamUrl(runtimeId, attempt),
     [runtimeId, attempt],
   )
 
   useEffect(() => {
-    const img = imgRef.current
-    return () => {
-      if (img) {
-        img.src = ''
+    if (!connected) return
+
+    const controller = new AbortController()
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
+    setFailed(false)
+
+    const renderFrame = async (frame: Uint8Array) => {
+      const frameBuffer = frame.buffer.slice(
+        frame.byteOffset,
+        frame.byteOffset + frame.byteLength,
+      ) as ArrayBuffer
+      const bitmap = await createImageBitmap(new Blob([frameBuffer], { type: 'image/jpeg' }))
+      if (controller.signal.aborted) {
+        bitmap.close()
+        return
       }
+
+      const canvas = canvasRef.current
+      const context = canvas?.getContext('2d')
+      if (!canvas || !context) {
+        bitmap.close()
+        throw new Error('Camera canvas is unavailable.')
+      }
+      if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+        canvas.width = bitmap.width
+        canvas.height = bitmap.height
+      }
+      context.drawImage(bitmap, 0, 0)
+      bitmap.close()
+      setFailed(false)
+    }
+
+    const consumeStream = async () => {
+      try {
+        const response = await authenticatedFetch(streamUrl, { signal: controller.signal })
+        if (!response.ok || !response.body) {
+          throw new Error(`Camera stream returned HTTP ${response.status}.`)
+        }
+
+        reader = response.body.getReader()
+        let pending = new Uint8Array(0)
+        while (!controller.signal.aborted) {
+          const { value, done } = await reader.read()
+          if (done) break
+          if (!value) continue
+
+          const joined = new Uint8Array(pending.length + value.length)
+          joined.set(pending)
+          joined.set(value, pending.length)
+          pending = joined
+
+          while (!controller.signal.aborted) {
+            const start = findJpegStart(pending)
+            if (start < 0) {
+              pending = pending.slice(Math.max(0, pending.length - 1))
+              break
+            }
+
+            const end = findJpegEnd(pending, start + 2)
+            if (end < 0) {
+              if (start > 0) pending = pending.slice(start)
+              break
+            }
+
+            await renderFrame(pending.slice(start, end + 2))
+            pending = pending.slice(end + 2)
+          }
+        }
+
+        if (!controller.signal.aborted) throw new Error('Camera stream ended.')
+      } catch {
+        if (!controller.signal.aborted) setFailed(true)
+      }
+    }
+
+    void consumeStream()
+    return () => {
+      controller.abort()
+      if (reader) void reader.cancel().catch(() => undefined)
     }
   }, [streamUrl, connected])
 
@@ -72,14 +147,11 @@ export default function RealtimeCamera({
 
       <div className="relative grid min-h-[280px] flex-1 place-items-center bg-[#101820]">
         {connected ? (
-          <img
-            ref={imgRef}
+          <canvas
+            ref={canvasRef}
             key={attempt}
-            src={streamUrl}
-            alt="Hình ảnh trực tiếp từ camera robot"
+            aria-label="Live camera stream from robot"
             className="h-full min-h-[280px] w-full object-contain"
-            onLoad={() => setFailed(false)}
-            onError={() => setFailed(true)}
           />
         ) : (
           <Camera className="h-10 w-10 text-slate-500" />
@@ -141,4 +213,18 @@ export default function RealtimeCamera({
       </div>
     </section>
   )
+}
+
+function findJpegStart(bytes: Uint8Array): number {
+  for (let index = 0; index < bytes.length - 1; index += 1) {
+    if (bytes[index] === 0xff && bytes[index + 1] === 0xd8) return index
+  }
+  return -1
+}
+
+function findJpegEnd(bytes: Uint8Array, from: number): number {
+  for (let index = from; index < bytes.length - 1; index += 1) {
+    if (bytes[index] === 0xff && bytes[index + 1] === 0xd9) return index
+  }
+  return -1
 }

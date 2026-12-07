@@ -1,3 +1,5 @@
+import { authenticatedFetch } from '@/services/http/authTokens'
+
 export type InventoryRuntime = 'real' | 'sim'
 
 export interface InventoryScanRequest {
@@ -72,7 +74,7 @@ export interface InventoryReportDetails {
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(path, {
+  const response = await authenticatedFetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -96,7 +98,7 @@ export const inventoryApi = {
   recordScan: (request: InventoryScanRequest) =>
     post<InventoryScanResult>('/api/workflow-data/inventory/scan', request),
   getScans: async (jobId: string, runtimeId: InventoryRuntime) => {
-    const response = await fetch(
+    const response = await authenticatedFetch(
       `/api/workflow-data/inventory/scans/${encodeURIComponent(jobId)}?runtimeId=${runtimeId}`,
     )
     if (!response.ok) {
@@ -114,7 +116,7 @@ export const inventoryApi = {
   generateReport: (request: InventoryReportRequest) =>
     post<InventoryReportResult>('/api/workflow-data/inventory/reports', request),
   getReport: async (jobId: string, runtimeId: InventoryRuntime) => {
-    const response = await fetch(`/api/workflow-data/inventory/reports/${encodeURIComponent(jobId)}?runtimeId=${runtimeId}`)
+    const response = await authenticatedFetch(`/api/workflow-data/inventory/reports/${encodeURIComponent(jobId)}?runtimeId=${runtimeId}`)
     if (!response.ok) {
       let message = `Request failed (${response.status})`
       try {
