@@ -6,8 +6,8 @@ function TaskList() {
   const navigate = useNavigate()
 
   return (
-    <div className="min-h-full bg-[#f9f7fd] p-5 sm:p-8">
-      <div className="space-y-5">
+    <div className="min-h-full bg-[#f9f7fd] p-5 font-sans text-[#17181c] sm:p-8">
+      <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-md bg-primary/10">
@@ -21,7 +21,7 @@ function TaskList() {
           <button
             type="button"
             onClick={() => navigate('/tasks/create')}
-            className="ml-auto inline-flex h-10 items-center gap-2 bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
+            className="ml-auto inline-flex h-10 items-center gap-2 bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             <Plus className="h-4 w-4" />
             Tạo nhiệm vụ
