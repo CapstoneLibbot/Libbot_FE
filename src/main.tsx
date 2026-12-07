@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
+import '@fontsource/inter'
 import './index.css'
 import AppRouter from './router'
 

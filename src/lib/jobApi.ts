@@ -2,6 +2,11 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:520
   .replace(/\/$/, '')
   .replace(/\/api$/i, '')
 
+function getAuthHeaders(): HeadersInit {
+  const token = localStorage.getItem('access_token')
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 export type BackendJob = {
   id: string
   workflowId: string | null
@@ -17,7 +22,7 @@ export type BackendJob = {
   runtimeId: string | null
 }
 
-export type BackendJobListItem = Pick<BackendJob, 'id' | 'workflowName' | 'status' | 'runtimeId'>
+export type BackendJobListItem = Pick<BackendJob, 'id' | 'workflowName' | 'status' | 'priority'>
 
 export type BackendJobListResponse = {
   items: BackendJobListItem[]
@@ -84,7 +89,7 @@ export type RobotRuntime = {
 }
 
 export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, { signal })
+  const response = await fetch(`${API_BASE_URL}${path}`, { signal, headers: getAuthHeaders() })
   if (!response.ok) throw new Error(`Backend returned HTTP ${response.status}`)
   return response.json() as Promise<T>
 }
@@ -92,7 +97,7 @@ export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> 
 export async function apiPost<T>(path: string, body: unknown = {}): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify(body),
   })
   const text = await response.text()

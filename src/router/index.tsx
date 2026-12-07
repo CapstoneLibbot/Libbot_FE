@@ -4,6 +4,7 @@ import {
   Outlet,
   Route,
   Routes,
+  useLocation,
 } from 'react-router'
 
 import Sidebar from '../components/layout/Sidebar'
@@ -38,6 +39,7 @@ import ReceiptCreate from '../pages/book-transactions/ReceiptCreate'
 import ReceiptDetail from '../pages/book-transactions/ReceiptDetail'
 import IssueCreate from '../pages/book-transactions/IssueCreate'
 import IssueDetail from '../pages/book-transactions/IssueDetail'
+import Login from '../pages/auth/Login'
 
 function PlaceholderPage({
   title,
@@ -56,6 +58,12 @@ function PlaceholderPage({
 }
 
 function AppLayout() {
+  const location = useLocation()
+
+  if (!localStorage.getItem('access_token')) {
+    return <Navigate to="/login" replace state={{ from: location }} />
+  }
+
   return (
     <div className="flex h-screen overflow-hidden bg-background">
       <Sidebar />
@@ -71,10 +79,20 @@ function AppLayout() {
   )
 }
 
+function LoginRoute() {
+  if (localStorage.getItem('access_token')) {
+    return <Navigate to="/" replace />
+  }
+
+  return <Login />
+}
+
 function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/login" element={<LoginRoute />} />
+
         <Route element={<AppLayout />}>
           <Route
             path="/"
