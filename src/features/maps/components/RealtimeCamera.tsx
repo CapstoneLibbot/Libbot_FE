@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, RefreshCw } from 'lucide-react'
 
 import { getCameraStreamUrl } from '../api/runtimeApi'
@@ -24,10 +24,20 @@ export default function RealtimeCamera({
 }: RealtimeCameraProps) {
   const [attempt, setAttempt] = useState(0)
   const [failed, setFailed] = useState(false)
+  const imgRef = useRef<HTMLImageElement | null>(null)
   const streamUrl = useMemo(
     () => getCameraStreamUrl(runtimeId, attempt),
     [runtimeId, attempt],
   )
+
+  useEffect(() => {
+    const img = imgRef.current
+    return () => {
+      if (img) {
+        img.src = ''
+      }
+    }
+  }, [streamUrl, connected])
 
   const reconnect = () => {
     setFailed(false)
@@ -63,6 +73,7 @@ export default function RealtimeCamera({
       <div className="relative grid min-h-[280px] flex-1 place-items-center bg-[#101820]">
         {connected ? (
           <img
+            ref={imgRef}
             key={attempt}
             src={streamUrl}
             alt="Hình ảnh trực tiếp từ camera robot"
