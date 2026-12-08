@@ -38,6 +38,20 @@ function normalizeStatus(raw: WorkflowListItem['status'], isActive: boolean): Wo
   return isActive ? WorkflowStatus.Active : WorkflowStatus.Inactive
 }
 
+const typeLabels: Record<string, string> = {
+  GENERAL: 'Tùy chỉnh',
+  SEARCH_AND_GUIDE_TO_BOOK: 'Tìm & dẫn tới sách',
+  SEARCH_AND_GUIDE_TO_FACILITY: 'Tìm & dẫn tới khu vực',
+  BOOKSHELF_INVENTORY: 'Kiểm kê kệ sách',
+  LIBRARY_PATROL: 'Tuần tra thư viện',
+  ROBOT_RETURN_AND_CHARGING: 'Về trạm sạc',
+}
+
+function formatWorkflowType(rawType: string): string {
+  const key = rawType.trim().toUpperCase()
+  return typeLabels[key] ?? rawType
+}
+
 const PAGE_SIZE = 10
 
 function WorkflowList() {
@@ -133,8 +147,8 @@ function WorkflowList() {
                 setSearch(event.target.value)
                 setCurrentPage(1)
               }}
-              placeholder="Tìm quy trình theo mã hoặc tên..."
-              aria-label="Tìm quy trình theo mã hoặc tên"
+              placeholder="Tìm quy trình theo tên hoặc loại..."
+              aria-label="Tìm quy trình theo tên hoặc loại"
               className="h-10 w-full rounded-none border border-[#d7d9e2] bg-white pl-9 pr-3 text-sm text-[#17181c] outline-none transition placeholder:text-[#7b8190] focus:border-primary"
             />
           </div>
@@ -187,11 +201,11 @@ function WorkflowList() {
             <table className="w-full min-w-[520px] text-sm">
               <thead>
                 <tr className="border-b border-[#d9dce5] bg-[#f5f4f8]">
-                  <th scope="col" className="w-[140px] px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[#3f4654]">
-                    ID
-                  </th>
                   <th scope="col" className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[#3f4654]">
                     Tên
+                  </th>
+                  <th scope="col" className="w-[240px] px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[#3f4654]">
+                    Loại
                   </th>
                   <th scope="col" className="w-[160px] px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[#3f4654]">
                     Trạng thái
@@ -220,14 +234,13 @@ function WorkflowList() {
                         aria-label={`Xem ${workflow.name}`}
                         className="cursor-pointer border-b border-[#d9dce5] last:border-b-0 transition hover:bg-[#faf9fc] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                       >
-                        <td
-                          title={workflow.id}
-                          className="max-w-[140px] truncate px-4 py-4 font-mono text-xs font-semibold text-primary"
-                        >
-                          {workflow.id}
-                        </td>
                         <td className="px-4 py-4 font-medium text-[#17181c]">
                           {workflow.name}
+                        </td>
+                        <td title={workflow.type} className="px-4 py-4">
+                          <span className="inline-flex rounded-full bg-[#eef0f6] px-2.5 py-1 text-xs font-medium text-[#3f4654]">
+                            {formatWorkflowType(workflow.type)}
+                          </span>
                         </td>
                         <td className="px-4 py-4">
                           <span className={`inline-flex min-w-[82px] justify-center rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[wfStatus]}`}>
