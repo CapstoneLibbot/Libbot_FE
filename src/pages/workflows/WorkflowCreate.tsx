@@ -24,6 +24,9 @@ const stepTypeLabels: Record<WorkflowStepTypeValue, string> = {
   [WorkflowStepType.Display]: 'Hiển thị',
   [WorkflowStepType.Wait]: 'Chờ',
   [WorkflowStepType.Notify]: 'Thông báo',
+  [WorkflowStepType.OpenCamera]: 'Mở camera',
+  [WorkflowStepType.CaptureImage]: 'Chụp ảnh',
+  [WorkflowStepType.End]: 'Kết thúc',
 }
 
 function createStep(stepType: WorkflowStepTypeValue = WorkflowStepType.Move): WorkflowStepDraft {

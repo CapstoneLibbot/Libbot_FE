@@ -3,18 +3,17 @@ import { Activity, ChevronDown, Plus, Search, X } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { apiErrorMessage } from '@/features/dispatch/api'
 import { getWorkflowsPageFromApi, type WorkflowListItem } from '@/lib/workflowApi'
-import { WorkflowStatus } from '@/types/workflow'
+import {
+  WORKFLOW_STATUS_LABELS,
+  WORKFLOW_TYPE_LABELS,
+  WorkflowStatus,
+  type WorkflowType,
+} from '@/types/workflow'
 
 const statusStyles: Record<WorkflowStatus, string> = {
   [WorkflowStatus.Draft]: 'bg-[#fff4df] text-[#946200]',
   [WorkflowStatus.Active]: 'bg-[#e8f5ed] text-[#237a45]',
   [WorkflowStatus.Inactive]: 'bg-[#f0eff2] text-[#626776]',
-}
-
-const statusLabels: Record<WorkflowStatus, string> = {
-  [WorkflowStatus.Draft]: 'Bản nháp',
-  [WorkflowStatus.Active]: 'Đang hoạt động',
-  [WorkflowStatus.Inactive]: 'Ngừng hoạt động',
 }
 
 const statusQueryNames: Record<WorkflowStatus, 'Draft' | 'Active' | 'Inactive'> = {
@@ -38,18 +37,9 @@ function normalizeStatus(raw: WorkflowListItem['status'], isActive: boolean): Wo
   return isActive ? WorkflowStatus.Active : WorkflowStatus.Inactive
 }
 
-const typeLabels: Record<string, string> = {
-  GENERAL: 'Tùy chỉnh',
-  SEARCH_AND_GUIDE_TO_BOOK: 'Tìm & dẫn tới sách',
-  SEARCH_AND_GUIDE_TO_FACILITY: 'Tìm & dẫn tới khu vực',
-  BOOKSHELF_INVENTORY: 'Kiểm kê kệ sách',
-  LIBRARY_PATROL: 'Tuần tra thư viện',
-  ROBOT_RETURN_AND_CHARGING: 'Về trạm sạc',
-}
-
 function formatWorkflowType(rawType: string): string {
-  const key = rawType.trim().toUpperCase()
-  return typeLabels[key] ?? rawType
+  const key = rawType.trim().toUpperCase() as WorkflowType
+  return WORKFLOW_TYPE_LABELS[key] ?? rawType
 }
 
 const PAGE_SIZE = 10
@@ -244,7 +234,7 @@ function WorkflowList() {
                         </td>
                         <td className="px-4 py-4">
                           <span className={`inline-flex min-w-[82px] justify-center rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[wfStatus]}`}>
-                            {statusLabels[wfStatus]}
+                            {WORKFLOW_STATUS_LABELS[wfStatus]}
                           </span>
                         </td>
                       </tr>

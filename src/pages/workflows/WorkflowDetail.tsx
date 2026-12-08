@@ -23,6 +23,9 @@ const stepTypeLabels: Record<string, string> = {
   [WorkflowStepType.Display]: 'Hiển thị',
   [WorkflowStepType.Wait]: 'Chờ',
   [WorkflowStepType.Notify]: 'Thông báo',
+  [WorkflowStepType.OpenCamera]: 'Mở camera',
+  [WorkflowStepType.CaptureImage]: 'Chụp ảnh',
+  [WorkflowStepType.End]: 'Kết thúc',
 }
 
 function WorkflowDetail() {

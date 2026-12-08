@@ -1,14 +1,5 @@
 import { apiClient } from '@/features/maps/api/runtimeApi'
-
-export type WorkflowStepType =
-  | 'MOVE'
-  | 'SCAN'
-  | 'PROCESS_DATA'
-  | 'EVALUATE'
-  | 'DISPLAY'
-  | 'WAIT'
-  | 'NOTIFY'
-  | 'END'
+import type { WorkflowStatus, WorkflowStepType, WorkflowType } from '@/types/workflow'
 
 export type WorkflowStepWrite = {
   sequence: number
@@ -64,8 +55,8 @@ export type WorkflowListItem = {
   id: string
   name: string
   description: string | null
-  type: string
-  status: string | number
+  type: WorkflowType | string
+  status: WorkflowStatus | 'Draft' | 'Active' | 'Inactive' | string
   isActive: boolean
   createdAt: string
 }
