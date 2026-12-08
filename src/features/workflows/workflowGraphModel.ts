@@ -253,3 +253,279 @@ export function toWorkflowWritePayload(workflow: WorkflowRecord): WorkflowWrite 
       })),
   }
 }
+
+function nextStepId(existingIds: Set<string>): string {
+  let index = 1
+  while (existingIds.has(`S${index}`)) {
+    index += 1
+  }
+  return `S${index}`
+}
+
+function defaultStepTitle(stepType: string): string {
+  switch (stepType) {
+    case 'MOVE':
+      return 'Di chuyển tới điểm'
+    case 'WAIT':
+      return 'Chờ theo thời gian'
+    case 'NOTIFY':
+      return 'Phát thông báo'
+    case 'OPEN_CAMERA':
+      return 'Mở camera'
+    case 'CAPTURE_IMAGE':
+      return 'Chụp ảnh'
+    case 'END':
+      return 'Kết thúc quy trình'
+    default:
+      return stepType
+  }
+}
+
+function defaultStepParams(stepType: string): Record<string, unknown> {
+  switch (stepType) {
+    case 'MOVE':
+      return {
+        target: { x: 0, y: 0, theta: 0 },
+        speed_mode: 'NORMAL',
+        obstacle_policy: 'WAIT_RESUME',
+        timeout_sec: 180,
+      }
+    case 'WAIT':
+      return {
+        wait_for: 'DURATION',
+        seconds: 3,
+        timeout_sec: 3,
+      }
+    case 'NOTIFY':
+      return {
+        channel: 'SPEAKER_TTS',
+        message_type: 'INFO',
+        content: 'Thông báo từ LiBot.',
+      }
+    case 'OPEN_CAMERA':
+      return { fps: 10 }
+    case 'CAPTURE_IMAGE':
+      return { filename_prefix: 'capture' }
+    case 'END':
+      return { result_status: 'SUCCEEDED', message: 'Hoàn thành quy trình.' }
+    default:
+      return {}
+  }
+}
+
+function relinkSequentialTransitions(steps: WorkflowStepRecord[]): WorkflowStepRecord[] {
+  return steps.map((step, index) => {
+    const config = { ...asObject(step.configuration) }
+    const nextStep = steps[index + 1]
+    const nextId = nextStep
+      ? (readString(asObject(nextStep.configuration), 'id') ?? nextStep.name)
+      : undefined
+    const normalizedType = step.type.trim().toUpperCase()
+    const currentTransitions = asObject(config.transitions)
+
+    if (normalizedType === 'END') {
+      config.transitions = {}
+    } else if (nextId) {
+      config.transitions = {
+        ...currentTransitions,
+        on_success: nextId,
+      }
+    } else {
+      const rest = { ...currentTransitions }
+      delete rest.on_success
+      config.transitions = rest
+    }
+
+    return {
+      ...step,
+      sequence: index + 1,
+      configuration: config,
+    }
+  })
+}
+
+export function createEmptyGeneralWorkflow(): WorkflowRecord {
+  const taskId = crypto.randomUUID()
+  const s1Id = crypto.randomUUID()
+  const s2Id = crypto.randomUUID()
+  return {
+    id: 'new',
+    name: '',
+    description: '',
+    type: 'GENERAL',
+    isActive: true,
+    tasks: [
+      {
+        id: taskId,
+        sequence: 1,
+        name: 'CUSTOM_FLOW',
+        description: 'Luồng tùy chỉnh',
+        steps: [
+          {
+            id: s1Id,
+            sequence: 1,
+            type: 'MOVE',
+            name: 'Di chuyển tới điểm',
+            description: null,
+            configuration: {
+              id: 'S1',
+              type: 'MOVE',
+              name: 'Di chuyển tới điểm',
+              params: defaultStepParams('MOVE'),
+              output_mapping: {},
+              transitions: { on_success: 'S2' },
+              policy: {},
+            },
+          },
+          {
+            id: s2Id,
+            sequence: 2,
+            type: 'END',
+            name: 'Kết thúc quy trình',
+            description: null,
+            configuration: {
+              id: 'S2',
+              type: 'END',
+              name: 'Kết thúc quy trình',
+              params: defaultStepParams('END'),
+              output_mapping: {},
+              transitions: {},
+              policy: {},
+            },
+          },
+        ],
+      },
+    ],
+  }
+}
+
+export function addStepToWorkflow(
+  workflow: WorkflowRecord,
+  rawStepType: string,
+  insertIndex?: number,
+): { workflow: WorkflowRecord; newNodeKey: string } {
+  const stepType = rawStepType.trim().toUpperCase()
+  const primaryTask = workflow.tasks[0] ?? {
+    id: crypto.randomUUID(),
+    sequence: 1,
+    name: 'CUSTOM_FLOW',
+    description: '',
+    steps: [],
+  }
+  const existingSteps = primaryTask.steps.slice().sort((a, b) => a.sequence - b.sequence)
+  const existingIds = new Set(
+    existingSteps.map((s) => readString(asObject(s.configuration), 'id') ?? s.name),
+  )
+  const stepId = nextStepId(existingIds)
+  const stepTitle = defaultStepTitle(stepType)
+  const newStepUid = crypto.randomUUID()
+
+  const newStep: WorkflowStepRecord = {
+    id: newStepUid,
+    sequence: existingSteps.length + 1,
+    type: stepType,
+    name: stepTitle,
+    description: null,
+    configuration: {
+      id: stepId,
+      type: stepType,
+      name: stepTitle,
+      params: defaultStepParams(stepType),
+      output_mapping: {},
+      transitions: {},
+      policy: {},
+    },
+  }
+
+  const nextSteps = existingSteps.slice()
+  const targetIdx =
+    insertIndex !== undefined && insertIndex >= 0 && insertIndex <= nextSteps.length
+      ? insertIndex
+      : Math.max(0, nextSteps.length - (nextSteps[nextSteps.length - 1]?.type === 'END' ? 1 : 0))
+  nextSteps.splice(targetIdx, 0, newStep)
+
+  const relinked = relinkSequentialTransitions(nextSteps)
+  const updatedTask: WorkflowTaskRecord = { ...primaryTask, steps: relinked }
+  const updatedTasks =
+    workflow.tasks.length > 0
+      ? [updatedTask, ...workflow.tasks.slice(1)]
+      : [updatedTask]
+
+  const inserted = relinked[targetIdx]
+  return {
+    workflow: { ...workflow, tasks: updatedTasks },
+    newNodeKey: `${updatedTask.id}:${inserted.id}:${inserted.sequence}`,
+  }
+}
+
+export function removeStepFromWorkflow(
+  workflow: WorkflowRecord,
+  targetNodeKey: string,
+): WorkflowRecord {
+  const nextTasks = workflow.tasks.map((task) => {
+    const filtered = task.steps
+      .slice()
+      .sort((a, b) => a.sequence - b.sequence)
+      .filter((step) => `${task.id}:${step.id}:${step.sequence}` !== targetNodeKey)
+    return {
+      ...task,
+      steps: relinkSequentialTransitions(filtered),
+    }
+  })
+  return { ...workflow, tasks: nextTasks }
+}
+
+export function moveStepInWorkflow(
+  workflow: WorkflowRecord,
+  targetNodeKey: string,
+  toIndexOrDirection: number | 'up' | 'down',
+): { workflow: WorkflowRecord; nextSelectedKey: string } {
+  let nextSelectedKey = targetNodeKey
+  const nextTasks = workflow.tasks.map((task) => {
+    const ordered = task.steps.slice().sort((a, b) => a.sequence - b.sequence)
+    const fromIdx = ordered.findIndex(
+      (step) => `${task.id}:${step.id}:${step.sequence}` === targetNodeKey,
+    )
+    if (fromIdx === -1) return task
+
+    const rawToIdx =
+      toIndexOrDirection === 'up'
+        ? fromIdx - 1
+        : toIndexOrDirection === 'down'
+          ? fromIdx + 1
+          : toIndexOrDirection
+    const toIdx = Math.max(0, Math.min(ordered.length - 1, rawToIdx))
+    if (toIdx === fromIdx) return task
+
+    const [moved] = ordered.splice(fromIdx, 1)
+    ordered.splice(toIdx, 0, moved)
+    const relinked = relinkSequentialTransitions(ordered)
+    const movedAfter = relinked[toIdx]
+    nextSelectedKey = `${task.id}:${movedAfter.id}:${movedAfter.sequence}`
+    return { ...task, steps: relinked }
+  })
+
+  return { workflow: { ...workflow, tasks: nextTasks }, nextSelectedKey }
+}
+
+export function updateStepTransitionsInWorkflow(
+  workflow: WorkflowRecord,
+  targetNodeKey: string,
+  transitionsPatch: Partial<StepTransitions>,
+): WorkflowRecord {
+  const nextTasks = workflow.tasks.map((task) => ({
+    ...task,
+    steps: task.steps.map((step) => {
+      if (`${task.id}:${step.id}:${step.sequence}` !== targetNodeKey) return step
+      const config = { ...asObject(step.configuration) }
+      const nextTransitions: Record<string, unknown> = { ...asObject(config.transitions), ...transitionsPatch }
+      for (const [k, v] of Object.entries(nextTransitions)) {
+        if (!v) delete nextTransitions[k]
+      }
+      config.transitions = nextTransitions
+      return { ...step, configuration: config }
+    }),
+  }))
+  return { ...workflow, tasks: nextTasks }
+}
+

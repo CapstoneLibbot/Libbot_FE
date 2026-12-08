@@ -1,16 +1,21 @@
-import { ArrowRight, ChevronDown, Lock, SlidersHorizontal, Sparkles } from 'lucide-react'
+import { ArrowRight, ChevronDown, Lock, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
+import type { EndpointRecord } from '@/lib/shelfApi'
 import { WorkflowType } from '@/types/workflow'
-import type { WorkflowStudioNode } from './workflowGraphModel'
+import type { StepTransitions, WorkflowStudioNode } from './workflowGraphModel'
 
 type WorkflowStepInspectorProps = {
   workflowType: string
   isStructureLocked: boolean
   node: WorkflowStudioNode | null
+  endpoints?: EndpointRecord[]
+  allStepIds?: string[]
   onChangeNode: (updates: {
     name?: string
     description?: string
     paramsPatch?: Record<string, unknown>
   }) => void
+  onChangeTransitions?: (patch: Partial<StepTransitions>) => void
+  onRemoveNode?: () => void
 }
 
 const inputClassName =
@@ -41,7 +46,11 @@ export function WorkflowStepInspector({
   workflowType,
   isStructureLocked,
   node,
+  endpoints = [],
+  allStepIds = [],
   onChangeNode,
+  onChangeTransitions,
+  onRemoveNode,
 }: WorkflowStepInspectorProps) {
   if (!node) {
     return (
@@ -131,11 +140,78 @@ export function WorkflowStepInspector({
             <div className="mt-3 space-y-3.5">
               <div>
                 <span className={labelClassName}>Tọa độ đích (target)</span>
-                <div className="mt-1.5 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-xs leading-relaxed text-[#475569]">
-                  {typeof p.target === 'string' && p.target.includes('${')
-                    ? `Tự động điền tọa độ thực tế từ DB (${p.target}) khi người dùng chọn điểm đến.`
-                    : JSON.stringify(p.target ?? 'Chưa cấu hình')}
-                </div>
+                {typeof p.target === 'string' && p.target.includes('${') ? (
+                  <div className="mt-1.5 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-xs leading-relaxed text-[#475569]">
+                    {`Tự động điền tọa độ thực tế từ DB (${p.target}) khi người dùng chọn điểm đến.`}
+                  </div>
+                ) : (
+                  <div className="mt-1.5 space-y-2.5">
+                    {endpoints.length > 0 && (
+                      <div className="relative">
+                        <select
+                          aria-label="Chọn điểm trên bản đồ"
+                          value=""
+                          onChange={(e) => {
+                            const selected = endpoints.find((ep) => ep.id === e.target.value)
+                            if (selected) {
+                              onChangeNode({
+                                paramsPatch: {
+                                  target: {
+                                    x: selected.positionX,
+                                    y: selected.positionY,
+                                    theta: selected.theta,
+                                  },
+                                },
+                              })
+                            }
+                          }}
+                          className={selectClassName}
+                        >
+                          <option value="">-- Chọn nhanh từ danh sách Endpoint --</option>
+                          {endpoints.map((ep) => (
+                            <option key={ep.id} value={ep.id}>
+                              {ep.name} ({ep.positionX.toFixed(2)}, {ep.positionY.toFixed(2)})
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
+                      </div>
+                    )}
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['x', 'y', 'theta'] as const).map((coord) => {
+                        const targetObj =
+                          p.target && typeof p.target === 'object' && !Array.isArray(p.target)
+                            ? (p.target as Record<string, unknown>)
+                            : {}
+                        const val = typeof targetObj[coord] === 'number' ? (targetObj[coord] as number) : 0
+                        return (
+                          <div key={coord}>
+                            <span className="text-[10px] font-semibold uppercase text-[#64748b]">
+                              {coord}
+                            </span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={val}
+                              onChange={(e) =>
+                                onChangeNode({
+                                  paramsPatch: {
+                                    target: {
+                                      x: coord === 'x' ? Number(e.target.value) || 0 : Number(targetObj.x) || 0,
+                                      y: coord === 'y' ? Number(e.target.value) || 0 : Number(targetObj.y) || 0,
+                                      theta: coord === 'theta' ? Number(e.target.value) || 0 : Number(targetObj.theta) || 0,
+                                    },
+                                  },
+                                })
+                              }
+                              className={`${inputClassName} mt-1 px-2 text-xs`}
+                            />
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -341,10 +417,28 @@ export function WorkflowStepInspector({
           {node.type === 'END' && (
             <div className="mt-3 space-y-3">
               <div>
-                <span className={labelClassName}>Trạng thái kết thúc</span>
-                <div className="mt-1.5 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 font-mono text-xs font-semibold text-[#334155]">
-                  {typeof p.result_status === 'string' ? p.result_status : 'SUCCEEDED'}
-                </div>
+                <label htmlFor="end-status" className={labelClassName}>
+                  Trạng thái kết thúc
+                </label>
+                {isStructureLocked ? (
+                  <div className="mt-1.5 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 font-mono text-xs font-semibold text-[#334155]">
+                    {typeof p.result_status === 'string' ? p.result_status : 'SUCCEEDED'}
+                  </div>
+                ) : (
+                  <div className="relative mt-1.5">
+                    <select
+                      id="end-status"
+                      value={typeof p.result_status === 'string' ? p.result_status : 'SUCCEEDED'}
+                      onChange={(e) => onChangeNode({ paramsPatch: { result_status: e.target.value } })}
+                      className={selectClassName}
+                    >
+                      <option value="SUCCEEDED">SUCCEEDED — Thành công</option>
+                      <option value="FAILED">FAILED — Thất bại</option>
+                      <option value="CANCELLED">CANCELLED — Đã hủy</option>
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
+                  </div>
+                )}
               </div>
               <div>
                 <label htmlFor="end-message" className={labelClassName}>
@@ -368,40 +462,110 @@ export function WorkflowStepInspector({
           )}
         </div>
 
-        {(node.transitions.on_success || node.transitions.on_error || node.transitions.on_timeout) && (
+        {(!isStructureLocked && node.type !== 'END' && onChangeTransitions) ? (
           <div className="border-t border-[#eceef4] pt-4">
             <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
               Luồng chuyển tiếp
             </h4>
-            <div className="mt-2.5 space-y-1.5 text-xs">
-              {node.transitions.on_success && (
-                <div className="flex items-center justify-between rounded-md border border-[#dcfce7] bg-[#f0fdf4] px-3 py-2 text-[#15803d]">
-                  <span className="font-medium">Khi thành công</span>
-                  <span className="inline-flex items-center gap-1 font-mono font-semibold">
-                    <ArrowRight className="h-3 w-3" />
-                    {node.transitions.on_success}
-                  </span>
+            <div className="mt-2.5 space-y-2.5">
+              <div>
+                <label htmlFor="tr-success" className={labelClassName}>
+                  Khi thành công (on_success)
+                </label>
+                <div className="relative mt-1">
+                  <select
+                    id="tr-success"
+                    value={node.transitions.on_success ?? ''}
+                    onChange={(e) => onChangeTransitions({ on_success: e.target.value || undefined })}
+                    className={selectClassName}
+                  >
+                    <option value="">-- Mặc định theo thứ tự --</option>
+                    {allStepIds
+                      .filter((sid) => sid !== node.stepId)
+                      .map((sid) => (
+                        <option key={sid} value={sid}>
+                          {sid}
+                        </option>
+                      ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
                 </div>
-              )}
-              {node.transitions.on_error && (
-                <div className="flex items-center justify-between rounded-md border border-[#fee2e2] bg-[#fef2f2] px-3 py-2 text-[#b91c1c]">
-                  <span className="font-medium">Khi gặp lỗi</span>
-                  <span className="inline-flex items-center gap-1 font-mono font-semibold">
-                    <ArrowRight className="h-3 w-3" />
-                    {node.transitions.on_error}
-                  </span>
+              </div>
+
+              <div>
+                <label htmlFor="tr-error" className={labelClassName}>
+                  Khi gặp lỗi (on_error)
+                </label>
+                <div className="relative mt-1">
+                  <select
+                    id="tr-error"
+                    value={node.transitions.on_error ?? ''}
+                    onChange={(e) => onChangeTransitions({ on_error: e.target.value || undefined })}
+                    className={selectClassName}
+                  >
+                    <option value="">-- Không rẽ nhánh --</option>
+                    {allStepIds
+                      .filter((sid) => sid !== node.stepId)
+                      .map((sid) => (
+                        <option key={sid} value={sid}>
+                          {sid}
+                        </option>
+                      ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
                 </div>
-              )}
-              {node.transitions.on_timeout && (
-                <div className="flex items-center justify-between rounded-md border border-[#fef3c7] bg-[#fffbeb] px-3 py-2 text-[#b45309]">
-                  <span className="font-medium">Khi quá thời gian</span>
-                  <span className="inline-flex items-center gap-1 font-mono font-semibold">
-                    <ArrowRight className="h-3 w-3" />
-                    {node.transitions.on_timeout}
-                  </span>
-                </div>
-              )}
+              </div>
             </div>
+          </div>
+        ) : (
+          (node.transitions.on_success || node.transitions.on_error || node.transitions.on_timeout) && (
+            <div className="border-t border-[#eceef4] pt-4">
+              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
+                Luồng chuyển tiếp
+              </h4>
+              <div className="mt-2.5 space-y-1.5 text-xs">
+                {node.transitions.on_success && (
+                  <div className="flex items-center justify-between rounded-md border border-[#dcfce7] bg-[#f0fdf4] px-3 py-2 text-[#15803d]">
+                    <span className="font-medium">Khi thành công</span>
+                    <span className="inline-flex items-center gap-1 font-mono font-semibold">
+                      <ArrowRight className="h-3 w-3" />
+                      {node.transitions.on_success}
+                    </span>
+                  </div>
+                )}
+                {node.transitions.on_error && (
+                  <div className="flex items-center justify-between rounded-md border border-[#fee2e2] bg-[#fef2f2] px-3 py-2 text-[#b91c1c]">
+                    <span className="font-medium">Khi gặp lỗi</span>
+                    <span className="inline-flex items-center gap-1 font-mono font-semibold">
+                      <ArrowRight className="h-3 w-3" />
+                      {node.transitions.on_error}
+                    </span>
+                  </div>
+                )}
+                {node.transitions.on_timeout && (
+                  <div className="flex items-center justify-between rounded-md border border-[#fef3c7] bg-[#fffbeb] px-3 py-2 text-[#b45309]">
+                    <span className="font-medium">Khi quá thời gian</span>
+                    <span className="inline-flex items-center gap-1 font-mono font-semibold">
+                      <ArrowRight className="h-3 w-3" />
+                      {node.transitions.on_timeout}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        )}
+
+        {!isStructureLocked && onRemoveNode && (
+          <div className="border-t border-[#eceef4] pt-4">
+            <button
+              type="button"
+              onClick={onRemoveNode}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-xs font-semibold text-[#b91c1c] transition hover:bg-[#fee2e2]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Xóa bước này khỏi luồng
+            </button>
           </div>
         )}
       </div>

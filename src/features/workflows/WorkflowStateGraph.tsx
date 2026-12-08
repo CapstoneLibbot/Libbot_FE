@@ -1,5 +1,8 @@
+import { useState } from 'react'
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Camera,
   CheckCircle2,
   Clock,
@@ -7,7 +10,9 @@ import {
   GitBranch,
   Navigation,
   Play,
+  Plus,
   QrCode,
+  Trash2,
   Volume2,
   XCircle,
 } from 'lucide-react'
@@ -18,6 +23,10 @@ type WorkflowStateGraphProps = {
   edges: WorkflowStudioEdge[]
   selectedKey: string | null
   onSelectNode: (key: string) => void
+  editable?: boolean
+  onDropStep?: (stepType: string, insertIndex?: number) => void
+  onMoveStep?: (key: string, direction: 'up' | 'down') => void
+  onRemoveStep?: (key: string) => void
 }
 
 const NODE_WIDTH = 276
@@ -178,18 +187,51 @@ export function WorkflowStateGraph({
   edges,
   selectedKey,
   onSelectNode,
+  editable = false,
+  onDropStep,
+  onMoveStep,
+  onRemoveStep,
 }: WorkflowStateGraphProps) {
+  const [dragOverCanvas, setDragOverCanvas] = useState(false)
+  const [dragOverSlot, setDragOverSlot] = useState<number | null>(null)
   const maxCol = nodes.reduce((max, n) => Math.max(max, n.col), 0)
   const maxRow = nodes.reduce((max, n) => Math.max(max, n.row), 0)
   const canvasWidth = CANVAS_PAD_X * 2 + (maxCol + 1) * NODE_WIDTH + maxCol * COL_GAP
-  const canvasHeight = 24 + START_HEIGHT + START_GAP + (maxRow + 1) * NODE_HEIGHT + maxRow * ROW_GAP + 36
+  const canvasHeight = 24 + START_HEIGHT + START_GAP + (maxRow + 1) * NODE_HEIGHT + maxRow * ROW_GAP + 48
 
   const nodeMap = new Map(nodes.map((n) => [n.key, n]))
   const firstNode = nodes.find((n) => n.col === 0 && n.row === 0) ?? nodes[0]
   const startCenterX = CANVAS_PAD_X + NODE_WIDTH / 2
 
+  const handleCanvasDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+    if (!editable) return
+    if (event.dataTransfer.types.includes('application/x-libot-step-type')) {
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+      setDragOverCanvas(true)
+    }
+  }
+
+  const handleCanvasDrop = (event: React.DragEvent<HTMLDivElement>, insertIndex?: number) => {
+    if (!editable || !onDropStep) return
+    const stepType = event.dataTransfer.getData('application/x-libot-step-type')
+    setDragOverCanvas(false)
+    setDragOverSlot(null)
+    if (!stepType) return
+    event.preventDefault()
+    event.stopPropagation()
+    onDropStep(stepType, insertIndex)
+  }
+
   return (
-    <div className="relative h-full min-h-[540px] w-full overflow-auto border border-[#d9dce5] bg-[#faf9fd] bg-[radial-gradient(#d5d9e5_1px,transparent_1px)] [background-size:18px_18px]">
+    <div
+      onDragOver={handleCanvasDragOver}
+      onDragLeave={() => setDragOverCanvas(false)}
+      onDrop={(event) => handleCanvasDrop(event)}
+      className={`relative h-full min-h-[540px] w-full overflow-auto rounded-lg border bg-[#faf9fd] bg-[radial-gradient(#d5d9e5_1px,transparent_1px)] [background-size:18px_18px] transition ${
+        dragOverCanvas ? 'border-primary ring-2 ring-primary/20' : 'border-[#d9dce5]'
+      }`}
+    >
       <div
         className="relative mx-auto"
         style={{ width: `${canvasWidth}px`, height: `${canvasHeight}px` }}
@@ -328,53 +370,139 @@ export function WorkflowStateGraph({
         </div>
 
         {/* Step Nodes */}
-        {nodes.map((node) => {
+        {nodes.map((node, nodeIndex) => {
           const { x, y } = getNodeCoords(node)
           const style = getStepVisual(node)
           const Icon = style.Icon
           const isSelected = node.key === selectedKey
           return (
-            <button
-              key={node.key}
-              type="button"
-              onClick={() => onSelectNode(node.key)}
-              style={{
-                left: `${x}px`,
-                top: `${y}px`,
-                width: `${NODE_WIDTH}px`,
-                height: `${NODE_HEIGHT}px`,
-              }}
-              className={`group absolute flex flex-col justify-between border border-l-4 bg-white p-3.5 text-left transition ${style.accentBorder} ${
-                isSelected
-                  ? 'border-primary ring-2 ring-primary/25 shadow-md'
-                  : 'border-[#d9dce5] shadow-xs hover:border-[#b6bccb] hover:shadow-sm'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${style.iconBg}`}>
-                    <Icon className={`h-4 w-4 ${style.iconColor}`} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-[11px] font-bold text-[#475569]">
-                        {node.stepId}
-                      </span>
-                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${style.badgeBg} ${style.badgeText}`}>
-                        {style.label}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 truncate text-xs font-semibold text-[#17181c]">
-                      {node.name}
-                    </p>
-                  </div>
+            <div key={node.key}>
+              {editable && (
+                <div
+                  onDragOver={(event) => {
+                    if (event.dataTransfer.types.includes('application/x-libot-step-type')) {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      setDragOverSlot(nodeIndex)
+                    }
+                  }}
+                  onDragLeave={() => setDragOverSlot((curr) => (curr === nodeIndex ? null : curr))}
+                  onDrop={(event) => handleCanvasDrop(event, nodeIndex)}
+                  style={{
+                    left: `${x + 28}px`,
+                    top: `${y - 22}px`,
+                    width: `${NODE_WIDTH - 56}px`,
+                    height: '18px',
+                  }}
+                  className={`absolute z-10 flex items-center justify-center rounded-full border border-dashed text-[10px] font-medium transition ${
+                    dragOverSlot === nodeIndex
+                      ? 'border-primary bg-primary/15 text-primary'
+                      : 'border-transparent text-transparent hover:border-[#cbd5e1] hover:bg-white/90 hover:text-[#64748b]'
+                  }`}
+                >
+                  <Plus className="mr-0.5 h-3 w-3" />
+                  Thả vào đây
                 </div>
-              </div>
+              )}
 
-              <p className="truncate text-[11px] text-[#64748b]">
-                {getNodePreview(node)}
-              </p>
-            </button>
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => onSelectNode(node.key)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    onSelectNode(node.key)
+                  }
+                }}
+                style={{
+                  left: `${x}px`,
+                  top: `${y}px`,
+                  width: `${NODE_WIDTH}px`,
+                  height: `${NODE_HEIGHT}px`,
+                }}
+                className={`group absolute flex cursor-pointer flex-col justify-between rounded-md border border-l-4 bg-white p-3.5 text-left transition ${style.accentBorder} ${
+                  isSelected
+                    ? 'border-primary ring-2 ring-primary/25 shadow-md'
+                    : 'border-[#d9dce5] shadow-xs hover:border-[#b6bccb] hover:shadow-sm'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${style.iconBg}`}>
+                      <Icon className={`h-4 w-4 ${style.iconColor}`} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-[11px] font-bold text-[#475569]">
+                          {node.stepId}
+                        </span>
+                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${style.badgeBg} ${style.badgeText}`}>
+                          {style.label}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs font-semibold text-[#17181c]">
+                        {node.name}
+                      </p>
+                    </div>
+                  </div>
+
+                  {editable && (
+                    <div
+                      className={`flex shrink-0 items-center gap-0.5 transition ${
+                        isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                      }`}
+                    >
+                      {onMoveStep && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onMoveStep(node.key, 'up')
+                            }}
+                            disabled={nodeIndex === 0}
+                            title="Di chuyển lên"
+                            className="rounded p-1 text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a] disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onMoveStep(node.key, 'down')
+                            }}
+                            disabled={nodeIndex === nodes.length - 1}
+                            title="Di chuyển xuống"
+                            className="rounded p-1 text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a] disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3 w-3" />
+                          </button>
+                        </>
+                      )}
+                      {onRemoveStep && nodes.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onRemoveStep(node.key)
+                          }}
+                          title="Xóa bước"
+                          className="rounded p-1 text-[#64748b] hover:bg-[#fef2f2] hover:text-[#dc2626]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <p className="truncate text-[11px] text-[#64748b]">
+                  {getNodePreview(node)}
+                </p>
+              </div>
+            </div>
           )
         })}
       </div>

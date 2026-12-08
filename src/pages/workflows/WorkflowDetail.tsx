@@ -11,12 +11,19 @@ import {
 import { useNavigate, useParams } from 'react-router'
 import { apiErrorMessage } from '@/features/dispatch/api'
 import {
+  addStepToWorkflow,
   applyStepUpdateToWorkflow,
   extractStudioNodes,
+  moveStepInWorkflow,
+  removeStepFromWorkflow,
   toWorkflowWritePayload,
+  updateStepTransitionsInWorkflow,
+  type StepTransitions,
 } from '@/features/workflows/workflowGraphModel'
 import { WorkflowStateGraph } from '@/features/workflows/WorkflowStateGraph'
 import { WorkflowStepInspector } from '@/features/workflows/WorkflowStepInspector'
+import { WorkflowStepPalette } from '@/features/workflows/WorkflowStepPalette'
+import { shelfApi, type EndpointRecord } from '@/lib/shelfApi'
 import {
   getWorkflowFromApi,
   getWorkflowMetadataFromApi,
@@ -31,6 +38,7 @@ function WorkflowDetail() {
   const navigate = useNavigate()
   const [workflow, setWorkflow] = useState<WorkflowRecord | null>(null)
   const [metadata, setMetadata] = useState<WorkflowMetadata | null>(null)
+  const [endpoints, setEndpoints] = useState<EndpointRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -47,12 +55,14 @@ function WorkflowDetail() {
     setLoading(true)
     setError(null)
     try {
-      const [wf, meta] = await Promise.all([
+      const [wf, meta, eps] = await Promise.all([
         getWorkflowFromApi(id),
         getWorkflowMetadataFromApi().catch(() => null),
+        shelfApi.listEndpoints().catch(() => []),
       ])
       setWorkflow(wf)
       setMetadata(meta)
+      setEndpoints(Array.isArray(eps) ? eps.filter((e) => e.isActive) : [])
       setDirty(false)
       const { nodes } = extractStudioNodes(wf)
       setSelectedNodeKey((prev) =>
@@ -102,6 +112,41 @@ function WorkflowDetail() {
   }) => {
     if (!workflow || !selectedNode) return
     setWorkflow(applyStepUpdateToWorkflow(workflow, selectedNode.key, updates))
+    setDirty(true)
+    setSaveNotice(null)
+  }
+
+  const handleAddOrDropStep = (stepType: string, insertIndex?: number) => {
+    if (!workflow || isStructureLocked) return
+    const result = addStepToWorkflow(workflow, stepType, insertIndex)
+    setWorkflow(result.workflow)
+    setSelectedNodeKey(result.newNodeKey)
+    setDirty(true)
+    setSaveNotice(null)
+  }
+
+  const handleMoveStep = (key: string, direction: 'up' | 'down') => {
+    if (!workflow || isStructureLocked) return
+    const result = moveStepInWorkflow(workflow, key, direction)
+    setWorkflow(result.workflow)
+    setSelectedNodeKey(result.nextSelectedKey)
+    setDirty(true)
+    setSaveNotice(null)
+  }
+
+  const handleRemoveStep = (key: string) => {
+    if (!workflow || isStructureLocked) return
+    const next = removeStepFromWorkflow(workflow, key)
+    setWorkflow(next)
+    const { nodes } = extractStudioNodes(next)
+    setSelectedNodeKey(nodes[0]?.key ?? null)
+    setDirty(true)
+    setSaveNotice(null)
+  }
+
+  const handleChangeTransitions = (patch: Partial<StepTransitions>) => {
+    if (!workflow || !selectedNode || isStructureLocked) return
+    setWorkflow(updateStepTransitionsInWorkflow(workflow, selectedNode.key, patch))
     setDirty(true)
     setSaveNotice(null)
   }
@@ -262,24 +307,57 @@ function WorkflowDetail() {
         )}
 
         {viewMode === 'studio' ? (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <div className="min-w-0 lg:col-span-2">
+          isStructureLocked ? (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              <div className="min-w-0 lg:col-span-2">
+                <WorkflowStateGraph
+                  nodes={studio.nodes}
+                  edges={studio.edges}
+                  selectedKey={selectedNode?.key ?? null}
+                  onSelectNode={setSelectedNodeKey}
+                />
+              </div>
+              <div className="min-w-0 lg:col-span-1">
+                <WorkflowStepInspector
+                  workflowType={workflow.type}
+                  isStructureLocked={isStructureLocked}
+                  node={selectedNode}
+                  onChangeNode={handleChangeNode}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[260px_minmax(0,1fr)_380px]">
+              <WorkflowStepPalette
+                allowedStepTypes={metadata?.customAllowedStepTypes}
+                onAddStep={(type) => handleAddOrDropStep(type)}
+              />
               <WorkflowStateGraph
                 nodes={studio.nodes}
                 edges={studio.edges}
                 selectedKey={selectedNode?.key ?? null}
                 onSelectNode={setSelectedNodeKey}
+                editable
+                onDropStep={handleAddOrDropStep}
+                onMoveStep={handleMoveStep}
+                onRemoveStep={handleRemoveStep}
               />
-            </div>
-            <div className="min-w-0 lg:col-span-1">
               <WorkflowStepInspector
                 workflowType={workflow.type}
-                isStructureLocked={isStructureLocked}
+                isStructureLocked={false}
                 node={selectedNode}
+                endpoints={endpoints}
+                allStepIds={studio.nodes.map((n) => n.stepId)}
                 onChangeNode={handleChangeNode}
+                onChangeTransitions={handleChangeTransitions}
+                onRemoveNode={
+                  selectedNode && studio.nodes.length > 1
+                    ? () => handleRemoveStep(selectedNode.key)
+                    : undefined
+                }
               />
             </div>
-          </div>
+          )
         ) : (
           <div className="border border-[#d9dce5] bg-[#0f172a] p-4">
             <pre className="max-h-[600px] overflow-auto font-mono text-xs leading-6 text-[#e2e8f0]">
