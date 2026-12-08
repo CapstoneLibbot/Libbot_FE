@@ -30,6 +30,7 @@ import type { AisleOptionRecord } from '@/features/aisles/types/aisle'
 import type { PaginatedData } from '@/types/api'
 import type { ShelfLevelStatus, ShelfStatus } from '@/types/enums'
 import { getErrorMessage } from '@/services/http/error'
+import { formatProjectDateTime } from '@/lib/dateTime'
 
 interface LevelBookItem {
   id: string
@@ -71,8 +72,7 @@ function getBookItemStatusLabel(status: string): string {
 
 function formatLastInventoryAtUtc(value: string | null): string {
   if (!value) return 'Chưa kiểm kê'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN')
+  return formatProjectDateTime(value)
 }
 
 async function getAllBookItems(): Promise<LevelBookItem[]> {

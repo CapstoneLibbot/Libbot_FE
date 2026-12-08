@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { authenticatedFetch } from '@/services/http/authTokens'
+import { formatProjectTime } from '@/lib/dateTime'
 import {
   Activity,
   AlertTriangle,
@@ -615,7 +616,7 @@ export default function DispatchWorkflowPage() {
     const lease = await armRuntime(runtimeId)
     setLeaseId(lease.leaseId)
     await refreshRuntimes()
-    setNotice(`Đã cho phép điều khiển robot đến ${new Date(lease.expiresAt).toLocaleTimeString('vi-VN')}.`)
+    setNotice(`Đã cho phép điều khiển robot đến ${formatProjectTime(lease.expiresAt)}.`)
   })
 
   const handleDisarm = () => runAction('disarm', async () => {
@@ -986,7 +987,7 @@ export default function DispatchWorkflowPage() {
                   <span className="text-[#687386]">Mã nhiệm vụ (tự động)</span><span className="truncate font-mono">{execution.jobId}</span>
                   <span className="text-[#687386]">Bước hiện tại</span><span>{execution.currentStepName ?? execution.currentStep ?? 'Đang chờ robot'}</span>
                   <span className="text-[#687386]">Loại bước</span><span>{workflowStepTypeLabels[execution.currentStepType ?? ''] ?? execution.currentStepType ?? '—'}</span>
-                  <span className="text-[#687386]">Cập nhật lúc</span><span>{execution.updatedAt ? new Date(execution.updatedAt).toLocaleTimeString('vi-VN') : '—'}</span>
+                  <span className="text-[#687386]">Cập nhật lúc</span><span>{formatProjectTime(execution.updatedAt)}</span>
                 </div>
                 {execution.error && <p className="rounded-md bg-rose-50 p-2 text-xs text-rose-700">{execution.error}</p>}
                 {execution.expectedEventType && (

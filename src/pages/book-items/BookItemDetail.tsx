@@ -19,6 +19,7 @@ import type { BookItemRecord } from '@/features/book-items/types/bookItem'
 import { shelfApi } from '@/features/shelves/api/shelfApi'
 import type { ShelfLevelRecord, ShelfRecord } from '@/features/shelves/types/shelf'
 import { getErrorMessage } from '@/services/http/error'
+import { formatProjectDateTime } from '@/lib/dateTime'
 
 const bookItemStatusLabels: Record<string, string> = {
   AVAILABLE: 'Có sẵn',
@@ -31,8 +32,7 @@ const bookItemStatusLabels: Record<string, string> = {
 
 function formatLastInventory(value: string | null): string {
   if (!value) return 'Chưa kiểm kê'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN')
+  return formatProjectDateTime(value)
 }
 
 function InfoRow({

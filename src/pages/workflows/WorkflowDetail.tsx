@@ -2,6 +2,7 @@ import { Activity, ArrowLeft, CalendarDays, ListChecks } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router'
 import { getWorkflowById } from '@/lib/workflowData'
 import { WorkflowStatus, WorkflowStepType } from '@/types/workflow'
+import { formatProjectDate } from '@/lib/dateTime'
 
 const statusStyles: Record<WorkflowStatus, string> = {
   [WorkflowStatus.Draft]: 'bg-[#fff4df] text-[#946200]',
@@ -93,7 +94,7 @@ function WorkflowDetail() {
           <div className="mt-6 flex flex-wrap gap-x-6 gap-y-3 border-t border-[#e4e5ea] pt-4 text-sm text-[#596174]">
             <div className="inline-flex items-center gap-2">
               <CalendarDays className="h-4 w-4 text-[#7b8190]" />
-              Ngày tạo {new Date(workflow.createdAt).toLocaleDateString('vi-VN')}
+              Ngày tạo {formatProjectDate(workflow.createdAt)}
             </div>
             <div className="inline-flex items-center gap-2">
               <ListChecks className="h-4 w-4 text-[#7b8190]" />

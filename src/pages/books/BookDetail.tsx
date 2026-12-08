@@ -24,6 +24,7 @@ import type { BookItemRecord, BookItemWriteRequest } from '@/features/book-items
 import type { ShelfLevelRecord, ShelfRecord } from '@/features/shelves/types/shelf'
 import type { BookItemStatus } from '@/types/enums'
 import { getErrorMessage } from '@/services/http/error'
+import { formatProjectDate } from '@/lib/dateTime'
 import { BookFormDialog, type BookFormData } from './BookList'
 
 export default function BookDetail() {
@@ -522,7 +523,7 @@ function ItemTableRow({
         {item.lastInventoryAtUtc ? (
           <span className="inline-flex items-center gap-1">
             <Calendar className="h-3 w-3" />
-            {new Date(item.lastInventoryAtUtc).toLocaleDateString()}
+            {formatProjectDate(item.lastInventoryAtUtc)}
           </span>
         ) : (
           'Chưa kiểm kê'
