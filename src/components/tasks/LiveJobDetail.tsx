@@ -599,7 +599,29 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
 
       <div className="flex min-h-0 flex-1 flex-col-reverse xl:flex-row-reverse">
         <main className="min-h-[420px] min-w-0 flex-1 xl:min-h-0">
-          <div className="flex h-full min-h-[420px] flex-col">
+          {isBookshelfInventory ? (
+            <div className="flex h-full min-h-[420px] flex-col bg-[#f4f5f8] p-4">
+              <div className="flex-1">
+                <RealtimeCamera
+                  runtimeId={job?.runtimeId || 'real'}
+                  connected={Boolean(runtime?.connected && !runtime.stale)}
+                  mappingActive={false}
+                  scanActive={isAiScanning}
+                  enableShelfOverlay={isAiScanning}
+                  allowManualOverlayToggle
+                  title={isAiScanning ? 'Camera đang kiểm kê & nhận diện kệ' : 'Camera Robot trực tiếp (Đang di chuyển tới kệ)'}
+                  activityLabel={isAiScanning ? 'Đang quét kệ, tầng 1/2 & QR...' : 'Đang di chuyển tới kệ'}
+                  latestScan={latestInventoryScan ? {
+                    barcode: latestInventoryScan.barcode,
+                    known: latestInventoryScan.known,
+                    misplaced: latestInventoryScan.misplaced,
+                    status: latestInventoryScan.status,
+                  } : null}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="flex h-full min-h-[420px] flex-col">
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#121318] px-4 py-2.5">
               <div>
                 <h2 className="text-sm font-semibold">{isLibraryMapWorkflow ? libraryMap?.map.name ?? 'Bản đồ thư viện' : 'Mô phỏng thư viện'}</h2>
@@ -694,6 +716,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
               )}
             </div>
           </div>
+          )}
         </main>
 
         <aside className="flex max-h-[72vh] min-h-[440px] w-full shrink-0 flex-col border-t border-white/10 bg-[#f7f8fa] text-[#252933] xl:max-h-none xl:min-h-0 xl:w-[430px] xl:border-r xl:border-t-0">
@@ -789,21 +812,6 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                 ) : (
                   <p className="mt-2 text-xs text-[#89909d]">Tóm tắt kệ và mã QR sẽ hiển thị khi báo cáo kiểm kê sẵn sàng.</p>
                 )}
-                <div className="mt-3">
-                  <RealtimeCamera
-                    runtimeId={job?.runtimeId || 'real'}
-                    connected={Boolean(runtime?.connected && !runtime.stale)}
-                    mappingActive={false}
-                    scanActive={isAiScanning}
-                    enableShelfOverlay={isBookshelfInventory}
-                    latestScan={latestInventoryScan ? {
-                      barcode: latestInventoryScan.barcode,
-                      known: latestInventoryScan.known,
-                      misplaced: latestInventoryScan.misplaced,
-                      status: latestInventoryScan.status,
-                    } : null}
-                  />
-                </div>
                 <div className="mt-3 border border-[#e2e5eb] bg-[#fafbfc] p-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-xs font-semibold">Kết quả AI đọc barcode</h3>

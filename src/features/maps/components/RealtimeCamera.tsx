@@ -10,6 +10,7 @@ type RealtimeCameraProps = {
   mappingActive: boolean
   scanActive?: boolean
   enableShelfOverlay?: boolean
+  allowManualOverlayToggle?: boolean
   title?: string
   activityLabel?: string
   latestScan?: { barcode: string; known: boolean; misplaced: boolean; status?: string } | null
@@ -21,6 +22,7 @@ export default function RealtimeCamera({
   mappingActive,
   scanActive = false,
   enableShelfOverlay = false,
+  allowManualOverlayToggle = false,
   title = 'Camera AI quét barcode',
   activityLabel = 'AI đang tìm QR/barcode',
   latestScan = null,
@@ -168,7 +170,7 @@ export default function RealtimeCamera({
         </div>
 
         <div className="flex items-center gap-2">
-          {enableShelfOverlay && connected && (
+          {(enableShelfOverlay || allowManualOverlayToggle) && connected && (
             <button
               type="button"
               onClick={() => setOverlayActive((prev) => !prev)}
