@@ -96,10 +96,31 @@ export async function getWorkflowsFromApi(): Promise<WorkflowListItem[]> {
   return (await getWorkflowsPageFromApi({ page: 1, pageSize: 100 })).items
 }
 
+export type WorkflowTypeMetadata = {
+  code: WorkflowType | string
+  label: string
+  isSystem: boolean
+  isStructureLocked: boolean
+  allowedStepTypes: string[]
+}
+
+export type WorkflowMetadata = {
+  workflowTypes: WorkflowTypeMetadata[]
+  customAllowedStepTypes: string[]
+}
+
+export async function getWorkflowMetadataFromApi(): Promise<WorkflowMetadata> {
+  return (await apiClient.get<WorkflowMetadata>('/workflows/metadata')).data
+}
+
 export async function getWorkflowFromApi(id: string): Promise<WorkflowRecord> {
   return (await apiClient.get<WorkflowRecord>(`/workflows/${encodeURIComponent(id)}`)).data
 }
 
 export async function createWorkflowInApi(workflow: WorkflowWrite): Promise<WorkflowRecord> {
   return (await apiClient.post<WorkflowRecord>('/workflows', workflow)).data
+}
+
+export async function updateWorkflowInApi(id: string, workflow: WorkflowWrite): Promise<WorkflowRecord> {
+  return (await apiClient.put<WorkflowRecord>(`/workflows/${encodeURIComponent(id)}`, workflow)).data
 }
