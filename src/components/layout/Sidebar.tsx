@@ -5,7 +5,6 @@ import {
   BookOpen,
   ClipboardList,
   FileBarChart,
-  LayoutDashboard,
   Map,
   Layers3,
   Route,
@@ -14,13 +13,14 @@ import {
   Settings,
   Tags,
   Warehouse,
+  UsersRound,
 } from 'lucide-react'
 
 const menuItems = [
   {
-    label: 'Tổng quan',
-    icon: LayoutDashboard,
-    path: '/',
+    label: 'Quản lý tài khoản',
+    icon: UsersRound,
+    path: '/accounts',
   },
   {
     label: 'Nhiệm vụ',

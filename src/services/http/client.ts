@@ -15,7 +15,7 @@ export interface AppHttpClient extends Omit<AxiosInstance, 'get' | 'post' | 'put
 }
 
 const rawAxios = axios.create({
-  baseURL: ENV.API_BASE_URL,
+  baseURL: ENV.IS_DEV ? '/api' : ENV.API_BASE_URL,
   timeout: 15000,
   headers: {
     'Content-Type': 'application/json',

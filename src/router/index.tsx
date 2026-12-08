@@ -10,7 +10,8 @@ import {
 import Sidebar from '../components/layout/Sidebar'
 import OperationBanner from '../components/layout/OperationBanner'
 import LibrarianPatrolAlert from '../components/notifications/LibrarianPatrolAlert'
-import Overview from '../pages/overview/Overview'
+import AccountList from '../pages/Account/AccountList'
+import AccountDetail from '../pages/Account/AccountDetail'
 import DispatchWorkflowPage from '../features/dispatch/DispatchWorkflowPage'
 import AisleDetail from '../pages/aisles/AisleDetail'
 import AisleList from '../pages/aisles/AisleList'
@@ -95,10 +96,9 @@ function AppRouter() {
         <Route path="/login" element={<LoginRoute />} />
 
         <Route element={<AppLayout />}>
-          <Route
-            path="/"
-            element={<Overview />}
-          />
+          <Route path="/" element={<Navigate to="/accounts" replace />} />
+          <Route path="/accounts" element={<AccountList />} />
+          <Route path="/accounts/:id" element={<AccountDetail />} />
 
           <Route
             path="/maps"
