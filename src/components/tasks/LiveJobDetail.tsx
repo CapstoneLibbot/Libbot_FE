@@ -376,11 +376,13 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
     return () => { active = false }
   }, [job?.runtimeId])
 
-  const orderedSteps = useMemo(
-    () => (workflow?.tasks.flatMap((task) => task.steps) ?? [])
-      .sort((first, second) => first.sequence - second.sequence),
-    [workflow],
-  )
+  const orderedSteps = useMemo(() => {
+    const taskSteps = (workflow?.tasks ?? [])
+      .slice()
+      .sort((first, second) => first.sequence - second.sequence)
+      .flatMap((task) => task.steps.slice().sort((first, second) => first.sequence - second.sequence))
+    return taskSteps.map((step, index) => ({ ...step, sequence: index + 1 }))
+  }, [workflow])
   const currentStep = orderedSteps.find((step) =>
     stepIdentifier(step).toLowerCase() === String(execution?.currentStep ?? '').toLowerCase()
     || step.id.toLowerCase() === String(execution?.currentStep ?? '').toLowerCase()
