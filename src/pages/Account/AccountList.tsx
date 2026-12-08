@@ -22,10 +22,10 @@ function displayRole(role: AccountRecord['role']) {
 }
 
 function displayStatus(status: AccountRecord['status']) {
-  if (typeof status === 'number') return status === 1 ? 'Hoạt động' : status === 2 ? 'Không hoạt động' : `Trạng thái ${status}`
+  if (typeof status === 'number') return status === 1 ? 'Hoạt động' : status === 2 ? 'Ngừng hoạt động' : `Trạng thái ${status}`
   const normalized = status?.toLocaleLowerCase()
   if (normalized === 'active') return 'Hoạt động'
-  if (normalized === 'inactive') return 'Không hoạt động'
+  if (normalized === 'inactive') return 'Ngừng hoạt động'
   return status || '—'
 }
 

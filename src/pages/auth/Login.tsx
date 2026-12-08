@@ -11,7 +11,12 @@ import {
 } from 'lucide-react'
 
 import { httpClient } from '@/services/http/client'
-import { storeTokenPair } from '@/services/http/authTokens'
+import {
+  getAuthSession,
+  isAdminRole,
+  storeAuthenticatedUsername,
+  storeTokenPair,
+} from '@/services/http/authTokens'
 import './login.css'
 
 interface LoginResponse {
@@ -49,6 +54,7 @@ function Login() {
       }
 
       storeTokenPair({ accessToken: response.accessToken, refreshToken: response.refreshToken })
+      storeAuthenticatedUsername(username.trim())
       if (rememberUsername) {
         localStorage.setItem('libbot_username', username.trim())
       } else {
@@ -59,9 +65,18 @@ function Login() {
           from?: { pathname?: string; search?: string; hash?: string }
         } | null
       )?.from
-      const destination = from
-        ? `${from.pathname ?? '/'}${from.search ?? ''}${from.hash ?? ''}`
-        : '/'
+      const session = getAuthSession()
+      const requestedPath = from?.pathname ?? ''
+      const requestedAccountId = requestedPath.match(/^\/accounts\/([^/]+)$/)?.[1]
+      const canReturnToRequestedPath = Boolean(from) && (
+        isAdminRole(session?.role ?? null)
+        || (!requestedPath.startsWith('/accounts'))
+        || (requestedAccountId !== undefined
+          && decodeURIComponent(requestedAccountId) === session?.id)
+      )
+      const destination = canReturnToRequestedPath
+        ? `${from?.pathname ?? '/'}${from?.search ?? ''}${from?.hash ?? ''}`
+        : isAdminRole(session?.role ?? null) ? '/accounts' : '/maps'
       navigate(destination, { replace: true })
     } catch (error) {
       setErrorMessage(

@@ -23,4 +23,20 @@ export interface AccountCreateRequest {
   status: number
 }
 
+export interface AccountUpdateRequest {
+  email: string
+  fullName: string
+  role: number
+  username: string
+  phone: string
+  status: number
+}
+
+export interface AccountProfileUpdateRequest {
+  email: string
+  fullName: string
+  username: string
+  phone: string
+}
+
 export interface AccountQueryParams extends PaginationParams {}

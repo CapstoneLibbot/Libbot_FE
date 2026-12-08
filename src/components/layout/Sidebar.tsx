@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router'
+import { Link, NavLink } from 'react-router'
 import {
   Activity,
   ArrowLeftRight,
@@ -15,6 +15,11 @@ import {
   Warehouse,
   UsersRound,
 } from 'lucide-react'
+import {
+  getAuthSession,
+  isAdminRole,
+  isLibrarianRole,
+} from '@/services/http/authTokens'
 
 const menuItems = [
   {
@@ -90,6 +95,18 @@ const menuItems = [
 ]
 
 function Sidebar() {
+  const session = getAuthSession()
+  const isAdmin = isAdminRole(session?.role ?? null)
+  const visibleMenuItems = menuItems.filter(
+    (item) => item.path !== '/accounts' || isAdmin,
+  )
+  const username = session?.username || session?.fullName || 'Người dùng'
+  const roleLabel = isAdmin
+    ? 'Quản trị viên'
+    : isLibrarianRole(session?.role ?? null)
+      ? 'Thủ thư'
+      : 'Chưa xác định vai trò'
+
   return (
     <aside className="flex h-full w-[280px] shrink-0 flex-col border-r border-[#d9dce5] bg-[#f7f7fc]">
       {/* Brand */}
@@ -106,7 +123,7 @@ function Sidebar() {
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto px-3 py-4">
         <div className="space-y-1">
-          {menuItems.map((item) => {
+          {visibleMenuItems.map((item) => {
             const Icon = item.icon
 
             return (
@@ -147,23 +164,33 @@ function Sidebar() {
 
       {/* User */}
       <div className="border-t border-[#d9dce5] p-4">
-        <div className="flex items-center gap-3 rounded-lg px-2 py-2">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-white">
-            L
-          </div>
-
-          <div className="min-w-0">
-            <p className="truncate text-[14px] font-semibold text-[#252933]">
-              Thủ thư
-            </p>
-
-            <p className="mt-0.5 truncate text-[12px] text-[#747b8b]">
-              Nhân viên thư viện
-            </p>
-          </div>
-        </div>
+        <Link
+          to="/profile"
+          aria-label="Mở hồ sơ tài khoản đang đăng nhập"
+          className="flex items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-[#ececf4]"
+        >
+          <UserBadge username={username} />
+          <UserIdentity username={username} roleLabel={roleLabel} />
+        </Link>
       </div>
     </aside>
+  )
+}
+
+function UserBadge({ username }: { username: string }) {
+  return (
+    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-white">
+      {username.charAt(0).toLocaleUpperCase()}
+    </div>
+  )
+}
+
+function UserIdentity({ username, roleLabel }: { username: string; roleLabel: string }) {
+  return (
+    <div className="min-w-0">
+      <p className="truncate text-[14px] font-semibold text-[#252933]">{username}</p>
+      <p className="mt-0.5 truncate text-[12px] text-[#747b8b]">{roleLabel}</p>
+    </div>
   )
 }
 

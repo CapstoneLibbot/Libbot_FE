@@ -12,6 +12,7 @@ import OperationBanner from '../components/layout/OperationBanner'
 import LibrarianPatrolAlert from '../components/notifications/LibrarianPatrolAlert'
 import AccountList from '../pages/Account/AccountList'
 import AccountDetail from '../pages/Account/AccountDetail'
+import AccountProfile from '../pages/Account/AccountProfile'
 import DispatchWorkflowPage from '../features/dispatch/DispatchWorkflowPage'
 import AisleDetail from '../pages/aisles/AisleDetail'
 import AisleList from '../pages/aisles/AisleList'
@@ -42,6 +43,7 @@ import ReceiptDetail from '../pages/book-transactions/ReceiptDetail'
 import IssueCreate from '../pages/book-transactions/IssueCreate'
 import IssueDetail from '../pages/book-transactions/IssueDetail'
 import Login from '../pages/auth/Login'
+import { getAccessToken, getAuthSession, isAdminRole } from '@/services/http/authTokens'
 
 function PlaceholderPage({
   title,
@@ -62,7 +64,7 @@ function PlaceholderPage({
 function AppLayout() {
   const location = useLocation()
 
-  if (!localStorage.getItem('access_token')) {
+  if (!getAccessToken()) {
     return <Navigate to="/login" replace state={{ from: location }} />
   }
 
@@ -82,11 +84,21 @@ function AppLayout() {
 }
 
 function LoginRoute() {
-  if (localStorage.getItem('access_token')) {
-    return <Navigate to="/" replace />
-  }
-
   return <Login />
+}
+
+function AccountListRoute() {
+  if (!isAdminRole(getAuthSession()?.role ?? null)) {
+    return <Navigate to="/maps" replace />
+  }
+  return <AccountList />
+}
+
+function AccountDetailRoute() {
+  if (!isAdminRole(getAuthSession()?.role ?? null)) {
+    return <Navigate to="/profile" replace />
+  }
+  return <AccountDetail />
 }
 
 function AppRouter() {
@@ -94,11 +106,12 @@ function AppRouter() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginRoute />} />
+        <Route path="/" element={<Navigate to="/login" replace />} />
 
         <Route element={<AppLayout />}>
-          <Route path="/" element={<Navigate to="/accounts" replace />} />
-          <Route path="/accounts" element={<AccountList />} />
-          <Route path="/accounts/:id" element={<AccountDetail />} />
+          <Route path="/accounts" element={<AccountListRoute />} />
+          <Route path="/accounts/:id" element={<AccountDetailRoute />} />
+          <Route path="/profile" element={<AccountProfile />} />
 
           <Route
             path="/maps"
@@ -321,7 +334,7 @@ function AppRouter() {
 
         <Route
           path="*"
-          element={<Navigate to="/" replace />}
+          element={<Navigate to="/login" replace />}
         />
       </Routes>
     </BrowserRouter>

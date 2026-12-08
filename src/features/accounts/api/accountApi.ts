@@ -1,6 +1,12 @@
 import { httpClient } from '@/services/http/client'
 import type { PaginatedData } from '@/types/api'
-import type { AccountCreateRequest, AccountRecord, AccountQueryParams } from '../types/account'
+import type {
+  AccountCreateRequest,
+  AccountProfileUpdateRequest,
+  AccountRecord,
+  AccountQueryParams,
+  AccountUpdateRequest,
+} from '../types/account'
 
 export const accountApi = {
   getAccounts: (params: AccountQueryParams): Promise<PaginatedData<AccountRecord>> =>
@@ -11,4 +17,13 @@ export const accountApi = {
 
   createAccount: (payload: AccountCreateRequest): Promise<AccountRecord> =>
     httpClient.post<AccountRecord>('/accounts', payload),
+
+  updateAccount: (id: string, payload: AccountUpdateRequest): Promise<AccountRecord> =>
+    httpClient.put<AccountRecord>(`/accounts/${encodeURIComponent(id)}`, payload),
+
+  getMyAccount: (): Promise<AccountRecord> =>
+    httpClient.get<AccountRecord>('/auth/me'),
+
+  updateMyAccount: (payload: AccountProfileUpdateRequest): Promise<AccountRecord> =>
+    httpClient.put<AccountRecord>('/auth/me', payload),
 }
