@@ -67,7 +67,7 @@ function TaskCreate() {
   const [error, setError] = useState<string | null>(null)
 
   const [workflowId, setWorkflowId] = useState('')
-  const [runtimeId, setRuntimeId] = useState<DispatchRuntimeId>('real')
+  const runtimeId: DispatchRuntimeId = 'real'
   const [selectedMapId, setSelectedMapId] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -335,42 +335,34 @@ function TaskCreate() {
 
             <section className="rounded-lg border border-[#d9dce5] bg-white p-5 shadow-xs">
               <h2 className="text-xs font-bold uppercase tracking-wider text-[#596174]">
-                2. Chọn Robot & Bản đồ
+                2. Trạng thái Robot & Bản đồ
               </h2>
 
-              <div className="mt-3 grid grid-cols-2 gap-2.5">
-                {(['real', 'sim'] as const).map((rt) => {
-                  const rtInfo = runtimes.find((r) => r.id.toLowerCase() === rt)
-                  const online = Boolean(rtInfo?.connected && !rtInfo?.stale)
-                  const active = runtimeId === rt
-                  return (
-                    <button
-                      key={rt}
-                      type="button"
-                      onClick={() => setRuntimeId(rt)}
-                      className={`flex flex-col items-start rounded-md border p-3 text-left transition ${
-                        active
-                          ? 'border-primary bg-primary/5 ring-2 ring-primary/15'
-                          : 'border-[#d7d9e2] bg-white hover:border-[#94a3b8]'
+              <div className="mt-3 rounded-md border border-primary/30 bg-primary/5 p-3 text-left">
+                <div className="flex w-full items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#17181c]">
+                    <Bot className="h-3.5 w-3.5 text-primary" />
+                    Robot Thật (Real)
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
+                      selectedRuntime?.connected && !selectedRuntime?.stale
+                        ? 'text-[#15803d]'
+                        : 'text-[#64748b]'
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        selectedRuntime?.connected && !selectedRuntime?.stale
+                          ? 'bg-[#16a34a]'
+                          : 'bg-[#cbd5e1]'
                       }`}
-                    >
-                      <div className="flex w-full items-center justify-between">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#17181c]">
-                          <Bot className="h-3.5 w-3.5 text-primary" />
-                          {rt === 'real' ? 'Robot Thật' : 'Mô phỏng Sim'}
-                        </span>
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            online ? 'bg-[#16a34a]' : 'bg-[#cbd5e1]'
-                          }`}
-                        />
-                      </div>
-                      <span className="mt-1 text-[11px] text-[#64748b]">
-                        {online ? 'Đang kết nối' : 'Offline / Chưa sẵn sàng'}
-                      </span>
-                    </button>
-                  )
-                })}
+                    />
+                    {selectedRuntime?.connected && !selectedRuntime?.stale
+                      ? 'Đang kết nối'
+                      : 'Offline / Chưa sẵn sàng'}
+                  </span>
+                </div>
               </div>
 
               {selectedRuntime && (
