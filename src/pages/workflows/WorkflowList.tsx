@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Activity, ChevronDown, Plus, Search, X } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import { getWorkflows } from '@/lib/workflowData'
+import { apiErrorMessage } from '@/features/dispatch/api'
+import { getWorkflowsPageFromApi, type WorkflowListItem } from '@/lib/workflowApi'
 import { WorkflowStatus } from '@/types/workflow'
 
 const statusStyles: Record<WorkflowStatus, string> = {
@@ -16,35 +17,79 @@ const statusLabels: Record<WorkflowStatus, string> = {
   [WorkflowStatus.Inactive]: 'Ngừng hoạt động',
 }
 
+const statusQueryNames: Record<WorkflowStatus, 'Draft' | 'Active' | 'Inactive'> = {
+  [WorkflowStatus.Draft]: 'Draft',
+  [WorkflowStatus.Active]: 'Active',
+  [WorkflowStatus.Inactive]: 'Inactive',
+}
+
+function normalizeStatus(raw: WorkflowListItem['status'], isActive: boolean): WorkflowStatus {
+  if (typeof raw === 'number') {
+    if (raw === WorkflowStatus.Draft || raw === WorkflowStatus.Active || raw === WorkflowStatus.Inactive) {
+      return raw
+    }
+  }
+  if (typeof raw === 'string') {
+    const normalized = raw.trim().toLowerCase()
+    if (normalized === 'draft' || normalized === '1') return WorkflowStatus.Draft
+    if (normalized === 'active' || normalized === '2') return WorkflowStatus.Active
+    if (normalized === 'inactive' || normalized === '3') return WorkflowStatus.Inactive
+  }
+  return isActive ? WorkflowStatus.Active : WorkflowStatus.Inactive
+}
+
+const PAGE_SIZE = 10
+
 function WorkflowList() {
   const navigate = useNavigate()
-  const [workflows] = useState(getWorkflows)
+  const [workflows, setWorkflows] = useState<WorkflowListItem[]>([])
+  const [totalCount, setTotalCount] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [status, setStatus] = useState<'All' | WorkflowStatus>('All')
   const [currentPage, setCurrentPage] = useState(1)
 
-  const filteredWorkflows = useMemo(() => {
-    const searchValue = search.trim().toLowerCase()
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [search])
 
-    return workflows.filter((workflow) => {
-      const matchesSearch =
-        !searchValue ||
-        workflow.id.toString().includes(searchValue) ||
-        workflow.name.toLowerCase().includes(searchValue)
+  const loadWorkflows = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const pageData = await getWorkflowsPageFromApi({
+        page: currentPage,
+        pageSize: PAGE_SIZE,
+        search: debouncedSearch || undefined,
+        status: status === 'All' ? undefined : statusQueryNames[status],
+      })
+      setWorkflows(Array.isArray(pageData.items) ? pageData.items : [])
+      setTotalCount(pageData.totalCount ?? 0)
+      setTotalPages(Math.max(1, pageData.totalPages ?? 1))
+    } catch (cause) {
+      setError(apiErrorMessage(cause, 'Không thể tải danh sách quy trình.'))
+    } finally {
+      setLoading(false)
+    }
+  }, [currentPage, debouncedSearch, status])
 
-      return matchesSearch && (status === 'All' || workflow.status === status)
-    })
-  }, [search, status, workflows])
+  useEffect(() => {
+    void loadWorkflows()
+  }, [loadWorkflows])
 
-  const pageSize = 5
-  const pageCount = Math.max(1, Math.ceil(filteredWorkflows.length / pageSize))
+  const pageCount = Math.max(1, totalPages)
   const visiblePage = Math.min(currentPage, pageCount)
-  const paginatedWorkflows = filteredWorkflows.slice((visiblePage - 1) * pageSize, visiblePage * pageSize)
-
   const hasFilters = search !== '' || status !== 'All'
 
   const clearFilters = () => {
     setSearch('')
+    setDebouncedSearch('')
     setStatus('All')
     setCurrentPage(1)
   }
@@ -94,12 +139,12 @@ function WorkflowList() {
             />
           </div>
 
-          <div className="relative w-full sm:w-40">
+          <div className="relative w-full sm:w-44">
             <select
               value={status}
               onChange={(event) => {
                 const value = event.target.value
-                setStatus(value === 'All' ? 'All' : Number(value) as WorkflowStatus)
+                setStatus(value === 'All' ? 'All' : (Number(value) as WorkflowStatus))
                 setCurrentPage(1)
               }}
               aria-label="Lọc quy trình theo trạng thái"
@@ -124,12 +169,25 @@ function WorkflowList() {
           </button>
         </div>
 
+        {error && (
+          <div className="flex items-center justify-between gap-3 border border-[#f5c2c7] bg-[#f8d7da] px-4 py-3 text-sm text-[#842029]">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => void loadWorkflows()}
+              className="border border-[#842029]/30 bg-white px-3 py-1 text-xs font-semibold text-[#842029] hover:bg-[#fff5f5]"
+            >
+              Thử lại
+            </button>
+          </div>
+        )}
+
         <div className="overflow-hidden border border-[#d9dce5] bg-white">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[520px] text-sm">
               <thead>
                 <tr className="border-b border-[#d9dce5] bg-[#f5f4f8]">
-                  <th scope="col" className="w-[120px] px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[#3f4654]">
+                  <th scope="col" className="w-[140px] px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[#3f4654]">
                     ID
                   </th>
                   <th scope="col" className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[#3f4654]">
@@ -141,32 +199,44 @@ function WorkflowList() {
                 </tr>
               </thead>
               <tbody>
-                {filteredWorkflows.length > 0 ? (
-                  paginatedWorkflows.map((workflow) => (
-                    <tr
-                      key={workflow.id}
-                      onClick={() => navigate(`/workflows/${workflow.id}`)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') navigate(`/workflows/${workflow.id}`)
-                      }}
-                      role="link"
-                      tabIndex={0}
-                      aria-label={`Xem ${workflow.name}`}
-                      className="cursor-pointer border-b border-[#d9dce5] last:border-b-0 transition hover:bg-[#faf9fc] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-                    >
-                      <td className="px-4 py-4 font-mono text-xs font-semibold text-primary">
-                        {workflow.id}
-                      </td>
-                      <td className="px-4 py-4 font-medium text-[#17181c]">
-                        {workflow.name}
-                      </td>
-                      <td className="px-4 py-4">
-                        <span className={`inline-flex min-w-[82px] justify-center rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[workflow.status]}`}>
-                          {statusLabels[workflow.status]}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
+                {loading ? (
+                  <tr>
+                    <td colSpan={3} className="px-4 py-12 text-center text-sm text-[#687386]">
+                      Đang tải danh sách quy trình...
+                    </td>
+                  </tr>
+                ) : workflows.length > 0 ? (
+                  workflows.map((workflow) => {
+                    const wfStatus = normalizeStatus(workflow.status, workflow.isActive)
+                    return (
+                      <tr
+                        key={workflow.id}
+                        onClick={() => navigate(`/workflows/${workflow.id}`)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') navigate(`/workflows/${workflow.id}`)
+                        }}
+                        role="link"
+                        tabIndex={0}
+                        aria-label={`Xem ${workflow.name}`}
+                        className="cursor-pointer border-b border-[#d9dce5] last:border-b-0 transition hover:bg-[#faf9fc] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                      >
+                        <td
+                          title={workflow.id}
+                          className="max-w-[140px] truncate px-4 py-4 font-mono text-xs font-semibold text-primary"
+                        >
+                          {workflow.id}
+                        </td>
+                        <td className="px-4 py-4 font-medium text-[#17181c]">
+                          {workflow.name}
+                        </td>
+                        <td className="px-4 py-4">
+                          <span className={`inline-flex min-w-[82px] justify-center rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[wfStatus]}`}>
+                            {statusLabels[wfStatus]}
+                          </span>
+                        </td>
+                      </tr>
+                    )
+                  })
                 ) : (
                   <tr>
                     <td colSpan={3} className="px-4 py-12 text-center text-sm text-[#687386]">
@@ -179,13 +249,13 @@ function WorkflowList() {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#d9dce5] px-4 py-3">
             <p className="text-xs text-[#687386]" aria-live="polite">
-              Hiển thị {filteredWorkflows.length}/{workflows.length} quy trình
+              Hiển thị {workflows.length}/{totalCount} quy trình
             </p>
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => setCurrentPage(visiblePage - 1)}
-                disabled={visiblePage === 1}
+                disabled={visiblePage === 1 || loading}
                 aria-label="Trang trước"
                 className="flex h-7 w-7 items-center justify-center text-[#a3a8b2] disabled:cursor-not-allowed enabled:hover:bg-[#f1eff5]"
               >
@@ -196,6 +266,7 @@ function WorkflowList() {
                   key={page}
                   type="button"
                   onClick={() => setCurrentPage(page)}
+                  disabled={loading}
                   aria-label={`Trang ${page}`}
                   aria-current={page === visiblePage ? 'page' : undefined}
                   className={page === visiblePage
@@ -208,7 +279,7 @@ function WorkflowList() {
               <button
                 type="button"
                 onClick={() => setCurrentPage(visiblePage + 1)}
-                disabled={visiblePage === pageCount}
+                disabled={visiblePage === pageCount || loading}
                 aria-label="Trang sau"
                 className="flex h-7 w-7 items-center justify-center text-[#a3a8b2] disabled:cursor-not-allowed enabled:hover:bg-[#f1eff5]"
               >

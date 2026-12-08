@@ -60,8 +60,49 @@ export type WorkflowRecord = {
   tasks: WorkflowTaskRecord[]
 }
 
-export async function getWorkflowsFromApi(): Promise<WorkflowRecord[]> {
-  return (await apiClient.get<WorkflowRecord[]>('/workflows')).data
+export type WorkflowListItem = {
+  id: string
+  name: string
+  description: string | null
+  type: string
+  status: string | number
+  isActive: boolean
+  createdAt: string
+}
+
+export type WorkflowListPage = {
+  items: WorkflowListItem[]
+  page: number
+  pageSize: number
+  totalCount: number
+  totalPages: number
+}
+
+export type WorkflowListQuery = {
+  page?: number
+  pageSize?: number
+  search?: string
+  status?: 'Draft' | 'Active' | 'Inactive'
+}
+
+export async function getWorkflowsPageFromApi(
+  query: WorkflowListQuery = {},
+): Promise<WorkflowListPage> {
+  const params: Record<string, string | number> = {
+    page: query.page ?? 1,
+    pageSize: query.pageSize ?? 10,
+  }
+  if (query.search?.trim()) {
+    params.search = query.search.trim()
+  }
+  if (query.status) {
+    params.status = query.status
+  }
+  return (await apiClient.get<WorkflowListPage>('/workflows', { params })).data
+}
+
+export async function getWorkflowsFromApi(): Promise<WorkflowListItem[]> {
+  return (await getWorkflowsPageFromApi({ page: 1, pageSize: 100 })).items
 }
 
 export async function getWorkflowFromApi(id: string): Promise<WorkflowRecord> {
