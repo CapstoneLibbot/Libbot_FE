@@ -1,3 +1,5 @@
+import { authenticatedFetch } from '@/services/http/authTokens'
+
 export interface ShelfRecord {
   id: string
   aisleId: string
@@ -68,7 +70,7 @@ export interface InventoryShelfOnMapRecord {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
+  const response = await authenticatedFetch(path, {
     ...init,
     headers: {
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),

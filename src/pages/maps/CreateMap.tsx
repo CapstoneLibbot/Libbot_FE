@@ -5,6 +5,7 @@ import {
   useState,
 } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
+import { authenticatedFetch } from '@/services/http/authTokens'
 import {
   AlertCircle,
   ArrowDown,
@@ -250,7 +251,7 @@ function CreateMap() {
           window.location.href,
         )
 
-      void fetch(
+      void authenticatedFetch(
         apiUrl('/robot-runtimes/real/manual-stop?resumeNavigation=true'),
         {
           method: 'POST',
@@ -259,7 +260,7 @@ function CreateMap() {
       )
 
       if (leaseRef.current) {
-        void fetch(apiUrl('/robot-runtimes/real/arm'), {
+        void authenticatedFetch(apiUrl('/robot-runtimes/real/arm'), {
           method: 'DELETE',
           keepalive: true,
         })

@@ -41,8 +41,8 @@ export async function getJobExecution(jobId: string): Promise<JobExecution> {
   return (await apiClient.get<JobExecution>(`/jobs/${encodeURIComponent(jobId)}/execution`)).data
 }
 
-export async function cancelJob(jobId: string): Promise<void> {
-  await apiClient.post(`/jobs/${encodeURIComponent(jobId)}/cancel`)
+export async function cancelJob(jobId: string): Promise<{ status?: string } | undefined> {
+  return (await apiClient.post<{ status?: string }>(`/jobs/${encodeURIComponent(jobId)}/cancel`)).data
 }
 
 export async function submitJobEvent(

@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { attachAuthInterceptors } from '@/services/http/authTokens'
 
 import type {
   LiveOccupancyGrid,
@@ -14,6 +15,8 @@ export const apiClient = axios.create({
     'Content-Type': 'application/json',
   },
 })
+
+attachAuthInterceptors(apiClient)
 
 export async function getRobotRuntimes(): Promise<RobotRuntime[]> {
   return (await apiClient.get<RobotRuntime[]>('/robot-runtimes')).data

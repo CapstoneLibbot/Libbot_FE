@@ -1,15 +1,61 @@
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, Radio } from 'lucide-react'
-import { Link } from 'react-router'
+import { Eye, Radio } from 'lucide-react'
+import { useNavigate } from 'react-router'
 import { apiGet, type BackendJobListItem, type BackendJobListResponse } from '@/lib/jobApi'
 
 const pageSize = 6
 
+const statusLabels: Record<string, string> = {
+  QUEUED: 'Đang chờ',
+  PENDING: 'Đang chờ',
+  RUNNING: 'Đang chạy',
+  ACCEPTED: 'Đã tiếp nhận',
+  CANCEL_REQUESTED: 'Đang yêu cầu hủy',
+  COMPLETED: 'Đã hoàn thành',
+  SUCCEEDED: 'Đã hoàn thành',
+  FAILED: 'Thất bại',
+  ERROR: 'Thất bại',
+  CANCELLED: 'Đã hủy',
+  CANCELED: 'Đã hủy',
+}
+
+const statusStyles: Record<string, string> = {
+  QUEUED: 'bg-[#fff4df] text-[#946200]',
+  PENDING: 'bg-[#fff4df] text-[#946200]',
+  RUNNING: 'bg-[#eaf1fb] text-[#315f9e]',
+  ACCEPTED: 'bg-[#eaf1fb] text-[#315f9e]',
+  CANCEL_REQUESTED: 'bg-[#eaf1fb] text-[#315f9e]',
+  COMPLETED: 'bg-[#e8f5ed] text-[#237a45]',
+  SUCCEEDED: 'bg-[#e8f5ed] text-[#237a45]',
+  FAILED: 'bg-[#fff0ee] text-[#b42318]',
+  ERROR: 'bg-[#fff0ee] text-[#b42318]',
+  CANCELLED: 'bg-[#f0eff2] text-[#626776]',
+  CANCELED: 'bg-[#f0eff2] text-[#626776]',
+}
+
+const priorityLabels: Record<string, string> = {
+  LOW: 'Thấp',
+  MEDIUM: 'Bình thường',
+  NORMAL: 'Bình thường',
+  HIGH: 'Cao',
+  CRITICAL: 'Khẩn cấp',
+}
+
+const priorityStyles: Record<string, string> = {
+  LOW: 'bg-[#f0eff2] text-[#626776]',
+  MEDIUM: 'bg-[#eaf1fb] text-[#315f9e]',
+  NORMAL: 'bg-[#eaf1fb] text-[#315f9e]',
+  HIGH: 'bg-[#fff4df] text-[#946200]',
+  CRITICAL: 'bg-[#fff0ee] text-[#b42318]',
+}
+
 function LiveJobList() {
+  const navigate = useNavigate()
   const [jobs, setJobs] = useState<BackendJobListItem[]>([])
   const [totalCount, setTotalCount] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
   const [reachable, setReachable] = useState(true)
+  const [requestError, setRequestError] = useState<string | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
 
   const pageCount = Math.max(1, totalPages)
@@ -24,6 +70,7 @@ function LiveJobList() {
         const result = await apiGet<BackendJobListResponse>(`/api/jobs?page=${currentPage}&pageSize=${pageSize}`)
         if (active) {
           setReachable(true)
+          setRequestError(null)
           const lastPage = Math.max(1, result.totalPages)
           if (currentPage > lastPage) {
             setCurrentPage(lastPage)
@@ -33,8 +80,15 @@ function LiveJobList() {
             setTotalPages(result.totalPages)
           }
         }
-      } catch {
-        if (active) setReachable(false)
+      } catch (error) {
+        if (active) {
+          setReachable(false)
+          setRequestError(
+            error instanceof Error && error.message === 'Backend returned HTTP 401'
+              ? 'Backend từ chối yêu cầu (401). Hãy đăng nhập bằng tài khoản có quyền xem nhiệm vụ.'
+              : null,
+          )
+        }
       }
       if (active) nextPoll = window.setTimeout(refresh, 5000)
     }
@@ -47,37 +101,85 @@ function LiveJobList() {
 
   return (
     <section className="border border-[#d9dce5] bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e9ebef] px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e9ebef] px-4 py-4 sm:px-5">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center bg-emerald-50 text-emerald-700"><Radio className="h-4 w-4" /></span>
           <div>
-            <h2 className="text-sm font-semibold text-[#252933]">Nhiệm vụ của robot</h2>
-            <p className="mt-0.5 text-[11px] text-[#77808e]">Mở nhiệm vụ để khởi chạy khi sẵn sàng và theo dõi tiến độ trực tiếp.</p>
+            <h2 className="text-base font-semibold text-[#17181c]">Nhiệm vụ của robot</h2>
+            <p className="mt-0.5 text-sm text-[#596174]">Nhấp vào hàng hoặc biểu tượng mắt để xem chi tiết nhiệm vụ.</p>
           </div>
         </div>
-        <span className={`text-[11px] font-medium ${reachable ? 'text-emerald-700' : 'text-amber-700'}`}>
-          {reachable ? 'Trực tiếp · tự động làm mới' : 'Không thể kết nối backend'}
+        <span className={`text-xs font-medium ${reachable ? 'text-emerald-700' : 'text-amber-700'}`}>
+          {reachable ? 'Trực tiếp · tự động làm mới' : requestError ?? 'Không thể kết nối backend'}
         </span>
       </div>
 
-      {jobs.length ? (
-        <div className="divide-y divide-[#edf0f3]">
-          {jobs.map((job) => (
-            <Link key={job.id} to={`/tasks/${job.id}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition hover:bg-[#f8f9fb] sm:px-5">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-[#252933]">{job.workflowName}</p>
-                <p className="mt-1 truncate font-mono text-[10px] text-[#89909d]">{job.id} · {job.runtimeId ?? 'môi trường robot'}</p>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="rounded-full bg-[#eef1f5] px-2.5 py-1 text-[10px] font-semibold text-[#596174]">{job.status}</span>
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">Theo dõi <ArrowUpRight className="h-3.5 w-3.5" /></span>
-              </div>
-            </Link>
-          ))}
-        </div>
-      ) : (
-        <p className="px-5 py-4 text-xs text-[#77808e]">{reachable ? 'Chưa có nhiệm vụ nào được ghi nhận.' : 'Hãy đặt VITE_API_BASE_URL trỏ đến backend LiBot để xem nhiệm vụ trực tiếp.'}</p>
-      )}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[620px] border-collapse text-left">
+          <thead>
+            <tr>
+              <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-[#687386]">Tên</th>
+              <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-[#687386]">Mức độ ưu tiên</th>
+              <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-[#687386]">Trạng thái</th>
+              <th className="w-20 px-5 py-3 text-center text-xs font-semibold uppercase tracking-wide text-[#687386]">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#edf0f3]">
+            {jobs.length ? jobs.map((job) => {
+              const status = job.status?.toUpperCase() ?? ''
+              const priority = job.priority?.toUpperCase() ?? ''
+
+              return (
+                <tr
+                  key={job.id}
+                  aria-label={`Xem chi tiết nhiệm vụ ${job.workflowName}`}
+                  tabIndex={0}
+                  onClick={() => navigate(`/tasks/${job.id}`)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      navigate(`/tasks/${job.id}`)
+                    }
+                  }}
+                  className="cursor-pointer outline-none transition-colors hover:bg-[#f8f9fb] focus-visible:bg-[#f8f9fb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
+                >
+                  <td className="px-5 py-4 text-sm font-medium text-[#17181c]">{job.workflowName}</td>
+                  <td className="px-5 py-4">
+                    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${priorityStyles[priority] ?? 'bg-[#eef1f5] text-[#596174]'}`}>
+                      {priorityLabels[priority] ?? job.priority}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4">
+                    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[status] ?? 'bg-[#eef1f5] text-[#596174]'}`}>
+                      {statusLabels[status] ?? job.status ?? 'Không rõ'}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4 text-center">
+                    <button
+                      type="button"
+                      aria-label={`Xem chi tiết nhiệm vụ ${job.workflowName}`}
+                      title="Xem chi tiết"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        navigate(`/tasks/${job.id}`)
+                      }}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-[#596174] transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    >
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </td>
+                </tr>
+              )
+            }) : (
+              <tr>
+                <td colSpan={4} className="px-5 py-5 text-sm text-[#596174]">
+                  {reachable ? 'Chưa có nhiệm vụ nào được ghi nhận.' : requestError ?? 'Hãy đặt VITE_API_BASE_URL trỏ đến backend LiBot để xem nhiệm vụ trực tiếp.'}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
 
       {totalCount > pageSize && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e9ebef] px-4 py-3 sm:px-5">
