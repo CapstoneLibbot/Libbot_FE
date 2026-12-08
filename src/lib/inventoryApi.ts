@@ -49,6 +49,18 @@ export interface InventoryReportResult {
 }
 
 export interface InventoryReportDetails {
+  review_status?: 'PENDING_REVIEW' | 'ACCEPTED' | 'REJECTED'
+  reviewed_by?: string
+  reviewed_at_utc?: string
+  review_note?: string | null
+  missing_qr_count?: number
+  missing_qr_books?: {
+    shelf_id: string
+    shelf_code: string
+    level_number: number
+    is_tilted: boolean
+    tilt_angle_deg: number
+  }[]
   visual_check_status?: 'COMPLETED' | 'PARTIAL' | 'UNAVAILABLE' | 'NOT_RUN'
   shelves?: {
     shelf_id: string
@@ -129,4 +141,14 @@ export const inventoryApi = {
     }
     return response.json() as Promise<InventoryReportResult>
   },
+  acceptReport: (jobId: string, note?: string) =>
+    post<{ jobId: string; reviewStatus: string; appliedUpdates: number }>(
+      `/api/workflow-data/inventory/reports/${encodeURIComponent(jobId)}/accept`,
+      { note },
+    ),
+  rejectReport: (jobId: string, note?: string) =>
+    post<{ jobId: string; reviewStatus: string; appliedUpdates: number }>(
+      `/api/workflow-data/inventory/reports/${encodeURIComponent(jobId)}/reject`,
+      { note },
+    ),
 }

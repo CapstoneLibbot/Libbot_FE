@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, Boxes, FileBarChart, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Boxes, CheckCircle2, FileBarChart, RefreshCw, XCircle } from 'lucide-react'
 import { useSearchParams } from 'react-router'
 import { inventoryApi } from '@/lib/inventoryApi'
 import { apiGet } from '@/lib/jobApi'
@@ -20,6 +20,8 @@ function InventoryResultsPage() {
   const [reportJobId, setReportJobId] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [reviewing, setReviewing] = useState<'accept' | 'reject' | null>(null)
+  const [reviewMessage, setReviewMessage] = useState('')
 
   useEffect(() => {
     const requestedJobId = searchParams.get('jobId')
@@ -37,6 +39,33 @@ function InventoryResultsPage() {
   const leaningBookCount = report?.totalLeaningBookDetections
     ?? report?.details?.leaning_book_observations?.length
     ?? 0
+  const missingQrCount = report?.details?.missing_qr_count
+    ?? report?.details?.missing_qr_books?.length
+    ?? 0
+  const reviewStatus = report?.details?.review_status ?? 'PENDING_REVIEW'
+
+  async function handleReview(accept: boolean) {
+    if (!reportJobId || reviewing) return
+    setReviewing(accept ? 'accept' : 'reject')
+    setError('')
+    setReviewMessage('')
+    try {
+      const res = accept
+        ? await inventoryApi.acceptReport(reportJobId)
+        : await inventoryApi.rejectReport(reportJobId)
+      const refreshed = await inventoryApi.getReport(reportJobId, runtimeId)
+      setReport(refreshed)
+      setReviewMessage(
+        accept
+          ? `Đã duyệt báo cáo và cập nhật ${res.appliedUpdates} bản ghi sách vào kho.`
+          : 'Đã từ chối báo cáo; dữ liệu kho giữ nguyên.',
+      )
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Không thể xử lý duyệt báo cáo.')
+    } finally {
+      setReviewing(null)
+    }
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -79,7 +108,58 @@ function InventoryResultsPage() {
         </form>
 
         {report && <section aria-live="polite" className="space-y-4">
-          <header className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-semibold">Tóm tắt báo cáo</h2><p className="mt-1 font-mono text-xs text-[#687386]">Mã báo cáo: {report.reportId}</p></div><span className="border border-[#d9dce5] bg-white px-2.5 py-1 text-xs font-semibold text-[#414856]">{report.reportType} / {report.runtimeId.toUpperCase()}</span></header>
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold">Tóm tắt báo cáo</h2>
+              <p className="mt-1 font-mono text-xs text-[#687386]">Mã báo cáo: {report.reportId}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`px-2.5 py-1 text-xs font-semibold ${
+                reviewStatus === 'ACCEPTED'
+                  ? 'bg-[#dcfce7] text-[#15803d]'
+                  : reviewStatus === 'REJECTED'
+                    ? 'bg-rose-100 text-rose-700'
+                    : 'bg-amber-100 text-amber-800'
+              }`}>
+                {reviewStatus === 'ACCEPTED'
+                  ? 'Đã duyệt & Cập nhật kho'
+                  : reviewStatus === 'REJECTED'
+                    ? 'Đã từ chối'
+                    : 'Chờ Admin duyệt'}
+              </span>
+              <span className="border border-[#d9dce5] bg-white px-2.5 py-1 text-xs font-semibold text-[#414856]">{report.reportType} / {report.runtimeId.toUpperCase()}</span>
+            </div>
+          </header>
+
+          {reviewMessage && <p className="border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2 text-sm text-[#15803d]">{reviewMessage}</p>}
+
+          {reviewStatus === 'PENDING_REVIEW' && runtimeId === 'real' && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border border-amber-200 bg-amber-50/70 px-4 py-3">
+              <p className="text-xs text-amber-900">
+                Báo cáo đang ở trạng thái <strong>Chờ duyệt</strong>. Dữ liệu kho chưa thay đổi cho đến khi Admin xác nhận.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={reviewing !== null}
+                  onClick={() => void handleReview(false)}
+                  className="inline-flex h-9 items-center gap-1.5 border border-rose-300 bg-white px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  {reviewing === 'reject' ? 'Đang từ chối...' : 'Từ chối'}
+                </button>
+                <button
+                  type="button"
+                  disabled={reviewing !== null}
+                  onClick={() => void handleReview(true)}
+                  className="inline-flex h-9 items-center gap-1.5 bg-[#15803d] px-4 text-xs font-semibold text-white hover:bg-[#166534] disabled:opacity-60"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {reviewing === 'accept' ? 'Đang cập nhật...' : 'Duyệt & Cập nhật kho (Accept)'}
+                </button>
+              </div>
+            </div>
+          )}
           {runtimeId === 'sim' && <p className="border border-[#ecd9a8] bg-[#fff8e8] px-3 py-2 text-sm text-[#765600]">Báo cáo mô phỏng chỉ có hiệu lực tạm thời và không được lưu vào cơ sở dữ liệu.</p>}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <div className="border border-[#d9dce5] bg-white px-4 py-4"><p className="text-xs font-medium uppercase text-[#687386]">Số kệ</p><p className="mt-2 text-2xl font-semibold">{report.totalShelves ?? '—'}</p></div>
@@ -89,6 +169,7 @@ function InventoryResultsPage() {
             <div className="border border-[#d9dce5] bg-white px-4 py-4"><p className="flex items-center gap-2 text-xs font-medium uppercase text-[#687386]"><Boxes className="h-4 w-4" /> Thiếu</p><p className="mt-2 text-2xl font-semibold">{report.totalMissing}</p></div>
             <div className="border border-[#d9dce5] bg-white px-4 py-4"><p className="text-xs font-medium uppercase text-[#687386]">QR chưa xác định</p><p className="mt-2 text-2xl font-semibold">{report.totalUnknown ?? report.details?.unknown_qr_codes?.length ?? '—'}</p></div>
             <div className="border border-[#d9dce5] bg-white px-4 py-4"><p className="text-xs font-medium uppercase text-[#687386]">QR trùng lặp</p><p className="mt-2 text-2xl font-semibold">{report.details?.ambiguous_qr_codes?.length ?? 0}</p></div>
+            <div className="border border-[#f5d0fe] bg-white px-4 py-4"><p className="text-xs font-medium uppercase text-[#86198f]">Sách thiếu QR</p><p className="mt-2 text-2xl font-semibold text-[#a21caf]">{missingQrCount}</p></div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border border-[#d9dce5] bg-white px-4 py-4">
             <div>
