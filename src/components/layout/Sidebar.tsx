@@ -9,6 +9,7 @@ import {
   Map,
   Layers3,
   Route,
+  ScanSearch,
   Send,
   Settings,
   Tags,
@@ -40,6 +41,11 @@ const menuItems = [
     label: 'Bản đồ',
     icon: Map,
     path: '/maps',
+  },
+  {
+    label: 'Test Camera Kệ',
+    icon: ScanSearch,
+    path: '/camera-test',
   },
   {
     label: 'Lầu',

@@ -28,6 +28,7 @@ import CategoryDetail from '../pages/categories/CategoryDetail'
 import BookItemDetail from '../pages/book-items/BookItemDetail'
 import InventoryPage from '../pages/inventory/InventoryPage'
 import InventoryResultsPage from '../pages/inventory/InventoryResultsPage'
+import ShelfCameraTest from '../pages/camera/ShelfCameraTest'
 import TaskCreate from '../pages/tasks/TaskCreate'
 import TaskDetail from '../pages/tasks/TaskDetail'
 import TaskList from '../pages/tasks/TaskList'
@@ -181,6 +182,11 @@ function AppRouter() {
           <Route
             path="/workflows/:id"
             element={<WorkflowDetail />}
+          />
+
+          <Route
+            path="/camera-test"
+            element={<ShelfCameraTest />}
           />
 
           <Route

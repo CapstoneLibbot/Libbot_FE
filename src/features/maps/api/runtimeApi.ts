@@ -357,3 +357,49 @@ export async function startNavigationMode(
 export async function stopNavigationMode() {
   await apiClient.delete('/robot-runtimes/real/navigation-mode')
 }
+
+export type ShelfInspectionBook = {
+  book_index: number
+  level_number: number
+  bbox: [number, number, number, number]
+  center_x: number
+  center_y: number
+  is_tilted: boolean
+  tilt_angle_deg: number
+  qr_code: string | null
+  status: 'OK' | 'MISSING_QR' | 'QR_ONLY'
+}
+
+export type ShelfInspectionResult = {
+  status: string
+  sequence?: number
+  tiers?: {
+    frame_width: number
+    frame_height: number
+    divider_y: number
+    divider_source: string
+  }
+  books?: ShelfInspectionBook[]
+  summary?: {
+    total_books: number
+    ok_count: number
+    missing_qr_count: number
+    tilted_count: number
+    tier_1_count: number
+    tier_2_count: number
+  }
+  image_base64?: string
+  message?: string
+}
+
+export async function inspectRobotShelf(
+  runtimeId = 'real',
+  withOverlay = true,
+): Promise<ShelfInspectionResult> {
+  const response = await apiClient.post<ShelfInspectionResult>(
+    `/robot-runtimes/${encodeURIComponent(runtimeId)}/camera/inspect-shelf`,
+    null,
+    { params: { withOverlay }, timeout: 25000 },
+  )
+  return response.data
+}
