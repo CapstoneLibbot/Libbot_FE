@@ -1,0 +1,137 @@
+name: LiBot Frontend CI/CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy the published SHA image to the Azure VM
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: libot-fe-deploy-main
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript and production build
+        run: npm run build
+
+      - name: Run tests
+        run: npm test -- --reporter=dot
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE_NAME: ghcr.io/capstonelibbot/libbot-fe
+      IMAGE_TAG: ghcr.io/capstonelibbot/libbot-fe:${{ github.sha }}
+      VITE_API_BASE_URL: http://20.239.60.50:5205/api
+      VITE_SIGNALR_URL: http://20.239.60.50:5205/robotHub
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push immutable image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE_TAG }}
+            ${{ env.IMAGE_NAME }}:latest
+          build-args: |
+            VITE_API_BASE_URL=${{ env.VITE_API_BASE_URL }}
+            VITE_SIGNALR_URL=${{ env.VITE_SIGNALR_URL }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == true }}
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      IMAGE_TAG: ghcr.io/capstonelibbot/libbot-fe:${{ github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          AZURE_SSH_KEY: ${{ secrets.AZURE_SSH_KEY }}
+          AZURE_KNOWN_HOSTS: ${{ secrets.AZURE_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$AZURE_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$AZURE_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Install deployment script on Azure VM
+        env:
+          AZURE_HOST: ${{ secrets.AZURE_HOST }}
+          AZURE_USER: ${{ secrets.AZURE_USER }}
+        run: |
+          test -n "$AZURE_HOST"
+          test -n "$AZURE_USER"
+          ssh "$AZURE_USER@$AZURE_HOST" \
+            "sudo install -d -o '$AZURE_USER' -g '$AZURE_USER' /var/www/libot-fe"
+          scp scripts/deploy-azure.sh "$AZURE_USER@$AZURE_HOST:/var/www/libot-fe/deploy-azure.sh"
+          ssh "$AZURE_USER@$AZURE_HOST" 'chmod 750 /var/www/libot-fe/deploy-azure.sh'
+
+      - name: Log in to GHCR on Azure VM when package is private
+        env:
+          AZURE_HOST: ${{ secrets.AZURE_HOST }}
+          AZURE_USER: ${{ secrets.AZURE_USER }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        run: |
+          if [ -n "$GHCR_READ_TOKEN" ]; then
+            printf '%s' "$GHCR_READ_TOKEN" | ssh "$AZURE_USER@$AZURE_HOST" \
+              'docker login ghcr.io --username capstonelibbot --password-stdin'
+          else
+            echo "GHCR_READ_TOKEN is not set; assuming the package is public or the VM is already authenticated."
+          fi
+
+      - name: Deploy exact image built by this run
+        env:
+          AZURE_HOST: ${{ secrets.AZURE_HOST }}
+          AZURE_USER: ${{ secrets.AZURE_USER }}
+        run: |
+          ssh "$AZURE_USER@$AZURE_HOST" \
+            "/var/www/libot-fe/deploy-azure.sh '${{ env.IMAGE_TAG }}' 80"
+

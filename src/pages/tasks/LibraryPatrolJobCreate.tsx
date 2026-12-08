@@ -71,7 +71,6 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
-  const [workflowError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -244,7 +243,7 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
               </label>
             </section>
 
-            {(workflowError || error) && <div role="alert" className="border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{workflowError || error}</div>}
+            {error && <div role="alert" className="border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
 
             {map && (
               <section className="grid gap-4 border border-[#d9dce5] bg-white p-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,.75fr)]">
@@ -297,7 +296,7 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
 
             <div className="flex flex-wrap justify-between gap-3">
               <button type="button" onClick={onBack} className="inline-flex h-10 items-center gap-2 border border-[#d7d9e2] bg-white px-4 text-sm font-medium text-[#596174] hover:bg-[#f8f9fb]">Hủy</button>
-              <button type="submit" disabled={submitting || loading || !!workflowError || !workflow || !map || !grid || !selectedRuntime?.connected || selectedRuntime.stale || selectedEndpoints.length === 0} className="inline-flex h-10 items-center gap-2 bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="submit" disabled={submitting || loading || !workflow || !map || !grid || !selectedRuntime?.connected || selectedRuntime.stale || selectedEndpoints.length === 0} className="inline-flex h-10 items-center gap-2 bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
                 {submitting ? 'Đang tạo…' : <><Check className="h-4 w-4" />Tạo nhiệm vụ</>}
               </button>
             </div>
