@@ -1,4 +1,4 @@
-import { ArrowRight, Lock, Sparkles } from 'lucide-react'
+import { ArrowRight, ChevronDown, Lock, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { WorkflowType } from '@/types/workflow'
 import type { WorkflowStudioNode } from './workflowGraphModel'
 
@@ -14,8 +14,10 @@ type WorkflowStepInspectorProps = {
 }
 
 const inputClassName =
-  'h-9 w-full border border-[#d7d9e2] bg-white px-3 text-sm text-[#17181c] outline-none transition focus:border-primary'
-const labelClassName = 'block text-xs font-semibold text-[#3f4654]'
+  'h-9 w-full rounded-md border border-[#d7d9e2] bg-white px-3 text-sm text-[#17181c] outline-none transition placeholder:text-[#858b98] focus:border-primary focus:ring-2 focus:ring-primary/15'
+const selectClassName =
+  'h-9 w-full appearance-none rounded-md border border-[#d7d9e2] bg-white px-3 pr-9 text-sm text-[#17181c] outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15'
+const labelClassName = 'block text-xs font-medium text-[#475569]'
 
 function getVariableChips(workflowType: string): { token: string; label: string }[] {
   const normalized = workflowType.trim().toUpperCase()
@@ -43,9 +45,12 @@ export function WorkflowStepInspector({
 }: WorkflowStepInspectorProps) {
   if (!node) {
     return (
-      <div className="flex h-full min-h-[300px] items-center justify-center border border-[#d9dce5] bg-white p-6 text-center text-sm text-[#687386]">
+      <section
+        aria-label="Chi tiết tham số bước"
+        className="flex h-full min-h-[300px] items-center justify-center rounded-lg border border-[#d9dce5] bg-white p-6 text-center text-sm text-[#687386]"
+      >
         Chọn một bước trên sơ đồ bên trái để xem và chỉnh sửa tham số.
-      </div>
+      </section>
     )
   }
 
@@ -59,32 +64,39 @@ export function WorkflowStepInspector({
   }
 
   return (
-    <aside className="flex h-full flex-col border border-[#d9dce5] bg-white">
-      <div className="border-b border-[#e4e5ea] bg-[#f8f7fc] px-4 py-3.5">
+    <section
+      aria-label="Chi tiết tham số bước"
+      className="flex h-full flex-col overflow-hidden rounded-lg border border-[#d9dce5] bg-white shadow-xs"
+    >
+      <div className="border-b border-[#e4e5ea] bg-[#faf9fc] px-5 py-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
+              <SlidersHorizontal className="h-3 w-3" />
               {node.stepId}
             </span>
-            <span className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
+            <span className="rounded-md bg-[#eef0f6] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#475569]">
               {node.type}
             </span>
           </div>
           {isStructureLocked && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#eef0f6] px-2.5 py-0.5 text-[11px] font-medium text-[#475569]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#fff4df] px-2.5 py-0.5 text-[11px] font-medium text-[#946200]">
               <Lock className="h-3 w-3" />
               Cố định cấu trúc
             </span>
           )}
         </div>
-        <h3 className="mt-1.5 text-sm font-bold text-[#17181c]">{node.name}</h3>
+        <h3 className="mt-2 text-base font-semibold text-[#17181c]">{node.name}</h3>
       </div>
 
-      <div className="flex-1 space-y-5 overflow-y-auto p-4">
-        <div className="space-y-3">
+      <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        <div className="space-y-3.5">
+          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
+            Thông tin bước
+          </h4>
           <div>
             <label htmlFor="step-name-input" className={labelClassName}>
-              Tên hiển thị của bước
+              Tên hiển thị
             </label>
             <input
               id="step-name-input"
@@ -110,16 +122,16 @@ export function WorkflowStepInspector({
           </div>
         </div>
 
-        <div className="border-t border-[#e4e5ea] pt-4">
-          <h4 className="text-xs font-bold uppercase tracking-wide text-[#596174]">
-            Tham số thực thi (Params)
+        <div className="border-t border-[#eceef4] pt-4">
+          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
+            Tham số thực thi
           </h4>
 
           {node.type === 'MOVE' && (
-            <div className="mt-3 space-y-3">
+            <div className="mt-3 space-y-3.5">
               <div>
-                <span className={labelClassName}>Tọa độ đích (Target)</span>
-                <div className="mt-1.5 border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-xs text-[#475569]">
+                <span className={labelClassName}>Tọa độ đích (target)</span>
+                <div className="mt-1.5 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-xs leading-relaxed text-[#475569]">
                   {typeof p.target === 'string' && p.target.includes('${')
                     ? `Tự động điền tọa độ thực tế từ DB (${p.target}) khi người dùng chọn điểm đến.`
                     : JSON.stringify(p.target ?? 'Chưa cấu hình')}
@@ -128,39 +140,45 @@ export function WorkflowStepInspector({
 
               <div>
                 <label htmlFor="move-speed" className={labelClassName}>
-                  Chế độ tốc độ (speed_mode)
+                  Chế độ tốc độ
                 </label>
-                <select
-                  id="move-speed"
-                  value={typeof p.speed_mode === 'string' ? p.speed_mode : 'SLOW_GUIDE'}
-                  onChange={(e) => onChangeNode({ paramsPatch: { speed_mode: e.target.value } })}
-                  className={`${inputClassName} mt-1.5`}
-                >
-                  <option value="SLOW_GUIDE">SLOW_GUIDE — Dẫn đường chậm an toàn</option>
-                  <option value="NORMAL">NORMAL — Tốc độ tiêu chuẩn</option>
-                  <option value="FAST">FAST — Tốc độ nhanh</option>
-                </select>
+                <div className="relative mt-1.5">
+                  <select
+                    id="move-speed"
+                    value={typeof p.speed_mode === 'string' ? p.speed_mode : 'SLOW_GUIDE'}
+                    onChange={(e) => onChangeNode({ paramsPatch: { speed_mode: e.target.value } })}
+                    className={selectClassName}
+                  >
+                    <option value="SLOW_GUIDE">SLOW_GUIDE — Dẫn đường chậm an toàn</option>
+                    <option value="NORMAL">NORMAL — Tốc độ tiêu chuẩn</option>
+                    <option value="FAST">FAST — Tốc độ nhanh</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
+                </div>
               </div>
 
               <div>
                 <label htmlFor="move-obstacle" className={labelClassName}>
-                  Xử lý vật cản (obstacle_policy)
+                  Xử lý vật cản
                 </label>
-                <select
-                  id="move-obstacle"
-                  value={typeof p.obstacle_policy === 'string' ? p.obstacle_policy : 'WAIT_RESUME'}
-                  onChange={(e) => onChangeNode({ paramsPatch: { obstacle_policy: e.target.value } })}
-                  className={`${inputClassName} mt-1.5`}
-                >
-                  <option value="WAIT_RESUME">WAIT_RESUME — Chờ vật cản rồi đi tiếp</option>
-                  <option value="REPLAN">REPLAN — Tự tìm đường tránh</option>
-                  <option value="ABORT">ABORT — Dừng nếu gặp vật cản</option>
-                </select>
+                <div className="relative mt-1.5">
+                  <select
+                    id="move-obstacle"
+                    value={typeof p.obstacle_policy === 'string' ? p.obstacle_policy : 'WAIT_RESUME'}
+                    onChange={(e) => onChangeNode({ paramsPatch: { obstacle_policy: e.target.value } })}
+                    className={selectClassName}
+                  >
+                    <option value="WAIT_RESUME">WAIT_RESUME — Chờ vật cản rồi đi tiếp</option>
+                    <option value="REPLAN">REPLAN — Tự tìm đường tránh</option>
+                    <option value="ABORT">ABORT — Dừng nếu gặp vật cản</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
+                </div>
               </div>
 
               <div>
                 <label htmlFor="move-timeout" className={labelClassName}>
-                  Thời gian tối đa (timeout_sec)
+                  Thời gian tối đa (giây)
                 </label>
                 <input
                   id="move-timeout"
@@ -180,37 +198,43 @@ export function WorkflowStepInspector({
           )}
 
           {node.type === 'NOTIFY' && (
-            <div className="mt-3 space-y-3">
-              <div className="grid grid-cols-2 gap-2.5">
+            <div className="mt-3 space-y-3.5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="notify-channel" className={labelClassName}>
                     Kênh phát
                   </label>
-                  <select
-                    id="notify-channel"
-                    value={typeof p.channel === 'string' ? p.channel : 'SPEAKER_TTS'}
-                    onChange={(e) => onChangeNode({ paramsPatch: { channel: e.target.value } })}
-                    className={`${inputClassName} mt-1.5`}
-                  >
-                    <option value="SPEAKER_TTS">SPEAKER_TTS (Loa & Mobile TTS)</option>
-                    <option value="LIBRARIAN_WS">LIBRARIAN_WS (WebSocket)</option>
-                    <option value="LOG">LOG (Chỉ ghi log)</option>
-                  </select>
+                  <div className="relative mt-1.5">
+                    <select
+                      id="notify-channel"
+                      value={typeof p.channel === 'string' ? p.channel : 'SPEAKER_TTS'}
+                      onChange={(e) => onChangeNode({ paramsPatch: { channel: e.target.value } })}
+                      className={selectClassName}
+                    >
+                      <option value="SPEAKER_TTS">SPEAKER_TTS (Loa & Mobile TTS)</option>
+                      <option value="LIBRARIAN_WS">LIBRARIAN_WS (WebSocket)</option>
+                      <option value="LOG">LOG (Chỉ ghi log)</option>
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
+                  </div>
                 </div>
                 <div>
                   <label htmlFor="notify-msg-type" className={labelClassName}>
                     Loại thông báo
                   </label>
-                  <select
-                    id="notify-msg-type"
-                    value={typeof p.message_type === 'string' ? p.message_type : 'INFO'}
-                    onChange={(e) => onChangeNode({ paramsPatch: { message_type: e.target.value } })}
-                    className={`${inputClassName} mt-1.5`}
-                  >
-                    <option value="INFO">INFO</option>
-                    <option value="WARNING">WARNING</option>
-                    <option value="ERROR">ERROR</option>
-                  </select>
+                  <div className="relative mt-1.5">
+                    <select
+                      id="notify-msg-type"
+                      value={typeof p.message_type === 'string' ? p.message_type : 'INFO'}
+                      onChange={(e) => onChangeNode({ paramsPatch: { message_type: e.target.value } })}
+                      className={selectClassName}
+                    >
+                      <option value="INFO">INFO</option>
+                      <option value="WARNING">WARNING</option>
+                      <option value="ERROR">ERROR</option>
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
+                  </div>
                 </div>
               </div>
 
@@ -224,13 +248,13 @@ export function WorkflowStepInspector({
                   value={typeof p.content === 'string' ? p.content : ''}
                   onChange={(e) => onChangeNode({ paramsPatch: { content: e.target.value } })}
                   placeholder="Nhập nội dung robot và mobile sẽ đọc khi tới bước này..."
-                  className="mt-1.5 w-full resize-y border border-[#d7d9e2] bg-white p-3 text-sm text-[#17181c] outline-none transition focus:border-primary"
+                  className="mt-1.5 w-full resize-y rounded-md border border-[#d7d9e2] bg-white p-3 text-sm leading-relaxed text-[#17181c] outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
                 />
               </div>
 
               {variableChips.length > 0 && (
-                <div className="rounded border border-[#e4e5ea] bg-[#faf9fd] p-2.5">
-                  <p className="flex items-center gap-1 text-[11px] font-semibold text-[#596174]">
+                <div className="rounded-md border border-[#e4e5ea] bg-[#faf9fd] p-3">
+                  <p className="flex items-center gap-1.5 text-[11px] font-semibold text-[#475569]">
                     <Sparkles className="h-3.5 w-3.5 text-primary" />
                     Chèn biến dữ liệu động (tự thay khi chạy):
                   </p>
@@ -241,7 +265,7 @@ export function WorkflowStepInspector({
                         type="button"
                         onClick={() => insertVariable(chip.token)}
                         title={chip.label}
-                        className="rounded border border-[#d7d9e2] bg-white px-2 py-1 font-mono text-[11px] text-primary transition hover:border-primary hover:bg-primary/5"
+                        className="rounded-md border border-[#d7d9e2] bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-primary transition hover:border-primary hover:bg-primary/5"
                       >
                         + {chip.token}
                       </button>
@@ -317,8 +341,8 @@ export function WorkflowStepInspector({
           {node.type === 'END' && (
             <div className="mt-3 space-y-3">
               <div>
-                <span className={labelClassName}>Trạng thái kết thúc (result_status)</span>
-                <div className="mt-1.5 border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 font-mono text-xs text-[#334155]">
+                <span className={labelClassName}>Trạng thái kết thúc</span>
+                <div className="mt-1.5 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 font-mono text-xs font-semibold text-[#334155]">
                   {typeof p.result_status === 'string' ? p.result_status : 'SUCCEEDED'}
                 </div>
               </div>
@@ -338,21 +362,21 @@ export function WorkflowStepInspector({
           )}
 
           {!['MOVE', 'NOTIFY', 'WAIT', 'OPEN_CAMERA', 'CAPTURE_IMAGE', 'END'].includes(node.type) && (
-            <pre className="mt-3 max-h-48 overflow-auto border border-[#e4e5ea] bg-[#f8fafc] p-2.5 font-mono text-[11px] text-[#334155]">
+            <pre className="mt-3 max-h-48 overflow-auto rounded-md border border-[#e4e5ea] bg-[#f8fafc] p-3 font-mono text-[11px] text-[#334155]">
               {JSON.stringify(node.params, null, 2)}
             </pre>
           )}
         </div>
 
         {(node.transitions.on_success || node.transitions.on_error || node.transitions.on_timeout) && (
-          <div className="border-t border-[#e4e5ea] pt-4">
-            <h4 className="text-xs font-bold uppercase tracking-wide text-[#596174]">
-              Luồng chuyển tiếp (Transitions)
+          <div className="border-t border-[#eceef4] pt-4">
+            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
+              Luồng chuyển tiếp
             </h4>
             <div className="mt-2.5 space-y-1.5 text-xs">
               {node.transitions.on_success && (
-                <div className="flex items-center justify-between border border-[#dcfce7] bg-[#f0fdf4] px-2.5 py-1.5 text-[#15803d]">
-                  <span>Khi thành công</span>
+                <div className="flex items-center justify-between rounded-md border border-[#dcfce7] bg-[#f0fdf4] px-3 py-2 text-[#15803d]">
+                  <span className="font-medium">Khi thành công</span>
                   <span className="inline-flex items-center gap-1 font-mono font-semibold">
                     <ArrowRight className="h-3 w-3" />
                     {node.transitions.on_success}
@@ -360,8 +384,8 @@ export function WorkflowStepInspector({
                 </div>
               )}
               {node.transitions.on_error && (
-                <div className="flex items-center justify-between border border-[#fee2e2] bg-[#fef2f2] px-2.5 py-1.5 text-[#b91c1c]">
-                  <span>Khi gặp lỗi</span>
+                <div className="flex items-center justify-between rounded-md border border-[#fee2e2] bg-[#fef2f2] px-3 py-2 text-[#b91c1c]">
+                  <span className="font-medium">Khi gặp lỗi</span>
                   <span className="inline-flex items-center gap-1 font-mono font-semibold">
                     <ArrowRight className="h-3 w-3" />
                     {node.transitions.on_error}
@@ -369,8 +393,8 @@ export function WorkflowStepInspector({
                 </div>
               )}
               {node.transitions.on_timeout && (
-                <div className="flex items-center justify-between border border-[#fef3c7] bg-[#fffbeb] px-2.5 py-1.5 text-[#b45309]">
-                  <span>Khi quá thời gian</span>
+                <div className="flex items-center justify-between rounded-md border border-[#fef3c7] bg-[#fffbeb] px-3 py-2 text-[#b45309]">
+                  <span className="font-medium">Khi quá thời gian</span>
                   <span className="inline-flex items-center gap-1 font-mono font-semibold">
                     <ArrowRight className="h-3 w-3" />
                     {node.transitions.on_timeout}
@@ -381,6 +405,6 @@ export function WorkflowStepInspector({
           </div>
         )}
       </div>
-    </aside>
+    </section>
   )
 }
