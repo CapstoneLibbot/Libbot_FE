@@ -126,7 +126,7 @@ function WorkflowDetail() {
   if (loading) {
     return (
       <div className="min-h-full bg-[#f9f7fd] p-6 sm:p-8">
-        <div className="mx-auto max-w-7xl border border-[#d9dce5] bg-white px-6 py-16 text-center text-sm text-[#687386]">
+        <div className="w-full rounded-lg border border-[#d9dce5] bg-white px-6 py-16 text-center text-sm text-[#687386]">
           Đang tải studio quy trình...
         </div>
       </div>
@@ -136,7 +136,7 @@ function WorkflowDetail() {
   if (!workflow) {
     return (
       <div className="min-h-full bg-[#f9f7fd] p-6 sm:p-8">
-        <div className="mx-auto max-w-5xl">
+        <div className="w-full">
           <button
             type="button"
             onClick={() => navigate('/workflows')}
@@ -157,8 +157,8 @@ function WorkflowDetail() {
   }
 
   return (
-    <div className="min-h-full bg-[#f9f7fd] p-5 sm:p-7">
-      <div className="mx-auto max-w-7xl space-y-4">
+    <div className="min-h-full bg-[#f9f7fd] p-5 sm:p-8">
+      <div className="w-full space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
@@ -262,19 +262,23 @@ function WorkflowDetail() {
         )}
 
         {viewMode === 'studio' ? (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
-            <WorkflowStateGraph
-              nodes={studio.nodes}
-              edges={studio.edges}
-              selectedKey={selectedNode?.key ?? null}
-              onSelectNode={setSelectedNodeKey}
-            />
-            <WorkflowStepInspector
-              workflowType={workflow.type}
-              isStructureLocked={isStructureLocked}
-              node={selectedNode}
-              onChangeNode={handleChangeNode}
-            />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="min-w-0 lg:col-span-2">
+              <WorkflowStateGraph
+                nodes={studio.nodes}
+                edges={studio.edges}
+                selectedKey={selectedNode?.key ?? null}
+                onSelectNode={setSelectedNodeKey}
+              />
+            </div>
+            <div className="min-w-0 lg:col-span-1">
+              <WorkflowStepInspector
+                workflowType={workflow.type}
+                isStructureLocked={isStructureLocked}
+                node={selectedNode}
+                onChangeNode={handleChangeNode}
+              />
+            </div>
           </div>
         ) : (
           <div className="border border-[#d9dce5] bg-[#0f172a] p-4">
