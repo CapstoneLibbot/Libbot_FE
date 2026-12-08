@@ -19,7 +19,7 @@ export type BackendJob = {
   runtimeId: string | null
 }
 
-export type BackendJobListItem = Pick<BackendJob, 'id' | 'workflowName' | 'status' | 'priority'>
+export type BackendJobListItem = Pick<BackendJob, 'id' | 'workflowName' | 'status' | 'priority' | 'createdAt'>
 
 export type BackendJobListResponse = {
   items: BackendJobListItem[]

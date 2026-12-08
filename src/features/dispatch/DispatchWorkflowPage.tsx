@@ -15,14 +15,17 @@ import {
 
 import OperationsMap2D from '../maps/components/OperationsMap2D'
 import {
+  apiClient,
   armRuntime,
   cancelNavigationGoal,
   disarmRuntime,
+  getSavedMapEndpoints,
   getLatestSavedRobotMap,
   getRobotRuntimes,
   getSavedRobotMapDetails,
   sendNavigationGoal,
   setInitialPose,
+  type SavedMapEndpoint,
 } from '../maps/api/runtimeApi'
 import { signalRClient } from '../maps/services/signalRClient'
 import type {
@@ -44,10 +47,14 @@ import type {
   AutoChargeStartedEvent,
   DispatchRuntimeId,
   DispatchWorkflow,
+  DispatchWorkflowStep,
   LibrarianNotificationEvent,
   JobExecution,
 } from './types'
 import { isTerminalJobStatus, parseInitialContext } from './utils'
+import { listInventoryShelvesOnMap, type InventoryShelfOnMapRecord } from '@/lib/shelfApi'
+import { bookApi } from '@/features/books/api/bookApi'
+import type { BookItemRecord, BookRecord } from '@/features/books/types/book'
 
 type SelectionMode = 'INITIAL_POSE' | 'GOAL'
 type ViewMode = 'SPLIT' | '2D' | '3D'
@@ -88,6 +95,120 @@ const jobStatusLabels: Record<string, string> = {
   CANCELLED: 'Đã hủy',
 }
 
+type MapContext = { id: string; name: string; floorId: string | null }
+type FacilityOption = { facilityId: string; name: string; type: string; location?: { mapId: string } }
+
+const systemContextKeys = new Set([
+  'job_id', 'mission_id', 'missionid', 'task_id', 'runtime_id', 'execution_id',
+  'map_id', 'mapid', 'floor_id', 'floorid', 'active_map_id', 'current_pose',
+  'battery_pct', 'backend_base_url',
+])
+
+function workflowSteps(workflow: DispatchWorkflow): DispatchWorkflowStep[] {
+  const taskSteps = workflow.tasks.flatMap((task) => task.steps)
+  return (taskSteps.length ? taskSteps : workflow.steps).slice().sort((a, b) => a.sequence - b.sequence)
+}
+
+function collectReferences(value: unknown, references: Set<string>) {
+  if (typeof value === 'string') {
+    for (const match of value.matchAll(/\$\{([^}]+)\}/g)) {
+      const root = match[1].split('.')[0].trim()
+      if (root) references.add(root)
+    }
+    return
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectReferences(item, references))
+    return
+  }
+  if (value && typeof value === 'object') {
+    Object.values(value).forEach((item) => collectReferences(item, references))
+  }
+}
+
+function collectOutputs(value: unknown, outputs: Set<string>) {
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectOutputs(item, outputs))
+    return
+  }
+  if (!value || typeof value !== 'object') return
+  for (const [key, item] of Object.entries(value)) {
+    if (key === 'output_mapping' && item && typeof item === 'object' && !Array.isArray(item)) {
+      Object.values(item).forEach((mappedName) => {
+        if (typeof mappedName === 'string') outputs.add(mappedName.split('.')[0])
+      })
+    }
+    if ((key === 'result_variable' || key === 'output_key') && typeof item === 'string') outputs.add(item.split('.')[0])
+    collectOutputs(item, outputs)
+  }
+}
+
+function getWorkflowInputs(workflow: DispatchWorkflow | null): string[] {
+  if (!workflow) return []
+  const outputs = new Set<string>()
+  const inputs = new Set<string>()
+  workflowSteps(workflow).forEach((step) => {
+    const references = new Set<string>()
+    collectReferences(step.configuration, references)
+    references.forEach((name) => {
+      if (!outputs.has(name) && !systemContextKeys.has(name.toLowerCase())) inputs.add(name)
+    })
+    collectOutputs(step.configuration, outputs)
+  })
+  return [...inputs]
+}
+
+function endpointLabel(endpoint: SavedMapEndpoint) {
+  return endpoint.name || (endpoint.endpointType === 'CHARGER' ? 'Trạm sạc' : endpoint.endpointType === 'PARK' ? 'Điểm đỗ' : 'Điểm điều hướng')
+}
+
+function shelfCanBeSelected(item: InventoryShelfOnMapRecord) {
+  return item.shelf.status.toLowerCase() === 'active'
+    && item.aisle.status.toLowerCase() === 'active'
+    && Boolean(item.startEndpoint?.isActive && item.endEndpoint?.isActive)
+}
+
+function inputLabel(name: string) {
+  const labels: Record<string, string> = {
+    target_endpoints: 'Điểm tuần tra',
+    target_shelves: 'Kệ cần kiểm kê',
+    book_id: 'Sách cần tìm',
+    book_item_id: 'Bản sách',
+    facility_id: 'Địa điểm cần hướng dẫn',
+    charging_endpoint: 'Trạm sạc',
+    charger_endpoint_id: 'Trạm sạc',
+    endpoint_id: 'Điểm điều hướng',
+    query: 'Nội dung tìm kiếm',
+  }
+  return labels[name] ?? name.replaceAll('_', ' ')
+}
+
+function isEndpointInput(name: string) {
+  return name.toLowerCase().includes('endpoint')
+}
+
+function isMultipleEndpointInput(name: string) {
+  const lower = name.toLowerCase()
+  return lower.endsWith('endpoints') || lower.endsWith('endpoint_ids')
+}
+
+function isShelfInput(name: string) {
+  return name.toLowerCase().includes('shelf') || name.toLowerCase().includes('shelves')
+}
+
+function isMultipleShelfInput(name: string) {
+  const lower = name.toLowerCase()
+  return lower.endsWith('shelves') || lower.endsWith('shelf_ids')
+}
+
+function isBookInput(name: string) {
+  return ['book_id', 'book_item_id', 'query'].includes(name.toLowerCase())
+}
+
+function isFacilityInput(name: string) {
+  return name.toLowerCase() === 'facility_id'
+}
+
 export default function DispatchWorkflowPage() {
   const [workflows, setWorkflows] = useState<DispatchWorkflow[]>([])
   const [workflowId, setWorkflowId] = useState('')
@@ -105,7 +226,23 @@ export default function DispatchWorkflowPage() {
   const leaseRef = useRef<string | null>(null)
   const runtimeIdRef = useRef<DispatchRuntimeId>('sim')
   const [priority, setPriority] = useState('HIGH')
-  const [contextText, setContextText] = useState('{\n  "query": "technology"\n}')
+  const [mapContext, setMapContext] = useState<MapContext | null>(null)
+  const [mapContextLoading, setMapContextLoading] = useState(false)
+  const [mapContextError, setMapContextError] = useState('')
+  const [availableEndpoints, setAvailableEndpoints] = useState<SavedMapEndpoint[]>([])
+  const [availableShelves, setAvailableShelves] = useState<InventoryShelfOnMapRecord[]>([])
+  const [availableBooks, setAvailableBooks] = useState<BookRecord[]>([])
+  const [availableBookItems, setAvailableBookItems] = useState<BookItemRecord[]>([])
+  const [availableFacilities, setAvailableFacilities] = useState<FacilityOption[]>([])
+  const [selectedEndpointValues, setSelectedEndpointValues] = useState<Record<string, string | string[]>>({})
+  const [selectedShelfValues, setSelectedShelfValues] = useState<Record<string, string | string[]>>({})
+  const [selectedBookId, setSelectedBookId] = useState('')
+  const [selectedBookItemId, setSelectedBookItemId] = useState('')
+  const [selectedFacilityId, setSelectedFacilityId] = useState('')
+  const [inputDataLoading, setInputDataLoading] = useState(false)
+  const [facilityDataLoading, setFacilityDataLoading] = useState(false)
+  const [bookItemsLoading, setBookItemsLoading] = useState(false)
+  const [scopeType, setScopeType] = useState('ENDPOINTS')
   const [busyAction, setBusyAction] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -114,7 +251,48 @@ export default function DispatchWorkflowPage() {
   const [eventText, setEventText] = useState('{\n  "value": ""\n}')
 
   const selectedWorkflow = workflows.find((workflow) => workflow.id === workflowId) ?? null
+  const workflowInputs = useMemo(() => getWorkflowInputs(selectedWorkflow), [selectedWorkflow])
+  const endpointInputs = workflowInputs.filter(isEndpointInput)
+  const shelfInputs = workflowInputs.filter(isShelfInput)
+  const bookInputs = workflowInputs.filter(isBookInput)
+  const facilityInputs = workflowInputs.filter(isFacilityInput)
+  const needsEndpointChoices = endpointInputs.length > 0
+  const needsShelfChoices = shelfInputs.length > 0
+  const needsBookChoices = bookInputs.length > 0
+  const needsFacilityChoices = facilityInputs.length > 0
+  const needsBookItemChoice = bookInputs.some((name) => name.toLowerCase() === 'book_item_id')
+  const needsScopeSelection = workflowInputs.includes('scope_type') && !needsEndpointChoices && !needsShelfChoices
+  const selectedBook = availableBooks.find((book) => book.id === selectedBookId) ?? null
+  const selectableEndpoints = availableEndpoints.filter((endpoint) => endpoint.isActive)
+  const selectableChargerEndpoints = selectableEndpoints.filter((endpoint) => endpoint.endpointType === 'CHARGER')
+  const selectableRegularEndpoints = selectableEndpoints.filter((endpoint) => endpoint.endpointType !== 'CHARGER')
+  const selectableShelves = availableShelves.filter(shelfCanBeSelected)
+  const unsupportedInputs = workflowInputs.filter((name) => {
+    const lower = name.toLowerCase()
+    return !isEndpointInput(name) && !isShelfInput(name) && !isBookInput(name) && lower !== 'scope_type'
+      && !isFacilityInput(name)
+  })
   const telemetry = runtime?.telemetry
+  const activeMapId = telemetry?.activeMapId ?? null
+  const inputSelectionsReady = Boolean(
+    !unsupportedInputs.length
+    && (!needsEndpointChoices || endpointInputs.every((name) => {
+      const selected = selectedEndpointValues[name]
+      return Array.isArray(selected) ? selected.length > 0 : Boolean(selected)
+    }))
+    && (!needsShelfChoices || shelfInputs.every((name) => {
+      const selected = selectedShelfValues[name]
+      return Array.isArray(selected) ? selected.length > 0 : Boolean(selected)
+    }))
+    && (!needsBookChoices || selectedBookId)
+    && (!needsBookItemChoice || selectedBookItemId)
+    && (!needsFacilityChoices || selectedFacilityId)
+    && (!needsScopeSelection || scopeType)
+    && (!needsEndpointChoices && !needsShelfChoices || activeMapId && mapContext)
+    && !mapContextLoading
+    && !inputDataLoading
+    && !facilityDataLoading,
+  )
   const isReal = runtimeId === 'real'
   const online = Boolean(runtime?.connected && !runtime.stale)
   const localized = telemetry?.localizationState === 'LOCALIZED'
@@ -123,7 +301,7 @@ export default function DispatchWorkflowPage() {
   const terminalJob = isTerminalJobStatus(execution?.status)
   const cancellationPending = execution?.status?.toUpperCase() === 'CANCEL_REQUESTED'
   const canDispatch = Boolean(
-    selectedWorkflow && online && localized && navigationReady && (!isReal || (runtime?.armed && leaseId)),
+    selectedWorkflow && inputSelectionsReady && online && localized && navigationReady && (!isReal || (runtime?.armed && leaseId)),
   )
   const canSetInitialPose = Boolean(
     draft && isReal && online && runtime?.navigationActive && runtime?.armed && leaseId,
@@ -151,6 +329,115 @@ export default function DispatchWorkflowPage() {
       })
       .catch((cause) => setError(apiErrorMessage(cause, 'Could not load workflows.')))
   }, [])
+
+  useEffect(() => {
+    let active = true
+    setMapContext(null)
+    setAvailableEndpoints([])
+    setAvailableShelves([])
+    setSelectedEndpointValues({})
+    setSelectedShelfValues({})
+    setMapContextError('')
+    if (!needsEndpointChoices && !needsShelfChoices) {
+      setMapContextLoading(false)
+      return () => { active = false }
+    }
+    if (!activeMapId) {
+      setMapContextLoading(false)
+      setMapContextError('Robot chưa có bản đồ hoạt động để tải danh sách lựa chọn.')
+      return () => { active = false }
+    }
+
+    setMapContextLoading(true)
+    void (async () => {
+      try {
+        const [mapResponse, endpoints] = await Promise.all([
+          apiClient.get<MapContext>(`/maps/${encodeURIComponent(activeMapId)}`),
+          getSavedMapEndpoints(activeMapId),
+        ])
+        if (!active) return
+        const selectedMap = mapResponse.data
+        setMapContext(selectedMap)
+        setAvailableEndpoints(endpoints)
+        if (needsShelfChoices) {
+          const shelves = await listInventoryShelvesOnMap(activeMapId, selectedMap.floorId)
+          if (!active) return
+          setAvailableShelves(shelves)
+        }
+      } catch (cause) {
+        if (active) setMapContextError(apiErrorMessage(cause, 'Không thể tải endpoint và mục tiêu của bản đồ đang hoạt động.'))
+      } finally {
+        if (active) setMapContextLoading(false)
+      }
+    })()
+    return () => { active = false }
+  }, [activeMapId, needsEndpointChoices, needsShelfChoices])
+
+  useEffect(() => {
+    let active = true
+    setAvailableBooks([])
+    setAvailableBookItems([])
+    if (!needsBookChoices) {
+      setInputDataLoading(false)
+      return () => { active = false }
+    }
+    setInputDataLoading(true)
+    void (async () => {
+      try {
+        const firstPage = await bookApi.getBooks({ page: 1, pageSize: 100 })
+        const remainingPages = await Promise.all(Array.from(
+          { length: Math.max(0, firstPage.totalPages - 1) },
+          (_, index) => bookApi.getBooks({ page: index + 2, pageSize: 100 }),
+        ))
+        if (active) setAvailableBooks([...firstPage.items, ...remainingPages.flatMap((page) => page.items)])
+      } catch (cause) {
+        if (active) setError(apiErrorMessage(cause, 'Không thể tải danh sách sách để chọn.'))
+      } finally {
+        if (active) setInputDataLoading(false)
+      }
+    })()
+    return () => { active = false }
+  }, [needsBookChoices])
+
+  useEffect(() => {
+    let active = true
+    setAvailableFacilities([])
+    if (!needsFacilityChoices) {
+      setFacilityDataLoading(false)
+      return () => { active = false }
+    }
+    setFacilityDataLoading(true)
+    void apiClient.get<FacilityOption[]>('/facility-guidance/facilities')
+      .then((response) => {
+        if (!active) return
+        const facilities = response.data
+        setAvailableFacilities(activeMapId
+          ? facilities.filter((facility) => facility.location?.mapId === activeMapId)
+          : facilities)
+      })
+      .catch((cause) => { if (active) setError(apiErrorMessage(cause, 'Không thể tải danh sách địa điểm để chọn.')) })
+      .finally(() => { if (active) setFacilityDataLoading(false) })
+    return () => { active = false }
+  }, [activeMapId, needsFacilityChoices])
+
+  useEffect(() => {
+    let active = true
+    setAvailableBookItems([])
+    setSelectedBookItemId('')
+    setBookItemsLoading(false)
+    if (!needsBookItemChoice || !selectedBookId) return () => { active = false }
+    const listedItems = availableBooks.find((book) => book.id === selectedBookId)?.items
+    if (listedItems) {
+      setAvailableBookItems(listedItems)
+      return () => { active = false }
+    }
+    setBookItemsLoading(true)
+    void bookApi.getBookById(selectedBookId, 'items')
+      .then((book) => { if (active) setAvailableBookItems(book.items ?? []) })
+      .catch((cause) => { if (active) setError(apiErrorMessage(cause, 'Không thể tải các bản sách để chọn.')) })
+      .finally(() => { if (active) setBookItemsLoading(false) })
+    return () => { active = false }
+  }, [availableBooks, needsBookItemChoice, selectedBookId])
 
   useEffect(() => {
     void refreshRuntimes()
@@ -302,6 +589,11 @@ export default function DispatchWorkflowPage() {
     setDraft(null)
     setJobId('')
     setExecution(null)
+    setSelectedEndpointValues({})
+    setSelectedShelfValues({})
+    setSelectedBookId('')
+    setSelectedBookItemId('')
+    setSelectedFacilityId('')
     setError('')
     setNotice('')
     if (next === 'sim') setMode('GOAL')
@@ -354,7 +646,51 @@ export default function DispatchWorkflowPage() {
 
   const handleDispatch = () => runAction('dispatch', async () => {
     if (!selectedWorkflow) return
-    const initialContext = parseInitialContext(contextText)
+    const initialContext: Record<string, unknown> = {}
+    if (activeMapId) initialContext.map_id = activeMapId
+    if (mapContext?.floorId) initialContext.floor_id = mapContext.floorId
+    if (telemetry?.battery !== null && telemetry?.battery !== undefined) initialContext.battery_pct = telemetry.battery
+
+    workflowInputs.forEach((name) => {
+      const lower = name.toLowerCase()
+      if (name === 'scope_type') {
+        if (needsEndpointChoices) initialContext[name] = 'ENDPOINTS'
+        else if (needsShelfChoices) initialContext[name] = 'SHELVES'
+        else initialContext[name] = scopeType
+        return
+      }
+      if (isEndpointInput(name)) {
+        const selected = selectedEndpointValues[name]
+        if (!selected) return
+        if (lower === 'charging_endpoint') {
+          if (typeof selected !== 'string') return
+          const endpoint = selectableChargerEndpoints.find((item) => item.id === selected)
+          if (endpoint) initialContext[name] = { x: endpoint.positionX, y: endpoint.positionY, theta: endpoint.theta }
+        } else {
+          initialContext[name] = selected
+        }
+        if (lower === 'charging_endpoint' || lower === 'charger_endpoint_id') {
+          initialContext.charger_endpoint_id = typeof selected === 'string' ? selected : selected[0]
+        }
+        return
+      }
+      if (isShelfInput(name)) {
+        const selected = selectedShelfValues[name]
+        if (selected) initialContext[name] = selected
+        return
+      }
+      if (lower === 'book_id' && selectedBook) {
+        initialContext[name] = selectedBook.id
+        return
+      }
+      if (lower === 'book_item_id' && selectedBookItemId) {
+        initialContext[name] = selectedBookItemId
+        return
+      }
+      if (lower === 'query' && selectedBook) initialContext[name] = selectedBook.title
+      if (isFacilityInput(name) && selectedFacilityId) initialContext[name] = selectedFacilityId
+    })
+
     const job = await createJob({
       workflowId: selectedWorkflow.id,
       priority,
@@ -403,7 +739,7 @@ export default function DispatchWorkflowPage() {
         <header className="col-span-3 flex items-center justify-between gap-4 rounded-xl border border-[#294852] bg-gradient-to-br from-[#102129] to-[#142f39] px-5 py-3">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#23c2df]">Trung tâm điều khiển LibBot</p>
-            <div className="flex items-baseline gap-3"><h1 className="text-xl font-bold text-white">Dispatch Workflow</h1><p className="hidden text-xs text-[#91a8b0] 2xl:block">Khởi chạy và theo dõi quy trình của hệ thống tại một nơi.</p></div>
+            <div className="flex items-baseline gap-3"><h1 className="text-xl font-bold text-white">Tạo và điều phối nhiệm vụ</h1><p className="hidden text-xs text-[#91a8b0] 2xl:block">Chọn quy trình, chọn mục tiêu cần thiết và theo dõi robot thực thi.</p></div>
           </div>
           <div className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold ${online ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`}>
             <Radio className="h-4 w-4" /> {statusText}
@@ -489,12 +825,23 @@ export default function DispatchWorkflowPage() {
         <section className="col-start-3 row-start-3 flex min-h-0 flex-col gap-3 overflow-hidden rounded-xl border border-[#d9dce5] bg-white p-3 text-[#252933]">
           <div className="flex min-h-0 flex-[0.8] flex-col border-b border-[#e4e5ea] pb-3">
             <h2 className="flex items-center gap-2 font-semibold"><Activity className="h-4 w-4 text-primary" /> Quy trình</h2>
-            <select value={workflowId} onChange={(event) => { setWorkflowId(event.target.value); setJobId(''); setExecution(null) }} className={`${fieldClass} mt-3`}>
+            <select value={workflowId} onChange={(event) => {
+              setWorkflowId(event.target.value)
+              setJobId('')
+              setExecution(null)
+              setSelectedEndpointValues({})
+              setSelectedShelfValues({})
+              setSelectedBookId('')
+              setSelectedBookItemId('')
+              setSelectedFacilityId('')
+              setScopeType(event.target.value && workflows.find((workflow) => workflow.id === event.target.value)?.type.toUpperCase() === 'BOOKSHELF_INVENTORY' ? 'SHELVES' : 'ENDPOINTS')
+              setError('')
+            }} className={`${fieldClass} mt-3`}>
               {workflows.length === 0 && <option value="">Không có quy trình đang hoạt động</option>}
               {workflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)}
             </select>
             <div className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
-              {selectedWorkflow?.steps.slice().sort((a, b) => a.sequence - b.sequence).map((step) => {
+              {selectedWorkflow && workflowSteps(selectedWorkflow).map((step) => {
                 const active = execution?.currentStep === step.id || execution?.currentStep === step.name || execution?.currentStep === String(step.configuration?.id ?? '')
                 return (
                   <div key={step.id} className={`flex gap-2 rounded-md px-2 py-1.5 text-xs ${active ? 'bg-blue-50 font-semibold text-primary' : 'text-[#596174]'}`}>
@@ -507,13 +854,122 @@ export default function DispatchWorkflowPage() {
           </div>
 
           <div className="shrink-0 border-b border-[#e4e5ea] pb-3">
-            <h2 className="font-semibold">Cấu hình điều phối</h2>
+            <h2 className="font-semibold">Tạo job</h2>
             <label className="mt-2 block text-xs font-medium text-[#596174]">Mức ưu tiên
               <select value={priority} onChange={(event) => setPriority(event.target.value)} className={`${fieldClass} mt-1`}><option>LOW</option><option>NORMAL</option><option>HIGH</option><option>URGENT</option></select>
             </label>
-            <label className="mt-2 block text-xs font-medium text-[#596174]">Ngữ cảnh ban đầu (JSON)
-              <textarea value={contextText} onChange={(event) => setContextText(event.target.value)} rows={3} spellCheck={false} className={`${fieldClass} mt-1 resize-none font-mono text-xs`} />
-            </label>
+            <div className="mt-3 rounded-lg border border-[#e2e6ec] bg-[#f8f9fb] p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-sm font-semibold text-[#252933]">Thông tin cần chọn</p>
+                  <p className="mt-1 text-[11px] leading-4 text-[#687386]">Các mã liên quan được gắn tự động từ lựa chọn của bạn.</p>
+                </div>
+                {mapContext && (needsEndpointChoices || needsShelfChoices) && <span className="max-w-28 truncate rounded-full bg-white px-2 py-1 text-[10px] text-[#596174]" title={mapContext.name}>{mapContext.name}</span>}
+              </div>
+
+              {inputDataLoading || mapContextLoading || facilityDataLoading ? (
+                <p className="mt-3 flex items-center gap-2 text-xs text-[#687386]"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Đang tải danh sách lựa chọn…</p>
+              ) : (
+                <div className="mt-3 max-h-64 space-y-3 overflow-y-auto pr-1">
+                  {endpointInputs.map((name) => {
+                    const choices = name.toLowerCase().includes('charg') ? selectableChargerEndpoints : selectableRegularEndpoints
+                    const isMultiple = isMultipleEndpointInput(name)
+                    const selected = selectedEndpointValues[name]
+                    return <div key={name}>
+                      <p className="mb-1.5 text-xs font-medium text-[#3f4654]">{inputLabel(name)}{isMultiple ? ' · chọn một hoặc nhiều điểm' : ''}</p>
+                      {isMultiple ? (
+                        <div className="max-h-32 divide-y divide-[#edf0f3] overflow-y-auto rounded-md border border-[#e0e3ea] bg-white">
+                          {choices.map((endpoint) => {
+                            const selectedIds = Array.isArray(selected) ? selected : []
+                            return <label key={endpoint.id} className="flex cursor-pointer items-center gap-2 px-2.5 py-2 text-xs hover:bg-[#f5f8fc]">
+                              <input type="checkbox" checked={selectedIds.includes(endpoint.id)} onChange={() => setSelectedEndpointValues((current) => ({
+                                ...current,
+                                [name]: selectedIds.includes(endpoint.id)
+                                  ? selectedIds.filter((id) => id !== endpoint.id)
+                                  : [...selectedIds, endpoint.id],
+                              }))} className="h-3.5 w-3.5 accent-primary" />
+                              <span className="min-w-0 flex-1 truncate text-[#252933]">{endpointLabel(endpoint)}</span>
+                              <span className="text-[9px] uppercase text-[#89909d]">{endpoint.endpointType === 'PARK' ? 'Điểm đỗ' : 'Điều hướng'}</span>
+                            </label>
+                          })}
+                          {!choices.length && <p className="px-2.5 py-3 text-xs text-[#687386]">Không có điểm phù hợp trên bản đồ đang hoạt động.</p>}
+                        </div>
+                      ) : (
+                        <select value={typeof selected === 'string' ? selected : ''} onChange={(event) => setSelectedEndpointValues((current) => ({ ...current, [name]: event.target.value }))} className={`${fieldClass} py-2`}>
+                          <option value="">Chọn {inputLabel(name).toLocaleLowerCase('vi-VN')}</option>
+                          {choices.map((endpoint) => <option key={endpoint.id} value={endpoint.id}>{endpointLabel(endpoint)} · {endpoint.endpointType === 'CHARGER' ? 'Trạm sạc' : endpoint.endpointType === 'PARK' ? 'Điểm đỗ' : 'Điều hướng'}</option>)}
+                        </select>
+                      )}
+                    </div>
+                  })}
+
+                  {shelfInputs.map((name) => {
+                    const isMultiple = isMultipleShelfInput(name)
+                    const selected = selectedShelfValues[name]
+                    const selectedIds = Array.isArray(selected) ? selected : []
+                    const selectedCount = Array.isArray(selected) ? selected.length : selected ? 1 : 0
+                    return <div key={name}>
+                      <p className="mb-1.5 text-xs font-medium text-[#3f4654]">{inputLabel(name)}{isMultiple ? ' · chọn một hoặc nhiều kệ' : ''}</p>
+                      {isMultiple ? (
+                        <div className="max-h-32 divide-y divide-[#edf0f3] overflow-y-auto rounded-md border border-[#e0e3ea] bg-white">
+                          {selectableShelves.map(({ shelf, aisle }) => <label key={shelf.id} className="flex cursor-pointer items-center gap-2 px-2.5 py-2 text-xs hover:bg-[#f5f8fc]">
+                            <input type="checkbox" checked={selectedIds.includes(shelf.id)} onChange={() => setSelectedShelfValues((current) => ({
+                              ...current,
+                              [name]: selectedIds.includes(shelf.id) ? selectedIds.filter((id) => id !== shelf.id) : [...selectedIds, shelf.id],
+                            }))} className="h-3.5 w-3.5 accent-primary" />
+                            <span className="min-w-0 flex-1 truncate text-[#252933]">{shelf.name}</span>
+                            <span className="max-w-20 truncate text-[10px] text-[#89909d]">{aisle.name}</span>
+                          </label>)}
+                          {!selectableShelves.length && <p className="px-2.5 py-3 text-xs text-[#687386]">Không có kệ đủ điều kiện trên bản đồ này.</p>}
+                        </div>
+                      ) : (
+                        <select value={typeof selected === 'string' ? selected : ''} onChange={(event) => setSelectedShelfValues((current) => ({ ...current, [name]: event.target.value }))} className={`${fieldClass} py-2`}>
+                          <option value="">Chọn {inputLabel(name).toLocaleLowerCase('vi-VN')}</option>
+                          {selectableShelves.map(({ shelf, aisle }) => <option key={shelf.id} value={shelf.id}>{shelf.name} · {aisle.name}</option>)}
+                        </select>
+                      )}
+                      {isMultiple && <p className="mt-1 text-[10px] text-[#687386]">Đã chọn {selectedCount} kệ</p>}
+                    </div>
+                  })}
+
+                  {needsBookChoices && <div>
+                    <label className="mb-1.5 block text-xs font-medium text-[#3f4654]">Sách cần dùng trong quy trình
+                      <select value={selectedBookId} onChange={(event) => { setSelectedBookId(event.target.value); setSelectedBookItemId('') }} className={`${fieldClass} mt-1 py-2`}>
+                        <option value="">Chọn sách</option>
+                        {availableBooks.map((book) => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
+                      </select>
+                    </label>
+                    {needsBookItemChoice && <label className="mt-2 block text-xs font-medium text-[#3f4654]">Bản sách
+                      <select value={selectedBookItemId} onChange={(event) => setSelectedBookItemId(event.target.value)} disabled={!selectedBookId || bookItemsLoading} className={`${fieldClass} mt-1 py-2 disabled:bg-[#f1f2f5]`}>
+                        <option value="">{bookItemsLoading ? 'Đang tải bản sách…' : 'Chọn bản sách'}</option>
+                        {availableBookItems.map((item) => <option key={item.id} value={item.id}>{item.barcode} · {item.status}</option>)}
+                      </select>
+                      {selectedBookId && !bookItemsLoading && !availableBookItems.length && <span className="mt-1 block font-normal text-amber-700">Sách này chưa có bản sách để chọn.</span>}
+                    </label>}
+                  </div>}
+
+                  {facilityInputs.map((name) => <label key={name} className="block text-xs font-medium text-[#3f4654]">{inputLabel(name)}
+                    <select value={selectedFacilityId} onChange={(event) => setSelectedFacilityId(event.target.value)} className={`${fieldClass} mt-1 py-2`}>
+                      <option value="">Chọn địa điểm</option>
+                      {availableFacilities.map((facility) => <option key={facility.facilityId} value={facility.facilityId}>{facility.name} · {facility.type}</option>)}
+                    </select>
+                    {!availableFacilities.length && <span className="mt-1 block font-normal text-[#687386]">Không có địa điểm trên bản đồ đang hoạt động.</span>}
+                  </label>)}
+
+                  {needsScopeSelection && <label className="block text-xs font-medium text-[#3f4654]">Phạm vi
+                    <select value={scopeType} onChange={(event) => setScopeType(event.target.value)} className={`${fieldClass} mt-1 py-2`}>
+                      <option value="ENDPOINTS">Các điểm điều hướng</option>
+                      <option value="SHELVES">Các kệ sách</option>
+                      <option value="ALL">Toàn bộ bản đồ</option>
+                    </select>
+                  </label>}
+
+                  {!needsEndpointChoices && !needsShelfChoices && !needsBookChoices && !unsupportedInputs.length && <p className="rounded-md bg-white px-2.5 py-3 text-xs text-[#687386]">Workflow tự lấy dữ liệu cần thiết từ robot và các bước đã cấu hình.</p>}
+                  {unsupportedInputs.length > 0 && <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs leading-4 text-amber-900">Workflow còn yêu cầu dữ liệu chưa có bộ chọn: {unsupportedInputs.map(inputLabel).join(', ')}. Hãy bổ sung nguồn lựa chọn cho các mục này trong cấu hình workflow.</p>}
+                  {mapContextError && <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-2 text-xs leading-4 text-rose-800">{mapContextError}</p>}
+                </div>
+              )}
+            </div>
             <button type="button" onClick={() => void handleDispatch()} disabled={!canDispatch || Boolean(busyAction) || (Boolean(jobId) && !terminalJob)} className={`${buttonClass} mt-3 w-full bg-emerald-600 py-2.5 text-white`}>
               {busyAction === 'dispatch' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} Điều phối đến {runtimeId.toUpperCase()}
             </button>
@@ -528,7 +984,7 @@ export default function DispatchWorkflowPage() {
             {execution ? (
               <div className="mt-3 space-y-3 text-sm">
                 <div className="grid grid-cols-2 gap-2 rounded-md bg-[#f5f6f8] p-3 text-xs">
-                  <span className="text-[#687386]">Mã nhiệm vụ</span><span className="truncate font-mono">{execution.jobId}</span>
+                  <span className="text-[#687386]">Mã nhiệm vụ (tự động)</span><span className="truncate font-mono">{execution.jobId}</span>
                   <span className="text-[#687386]">Bước hiện tại</span><span>{execution.currentStepName ?? execution.currentStep ?? 'Đang chờ robot'}</span>
                   <span className="text-[#687386]">Loại bước</span><span>{workflowStepTypeLabels[execution.currentStepType ?? ''] ?? execution.currentStepType ?? '—'}</span>
                   <span className="text-[#687386]">Cập nhật lúc</span><span>{execution.updatedAt ? new Date(execution.updatedAt).toLocaleTimeString('vi-VN') : '—'}</span>

@@ -49,6 +49,13 @@ const priorityStyles: Record<string, string> = {
   CRITICAL: 'bg-[#fff0ee] text-[#b42318]',
 }
 
+function formatCreatedAt(createdAt: string) {
+  const date = new Date(createdAt)
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })
+}
+
 function LiveJobList() {
   const navigate = useNavigate()
   const [jobs, setJobs] = useState<BackendJobListItem[]>([])
@@ -75,7 +82,11 @@ function LiveJobList() {
           if (currentPage > lastPage) {
             setCurrentPage(lastPage)
           } else {
-            setJobs(result.items)
+            setJobs([...result.items].sort((first, second) => {
+              const firstCreatedAt = Date.parse(first.createdAt) || 0
+              const secondCreatedAt = Date.parse(second.createdAt) || 0
+              return secondCreatedAt - firstCreatedAt || second.id.localeCompare(first.id)
+            }))
             setTotalCount(result.totalCount)
             setTotalPages(result.totalPages)
           }
@@ -115,12 +126,13 @@ function LiveJobList() {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[620px] border-collapse text-left">
+        <table className="w-full min-w-[760px] border-collapse text-left">
           <thead>
             <tr>
               <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-[#687386]">Tên</th>
               <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-[#687386]">Mức độ ưu tiên</th>
               <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-[#687386]">Trạng thái</th>
+              <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-[#687386]">Ngày tạo</th>
               <th className="w-20 px-5 py-3 text-center text-xs font-semibold uppercase tracking-wide text-[#687386]">Thao tác</th>
             </tr>
           </thead>
@@ -154,6 +166,7 @@ function LiveJobList() {
                       {statusLabels[status] ?? job.status ?? 'Không rõ'}
                     </span>
                   </td>
+                  <td className="whitespace-nowrap px-5 py-4 text-sm text-[#596174]">{formatCreatedAt(job.createdAt)}</td>
                   <td className="px-5 py-4 text-center">
                     <button
                       type="button"
@@ -172,7 +185,7 @@ function LiveJobList() {
               )
             }) : (
               <tr>
-                <td colSpan={4} className="px-5 py-5 text-sm text-[#596174]">
+                <td colSpan={5} className="px-5 py-5 text-sm text-[#596174]">
                   {reachable ? 'Chưa có nhiệm vụ nào được ghi nhận.' : requestError ?? 'Hãy đặt VITE_API_BASE_URL trỏ đến backend LiBot để xem nhiệm vụ trực tiếp.'}
                 </td>
               </tr>

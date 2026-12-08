@@ -66,7 +66,7 @@ function TaskCreateForm({ onCreatePatrol, onCreateInventory }: { onCreatePatrol:
     const workflow = workflows.find((item) => item.id === Number(value))
     setName(workflow?.name ?? '')
     setDescription(workflow?.description ?? '')
-    setChargingEndpointId(Number(value) === 5 ? 'CHARGING_STATION' : '')
+    setChargingEndpointId('')
   }
 
   const toggleId = (id: number, selected: number[], setSelected: (value: number[]) => void) => {
@@ -107,11 +107,11 @@ function TaskCreateForm({ onCreatePatrol, onCreateInventory }: { onCreatePatrol:
           },
         }
       case 5:
-        if (!chargingEndpointId.trim()) throw new Error('Vui lòng nhập điểm điều hướng của trạm sạc.')
+        if (!chargingEndpointId) throw new Error('Vui lòng chọn trạm sạc.')
         if (firstStep.stepType !== WorkflowStepType.Move) throw new Error('Quy trình sạc phải bắt đầu bằng MOVE.')
         return {
           stepId: firstStep.id,
-          parameters: { endpoint_id: chargingEndpointId.trim(), speed_mode: 'NORMAL' },
+          parameters: { endpoint_id: chargingEndpointId, speed_mode: 'NORMAL' },
         }
       default:
         throw new Error('Chưa có cấu hình mục tiêu cho quy trình này.')
@@ -227,9 +227,15 @@ function TaskCreateForm({ onCreatePatrol, onCreateInventory }: { onCreatePatrol:
     if (selectedWorkflow.id === 5) {
       return (
         <label className="block max-w-xl space-y-1.5 text-sm font-medium text-[#3f4654]">
-          Điểm điều hướng trạm sạc <span className="text-[#b42318]">*</span>
-          <input required value={chargingEndpointId} onChange={(event) => setChargingEndpointId(event.target.value)} placeholder="CHARGING_STATION" className={inputClassName} />
-          <span className="block text-xs font-normal text-[#687386]">Sử dụng điểm điều hướng trạm sạc được cấu hình cho robot/bản đồ.</span>
+          Chọn trạm sạc <span className="text-[#b42318]">*</span>
+          <span className="relative block">
+            <select required value={chargingEndpointId} onChange={(event) => setChargingEndpointId(event.target.value)} className={selectClassName}>
+              <option value="">Chọn trạm sạc</option>
+              <option value="CHARGING_STATION">Trạm sạc được cấu hình cho robot</option>
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#687386]" />
+          </span>
+          <span className="block text-xs font-normal text-[#687386]">Mã điểm sạc được thêm tự động theo lựa chọn.</span>
         </label>
       )
     }
