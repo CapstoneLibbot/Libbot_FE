@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, Map as MapIcon, MapPin, Pencil, Plus, RefreshCw, SquareDashed, Trash2 } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router'
+import { formatProjectDateTime } from '@/lib/dateTime'
 import LiveOccupancyMap, {
   type OccupancyEndpointPlacement,
   type OccupancyZoneBounds,
@@ -339,7 +340,7 @@ function RobotMapDetail() {
                   <DetailField label="Resolution" value={`${grid.resolution.toFixed(3)} m/px`} />
                   <DetailField label="Origin" value={`${grid.originX.toFixed(3)}, ${grid.originY.toFixed(3)}`} />
                   <DetailField label="Origin yaw" value={`${grid.originYaw.toFixed(3)} rad`} />
-                  <DetailField label="Updated" value={new Date(grid.timestamp).toLocaleString()} />
+                  <DetailField label="Updated" value={formatProjectDateTime(grid.timestamp)} />
                 </div>
               </div>
             )}

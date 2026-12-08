@@ -6,6 +6,7 @@ import {
 } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { authenticatedFetch } from '@/services/http/authTokens'
+import { formatProjectTime } from '@/lib/dateTime'
 import {
   AlertCircle,
   ArrowDown,
@@ -678,7 +679,7 @@ function CreateMap() {
                 <h2 className="font-semibold text-[#252933]">Bản đồ trực tiếp</h2>
                 <p className="mt-1 text-xs text-[#747b8b]">
                   {grid
-                    ? `Cập nhật ${new Date(grid.timestamp).toLocaleTimeString()}`
+                    ? `Cập nhật ${formatProjectTime(grid.timestamp)}`
                     : 'Đang chờ dữ liệu SLAM'}
                 </p>
               </div>

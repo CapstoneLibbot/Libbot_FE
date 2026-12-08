@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Eye, Radio } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { apiGet, type BackendJobListItem, type BackendJobListResponse } from '@/lib/jobApi'
+import { formatProjectDateTime } from '@/lib/dateTime'
 
 const pageSize = 6
 
@@ -50,10 +51,7 @@ const priorityStyles: Record<string, string> = {
 }
 
 function formatCreatedAt(createdAt: string) {
-  const date = new Date(createdAt)
-  return Number.isNaN(date.getTime())
-    ? '—'
-    : date.toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })
+  return formatProjectDateTime(createdAt, { dateStyle: 'short', timeStyle: 'short' })
 }
 
 function LiveJobList() {

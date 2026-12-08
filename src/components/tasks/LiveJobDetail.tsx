@@ -5,6 +5,7 @@ import MapViewer from '@/components/map/MapViewer'
 import SdfScene3D from '@/components/map/SdfScene3D'
 import { apiGet, apiPost, type BackendJob, type BackendWorkflow, type BackendWorkflowStep, type JobExecutionState, type RobotRuntime } from '@/lib/jobApi'
 import { inventoryApi, type InventoryScanResult } from '@/lib/inventoryApi'
+import { formatProjectDateTime, formatProjectTime } from '@/lib/dateTime'
 import LiveOccupancyMap from '@/features/maps/components/LiveOccupancyMap'
 import RealtimeCamera from '@/features/maps/components/RealtimeCamera'
 import {
@@ -116,13 +117,13 @@ function PatrolEvidenceThumbnail({ jobId, evidence }: { jobId: string; evidence:
       {evidence.robot_pose && typeof evidence.robot_pose.x === 'number' && typeof evidence.robot_pose.y === 'number' && <span className="block">Vị trí: {evidence.robot_pose.x.toFixed(2)}, {evidence.robot_pose.y.toFixed(2)}</span>}
       {evidence.classification_error && <span className="block text-rose-700">Không thể nhận diện</span>}
       {evidence.upload_status === 'FAILED' && <span className="block text-rose-700">Không lưu được ảnh</span>}
-      {evidence.observed_at && <span className="block">{new Date(evidence.observed_at).toLocaleString()}</span>}
+      {evidence.observed_at && <span className="block">{formatProjectDateTime(evidence.observed_at)}</span>}
     </figcaption>
   </figure>
 }
 
 function formatTime(value?: string | null) {
-  return value ? new Date(value).toLocaleTimeString() : 'Waiting for robot'
+  return value ? formatProjectTime(value) : 'Waiting for robot'
 }
 
 function progressForStep(stepIds: string[], events: StepEvent[]): StepProgress {

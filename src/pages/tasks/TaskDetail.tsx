@@ -9,6 +9,7 @@ import { initialEndpoints, initialZones, sampleMap } from '@/pages/maps/MapDetai
 import { JobPriority, JobStatus } from '@/types/job'
 import type { JobPriority as JobPriorityValue, JobStatus as JobStatusValue } from '@/types/job'
 import { getWorkflows } from '@/lib/workflowData'
+import { formatProjectDateTime, formatProjectTime } from '@/lib/dateTime'
 
 const statusStyles: Record<JobStatusValue, string> = {
   [JobStatus.Pending]: 'bg-[#fff4df] text-[#946200]',
@@ -39,7 +40,7 @@ const eventTypeLabels: Record<string, string> = {
 }
 
 function formatDate(value: string | null) {
-  return value ? new Date(value).toLocaleString('vi-VN') : '—'
+  return formatProjectDateTime(value)
 }
 
 function formatEventValue(value: unknown): string {
@@ -215,7 +216,7 @@ function TaskDetail() {
                         <h3 className="mt-0.5 break-words text-sm font-semibold text-[#252933]">{event.data.stepName}</h3>
                         <p className="mt-0.5 text-[11px] text-[#687386]">Nhiệm vụ {event.data.taskSequenceNo}: {event.data.taskName} · {event.data.stepType}</p>
                       </div>
-                      <time className="shrink-0 text-[10px] text-[#7b8190]">{new Date(event.eventTime).toLocaleTimeString()}</time>
+                      <time className="shrink-0 text-[10px] text-[#7b8190]">{formatProjectTime(event.eventTime)}</time>
                     </div>
 
                     <details className="mt-2 border border-[#e1e4e9] bg-white">
@@ -279,7 +280,7 @@ function TaskDetail() {
                     <div><dt className="text-[#79808d]">Có sẵn</dt><dd className="mt-1 text-base font-semibold text-[#237a45]">{inventoryReport.totalAvailable}</dd></div>
                     <div><dt className="text-[#79808d]">Sai vị trí</dt><dd className="mt-1 text-base font-semibold text-[#b45309]">{inventoryReport.totalMisplaced}</dd></div>
                     <div><dt className="text-[#79808d]">Không tìm thấy</dt><dd className="mt-1 text-base font-semibold text-[#b42318]">{inventoryReport.totalMissing}</dd></div>
-                    <div><dt className="text-[#79808d]">Ngày tạo</dt><dd className="mt-1 font-medium text-[#404754]">{new Date(inventoryReport.createdAt).toLocaleString('vi-VN')}</dd></div>
+                    <div><dt className="text-[#79808d]">Ngày tạo</dt><dd className="mt-1 font-medium text-[#404754]">{formatProjectDateTime(inventoryReport.createdAt)}</dd></div>
                   </dl>
                 ) : (
                   <p className="px-4 py-5 text-xs text-[#687386]">Chưa có báo cáo kiểm kê.</p>

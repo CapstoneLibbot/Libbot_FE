@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router'
 import { inventoryApi } from '@/lib/inventoryApi'
 import { apiGet } from '@/lib/jobApi'
 import type { InventoryReportResult, InventoryRuntime } from '@/lib/inventoryApi'
+import { formatProjectDateTime } from '@/lib/dateTime'
 
 const inputClassName = 'h-10 w-full border border-[#d7d9e2] bg-white px-3 text-sm text-[#17181c] outline-none placeholder:text-[#89909d] focus:border-primary'
 const selectClassName = `${inputClassName} appearance-none`
@@ -116,7 +117,7 @@ function InventoryResultsPage() {
                   <h5 className="text-xs font-semibold uppercase text-[#687386]">Phát hiện sách nghiêng/đổ</h5>
                   {observations.length > 0 ? <ul className="mt-2 space-y-1.5 text-xs text-[#596174]">
                     {observations.map((item) => <li key={item.observation_id}>
-                      Góc {item.tilt_degrees.toFixed(1)}° · độ tin cậy {(item.confidence * 100).toFixed(0)}% · {new Date(item.observed_at_utc).toLocaleString()}
+                      Góc {item.tilt_degrees.toFixed(1)}° · độ tin cậy {(item.confidence * 100).toFixed(0)}% · {formatProjectDateTime(item.observed_at_utc)}
                       <InventoryEvidenceImage jobId={reportJobId} observationId={item.observation_id} />
                     </li>)}
                   </ul> : <p className="mt-2 text-xs text-[#687386]">{emptyVisualCheckMessage(shelfStatus)}</p>}
