@@ -791,10 +791,11 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                 )}
                 <div className="mt-3">
                   <RealtimeCamera
-                    runtimeId={job?.runtimeId || 'sim'}
+                    runtimeId={job?.runtimeId || 'real'}
                     connected={Boolean(runtime?.connected && !runtime.stale)}
                     mappingActive={false}
                     scanActive={isAiScanning}
+                    enableShelfOverlay={isBookshelfInventory}
                     latestScan={latestInventoryScan ? {
                       barcode: latestInventoryScan.barcode,
                       known: latestInventoryScan.known,

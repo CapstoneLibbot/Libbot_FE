@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Camera, RefreshCw } from 'lucide-react'
+import { Camera, RefreshCw, ScanSearch } from 'lucide-react'
 
 import { authenticatedFetch } from '@/services/http/authTokens'
-import { getCameraStreamUrl } from '../api/runtimeApi'
+import { getCameraStreamUrl, inspectRobotShelf, type ShelfInspectionResult } from '../api/runtimeApi'
 
 type RealtimeCameraProps = {
   runtimeId: string
   connected: boolean
   mappingActive: boolean
   scanActive?: boolean
+  enableShelfOverlay?: boolean
   title?: string
   activityLabel?: string
   latestScan?: { barcode: string; known: boolean; misplaced: boolean; status?: string } | null
@@ -19,17 +20,53 @@ export default function RealtimeCamera({
   connected,
   mappingActive,
   scanActive = false,
+  enableShelfOverlay = false,
   title = 'Camera AI quét barcode',
   activityLabel = 'AI đang tìm QR/barcode',
   latestScan = null,
 }: RealtimeCameraProps) {
   const [attempt, setAttempt] = useState(0)
   const [failed, setFailed] = useState(false)
+  const [overlayActive, setOverlayActive] = useState(enableShelfOverlay)
+  const [inspection, setInspection] = useState<ShelfInspectionResult | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const streamUrl = useMemo(
     () => getCameraStreamUrl(runtimeId, attempt),
     [runtimeId, attempt],
   )
+
+  useEffect(() => {
+    setOverlayActive(enableShelfOverlay)
+  }, [enableShelfOverlay])
+
+  useEffect(() => {
+    if (!connected || !overlayActive) return
+    let cancelled = false
+    let timerId: number | undefined
+
+    const poll = async () => {
+      try {
+        const res = await inspectRobotShelf(runtimeId, true)
+        if (!cancelled && res.status === 'ok') {
+          setInspection(res)
+        }
+      } catch {
+        // Keep streaming raw video if transient inspect call fails
+      } finally {
+        if (!cancelled) {
+          timerId = window.setTimeout(() => {
+            void poll()
+          }, 400)
+        }
+      }
+    }
+
+    void poll()
+    return () => {
+      cancelled = true
+      if (timerId !== undefined) window.clearTimeout(timerId)
+    }
+  }, [connected, overlayActive, runtimeId])
 
   useEffect(() => {
     if (!connected) return
@@ -130,23 +167,45 @@ export default function RealtimeCamera({
           <p className="mt-0.5 text-xs text-[#747b8b]">IMX500 · video trực tiếp</p>
         </div>
 
-        <span
-          className={`rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wide ${
-            connected && !failed
-              ? 'bg-[#d9f7e7] text-[#087443]'
-              : 'bg-[#fee8e8] text-[#b42318]'
-          }`}
-        >
-          {connected && !failed
-            ? mappingActive
-              ? 'LIVE · MAPPING'
-              : 'LIVE'
-            : 'OFFLINE'}
-        </span>
+        <div className="flex items-center gap-2">
+          {enableShelfOverlay && connected && (
+            <button
+              type="button"
+              onClick={() => setOverlayActive((prev) => !prev)}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                overlayActive
+                  ? 'bg-primary text-white'
+                  : 'border border-[#d7d9e2] bg-white text-[#596174] hover:text-[#17181c]'
+              }`}
+            >
+              <ScanSearch className="h-3 w-3" />
+              {overlayActive ? 'Detect Kệ ON' : 'Detect Kệ OFF'}
+            </button>
+          )}
+          <span
+            className={`rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wide ${
+              connected && !failed
+                ? 'bg-[#d9f7e7] text-[#087443]'
+                : 'bg-[#fee8e8] text-[#b42318]'
+            }`}
+          >
+            {connected && !failed
+              ? mappingActive
+                ? 'LIVE · MAPPING'
+                : 'LIVE'
+              : 'OFFLINE'}
+          </span>
+        </div>
       </div>
 
       <div className="relative grid min-h-[280px] flex-1 place-items-center bg-[#101820]">
-        {connected ? (
+        {connected && overlayActive && inspection?.image_base64 ? (
+          <img
+            src={`data:image/jpeg;base64,${inspection.image_base64}`}
+            alt="Nhận diện kệ sách trực tiếp"
+            className="h-full min-h-[280px] w-full object-contain"
+          />
+        ) : connected ? (
           <canvas
             ref={canvasRef}
             key={attempt}
@@ -155,6 +214,27 @@ export default function RealtimeCamera({
           />
         ) : (
           <Camera className="h-10 w-10 text-slate-500" />
+        )}
+
+        {connected && overlayActive && inspection?.summary && (
+          <div className="pointer-events-none absolute left-2 top-2 flex flex-wrap gap-1.5 text-[10px] font-semibold">
+            <span className="rounded bg-slate-950/80 px-2 py-0.5 text-white">
+              {inspection.summary.total_books} sách
+            </span>
+            <span className="rounded bg-emerald-950/85 px-2 py-0.5 text-emerald-300">
+              {inspection.summary.ok_count} QR
+            </span>
+            {inspection.summary.tilted_count > 0 && (
+              <span className="rounded bg-amber-950/85 px-2 py-0.5 text-amber-300">
+                {inspection.summary.tilted_count} nghiêng
+              </span>
+            )}
+            {inspection.summary.missing_qr_count > 0 && (
+              <span className="rounded bg-rose-950/85 px-2 py-0.5 text-rose-300">
+                {inspection.summary.missing_qr_count} thiếu QR
+              </span>
+            )}
+          </div>
         )}
 
         {(!connected || failed) && (
