@@ -19,7 +19,7 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
 }
 
 export async function getDispatchWorkflows(): Promise<DispatchWorkflow[]> {
-  return (await apiClient.get<DispatchWorkflow[]>('/workflows')).data
+  return (await apiClient.get<DispatchWorkflow[]>('/workflows/dispatch')).data
 }
 
 export async function createJob(input: CreateJobInput): Promise<Job> {

@@ -105,8 +105,7 @@ const systemContextKeys = new Set([
 ])
 
 function workflowSteps(workflow: DispatchWorkflow): DispatchWorkflowStep[] {
-  const taskSteps = workflow.tasks.flatMap((task) => task.steps)
-  return (taskSteps.length ? taskSteps : workflow.steps).slice().sort((a, b) => a.sequence - b.sequence)
+  return workflow.tasks.flatMap((task) => task.steps).slice().sort((a, b) => a.sequence - b.sequence)
 }
 
 function collectReferences(value: unknown, references: Set<string>) {

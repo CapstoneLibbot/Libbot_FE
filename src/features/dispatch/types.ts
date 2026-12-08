@@ -23,7 +23,6 @@ export type DispatchWorkflow = {
   type: string
   isActive: boolean
   tasks: DispatchWorkflowTask[]
-  steps: DispatchWorkflowStep[]
 }
 
 export type Job = {

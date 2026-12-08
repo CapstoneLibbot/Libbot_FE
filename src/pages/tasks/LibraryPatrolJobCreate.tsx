@@ -26,7 +26,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function hasEndpointCaptureStep(workflow: DispatchWorkflow): boolean {
-  return Array.isArray(workflow.steps) && workflow.steps.some((step) => {
+  return workflow.tasks.flatMap((task) => task.steps).some((step) => {
     const configuration = asRecord(step.configuration)
     const params = asRecord(configuration?.params)
     const action = params?.action ?? params?.operation ?? configuration?.action ?? configuration?.operation

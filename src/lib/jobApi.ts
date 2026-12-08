@@ -52,7 +52,6 @@ export type BackendWorkflow = {
   type: string
   isActive: boolean
   tasks: BackendWorkflowTask[]
-  steps: BackendWorkflowStep[]
 }
 
 export type JobExecutionState = {

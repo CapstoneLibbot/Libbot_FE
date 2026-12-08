@@ -58,7 +58,6 @@ export type WorkflowRecord = {
   type: string
   isActive: boolean
   tasks: WorkflowTaskRecord[]
-  steps: WorkflowStepRecord[]
 }
 
 export async function getWorkflowsFromApi(): Promise<WorkflowRecord[]> {

@@ -3,7 +3,7 @@ import { Activity, ArrowLeft, Check, Circle, Clock3, Play, Radio, Send, XCircle 
 import { Link, useNavigate } from 'react-router'
 import MapViewer from '@/components/map/MapViewer'
 import SdfScene3D from '@/components/map/SdfScene3D'
-import { apiGet, apiPost, type BackendJob, type BackendWorkflow, type JobExecutionState, type RobotRuntime } from '@/lib/jobApi'
+import { apiGet, apiPost, type BackendJob, type BackendWorkflow, type BackendWorkflowStep, type JobExecutionState, type RobotRuntime } from '@/lib/jobApi'
 import { inventoryApi, type InventoryScanResult } from '@/lib/inventoryApi'
 import LiveOccupancyMap from '@/features/maps/components/LiveOccupancyMap'
 import RealtimeCamera from '@/features/maps/components/RealtimeCamera'
@@ -47,7 +47,7 @@ function inventoryScanLabel(scan: InventoryScanResult) {
   return 'Đã nhận diện'
 }
 
-function stepIdentifier(step: BackendWorkflow['steps'][number]) {
+function stepIdentifier(step: BackendWorkflowStep) {
   const configuredId = step.configuration?.id
   return configuredId === undefined || configuredId === null ? step.id : String(configuredId)
 }
@@ -377,7 +377,8 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   }, [job?.runtimeId])
 
   const orderedSteps = useMemo(
-    () => [...(workflow?.steps ?? [])].sort((first, second) => first.sequence - second.sequence),
+    () => (workflow?.tasks.flatMap((task) => task.steps) ?? [])
+      .sort((first, second) => first.sequence - second.sequence),
     [workflow],
   )
   const currentStep = orderedSteps.find((step) =>
