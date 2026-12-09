@@ -1,5 +1,9 @@
 import { authenticatedFetch } from '@/services/http/authTokens'
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '')
+  .replace(/\/$/, '')
+  .replace(/\/api$/i, '')
+
 export interface ReportPage<T> {
   items: T[]
   total: number
@@ -64,18 +68,25 @@ export interface PatrolReportDetail extends PatrolReportListItem {
 }
 
 async function get<T>(path: string): Promise<T> {
-  const response = await authenticatedFetch(path)
+  const response = await authenticatedFetch(`${API_BASE_URL}${path}`)
+  const body = await response.text()
+  let payload: unknown
+  try {
+    payload = JSON.parse(body)
+  } catch {
+    if (response.ok) {
+      throw new Error('API báo cáo trả về HTML thay vì JSON. Kiểm tra VITE_API_BASE_URL và cấu hình proxy API.')
+    }
+    throw new Error(`Request failed (${response.status})`)
+  }
+
   if (!response.ok) {
     let message = `Request failed (${response.status})`
-    try {
-      const payload = await response.json() as { message?: string; title?: string; detail?: string }
-      message = payload.message ?? payload.detail ?? payload.title ?? message
-    } catch {
-      // Keep the HTTP status message when the server response is not JSON.
-    }
+    const errorPayload = payload as { message?: string; title?: string; detail?: string }
+    message = errorPayload.message ?? errorPayload.detail ?? errorPayload.title ?? message
     throw new Error(message)
   }
-  return response.json() as Promise<T>
+  return payload as T
 }
 
 export const reportApi = {
