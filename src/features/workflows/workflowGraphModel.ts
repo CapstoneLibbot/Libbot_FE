@@ -270,8 +270,6 @@ function defaultStepTitle(stepType: string): string {
       return 'Chờ theo thời gian'
     case 'NOTIFY':
       return 'Phát thông báo'
-    case 'OPEN_CAMERA':
-      return 'Mở camera'
     case 'CAPTURE_IMAGE':
       return 'Chụp ảnh'
     case 'END':
@@ -299,13 +297,10 @@ function defaultStepParams(stepType: string): Record<string, unknown> {
     case 'NOTIFY':
       return {
         channel: 'SPEAKER_TTS',
-        message_type: 'INFO',
         content: 'Thông báo từ LiBot.',
       }
-    case 'OPEN_CAMERA':
-      return { fps: 10 }
     case 'CAPTURE_IMAGE':
-      return { filename_prefix: 'capture' }
+      return {}
     case 'END':
       return { result_status: 'SUCCEEDED', message: 'Hoàn thành quy trình.' }
     default:

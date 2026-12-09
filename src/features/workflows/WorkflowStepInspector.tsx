@@ -227,7 +227,7 @@ export function WorkflowStepInspector({
                   >
                     <option value="SLOW_GUIDE">SLOW_GUIDE — Dẫn đường chậm an toàn</option>
                     <option value="NORMAL">NORMAL — Tốc độ tiêu chuẩn</option>
-                    <option value="FAST">FAST — Tốc độ nhanh</option>
+                    <option value="PATROL">PATROL — Tốc độ tuần tra</option>
                   </select>
                   <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
                 </div>
@@ -245,8 +245,8 @@ export function WorkflowStepInspector({
                     className={selectClassName}
                   >
                     <option value="WAIT_RESUME">WAIT_RESUME — Chờ vật cản rồi đi tiếp</option>
-                    <option value="REPLAN">REPLAN — Tự tìm đường tránh</option>
-                    <option value="ABORT">ABORT — Dừng nếu gặp vật cản</option>
+                    <option value="REROUTE">REROUTE — Tự tìm đường tránh</option>
+                    <option value="DETECT_AND_WAIT">DETECT_AND_WAIT — Phát hiện và chờ</option>
                   </select>
                   <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
                 </div>
@@ -275,7 +275,7 @@ export function WorkflowStepInspector({
 
           {node.type === 'NOTIFY' && (
             <div className="mt-3 space-y-3.5">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className={isStructureLocked ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : 'space-y-3'}>
                 <div>
                   <label htmlFor="notify-channel" className={labelClassName}>
                     Kênh phát
@@ -288,30 +288,32 @@ export function WorkflowStepInspector({
                       className={selectClassName}
                     >
                       <option value="SPEAKER_TTS">SPEAKER_TTS (Loa & Mobile TTS)</option>
-                      <option value="LIBRARIAN_WS">LIBRARIAN_WS (WebSocket)</option>
-                      <option value="LOG">LOG (Chỉ ghi log)</option>
+                      <option value="LIBRARIAN_WS">LIBRARIAN_WS (Thông báo thủ thư)</option>
+                      {isStructureLocked && <option value="LOG">LOG (Chỉ ghi log)</option>}
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
                   </div>
                 </div>
-                <div>
-                  <label htmlFor="notify-msg-type" className={labelClassName}>
-                    Loại thông báo
-                  </label>
-                  <div className="relative mt-1.5">
-                    <select
-                      id="notify-msg-type"
-                      value={typeof p.message_type === 'string' ? p.message_type : 'INFO'}
-                      onChange={(e) => onChangeNode({ paramsPatch: { message_type: e.target.value } })}
-                      className={selectClassName}
-                    >
-                      <option value="INFO">INFO</option>
-                      <option value="WARNING">WARNING</option>
-                      <option value="ERROR">ERROR</option>
-                    </select>
-                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
+                {isStructureLocked && (
+                  <div>
+                    <label htmlFor="notify-msg-type" className={labelClassName}>
+                      Loại thông báo
+                    </label>
+                    <div className="relative mt-1.5">
+                      <select
+                        id="notify-msg-type"
+                        value={typeof p.message_type === 'string' ? p.message_type : 'INFO'}
+                        onChange={(e) => onChangeNode({ paramsPatch: { message_type: e.target.value } })}
+                        className={selectClassName}
+                      >
+                        <option value="INFO">INFO</option>
+                        <option value="WARNING">WARNING</option>
+                        <option value="ERROR">ERROR</option>
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               <div>
@@ -374,43 +376,9 @@ export function WorkflowStepInspector({
             </div>
           )}
 
-          {node.type === 'OPEN_CAMERA' && (
-            <div className="mt-3 space-y-3">
-              <div>
-                <label htmlFor="cam-fps" className={labelClassName}>
-                  Tốc độ khung hình (fps)
-                </label>
-                <input
-                  id="cam-fps"
-                  type="number"
-                  min={1}
-                  max={30}
-                  value={typeof p.fps === 'number' ? p.fps : 10}
-                  onChange={(e) =>
-                    onChangeNode({
-                      paramsPatch: { fps: Math.min(30, Math.max(1, Number(e.target.value) || 10)) },
-                    })
-                  }
-                  className={`${inputClassName} mt-1.5`}
-                />
-              </div>
-            </div>
-          )}
-
           {node.type === 'CAPTURE_IMAGE' && (
-            <div className="mt-3 space-y-3">
-              <div>
-                <label htmlFor="capture-prefix" className={labelClassName}>
-                  Tiền tố tên file ảnh (filename_prefix)
-                </label>
-                <input
-                  id="capture-prefix"
-                  type="text"
-                  value={typeof p.filename_prefix === 'string' ? p.filename_prefix : 'capture'}
-                  onChange={(e) => onChangeNode({ paramsPatch: { filename_prefix: e.target.value } })}
-                  className={`${inputClassName} mt-1.5`}
-                />
-              </div>
+            <div className="mt-3 rounded-md border border-[#e2e8f0] bg-[#f8fafc] p-3 text-xs leading-relaxed text-[#475569]">
+              Robot sẽ tự động bật camera (nếu chưa mở) và chụp ảnh tại vị trí hiện tại. Không cần cấu hình thêm.
             </div>
           )}
 
@@ -455,7 +423,7 @@ export function WorkflowStepInspector({
             </div>
           )}
 
-          {!['MOVE', 'NOTIFY', 'WAIT', 'OPEN_CAMERA', 'CAPTURE_IMAGE', 'END'].includes(node.type) && (
+          {!['MOVE', 'NOTIFY', 'WAIT', 'CAPTURE_IMAGE', 'END'].includes(node.type) && (
             <pre className="mt-3 max-h-48 overflow-auto rounded-md border border-[#e4e5ea] bg-[#f8fafc] p-3 font-mono text-[11px] text-[#334155]">
               {JSON.stringify(node.params, null, 2)}
             </pre>

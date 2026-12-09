@@ -30,7 +30,6 @@ function WorkflowCreate() {
     'MOVE',
     'WAIT',
     'NOTIFY',
-    'OPEN_CAMERA',
     'CAPTURE_IMAGE',
     'END',
   ])
