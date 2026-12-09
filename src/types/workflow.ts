@@ -42,17 +42,9 @@ export const SYSTEM_WORKFLOW_CODE_LABELS: Record<SystemWorkflowCode, string> = {
   [SystemWorkflowCode.RobotReturnAndCharging]: 'Về trạm sạc',
 }
 
-export function getWorkflowTypeLabel(rawType: string, rawCode?: string | null): string {
+export function getWorkflowTypeLabel(rawType: string, _rawCode?: string | null): string {
   const normalizedType = rawType.trim().toUpperCase() as WorkflowType
-  const typeLabel = WORKFLOW_TYPE_LABELS[normalizedType] ?? rawType
-  if (rawCode?.trim()) {
-    const normalizedCode = rawCode.trim().toUpperCase() as SystemWorkflowCode
-    const codeLabel = SYSTEM_WORKFLOW_CODE_LABELS[normalizedCode]
-    if (codeLabel) {
-      return normalizedType === WorkflowType.System ? `${typeLabel} · ${codeLabel}` : codeLabel
-    }
-  }
-  return typeLabel
+  return WORKFLOW_TYPE_LABELS[normalizedType] ?? rawType
 }
 
 export const WorkflowStepType = {
