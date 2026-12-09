@@ -1,6 +1,9 @@
-import { ArrowRight, ChevronDown, Lock, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowRight, ChevronDown, Lock, MapPin, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
 import type { EndpointRecord } from '@/lib/shelfApi'
 import { SystemWorkflowCode } from '@/types/workflow'
+import { EndpointCombobox } from './EndpointCombobox'
+import { MapPointPickerModal } from './MapPointPickerModal'
 import type { StepTransitions, WorkflowStudioNode } from './workflowGraphModel'
 
 type WorkflowStepInspectorProps = {
@@ -52,6 +55,9 @@ export function WorkflowStepInspector({
   onChangeTransitions,
   onRemoveNode,
 }: WorkflowStepInspectorProps) {
+  const [showManualCoords, setShowManualCoords] = useState(false)
+  const [mapPickerOpen, setMapPickerOpen] = useState(false)
+
   if (!node) {
     return (
       <section
@@ -139,23 +145,47 @@ export function WorkflowStepInspector({
           {node.type === 'MOVE' && (
             <div className="mt-3 space-y-3.5">
               <div>
-                <span className={labelClassName}>Tọa độ đích (target)</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className={labelClassName}>Điểm đến (target)</span>
+                  {!(typeof p.target === 'string' && p.target.includes('${')) && (
+                    <button
+                      type="button"
+                      onClick={() => setMapPickerOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-[11px] font-semibold text-primary transition hover:bg-primary/10"
+                    >
+                      <MapPin className="h-3 w-3" />
+                      Chọn trên bản đồ
+                    </button>
+                  )}
+                </div>
                 {typeof p.target === 'string' && p.target.includes('${') ? (
                   <div className="mt-1.5 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-xs leading-relaxed text-[#475569]">
                     {`Tự động điền tọa độ thực tế từ DB (${p.target}) khi người dùng chọn điểm đến.`}
                   </div>
                 ) : (
-                  <div className="mt-1.5 space-y-2.5">
-                    {endpoints.length > 0 && (
-                      <div className="relative">
-                        <select
-                          aria-label="Chọn điểm trên bản đồ"
-                          value=""
-                          onChange={(e) => {
-                            const selected = endpoints.find((ep) => ep.id === e.target.value)
-                            if (selected) {
+                  (() => {
+                    const targetObj =
+                      p.target && typeof p.target === 'object' && !Array.isArray(p.target)
+                        ? (p.target as Record<string, unknown>)
+                        : {}
+                    const curX = typeof targetObj.x === 'number' ? targetObj.x : 0
+                    const curY = typeof targetObj.y === 'number' ? targetObj.y : 0
+                    const curTheta = typeof targetObj.theta === 'number' ? targetObj.theta : 0
+                    const matchedEndpoint = endpoints.find(
+                      (ep) =>
+                        (typeof p.endpoint_id === 'string' && ep.id === p.endpoint_id) ||
+                        (Math.abs(ep.positionX - curX) < 0.01 && Math.abs(ep.positionY - curY) < 0.01),
+                    )
+                    return (
+                      <div className="mt-1.5 space-y-2">
+                        {endpoints.length > 0 && (
+                          <EndpointCombobox
+                            endpoints={endpoints}
+                            selectedEndpointId={matchedEndpoint?.id ?? null}
+                            onSelect={(selected) => {
                               onChangeNode({
                                 paramsPatch: {
+                                  endpoint_id: selected.id,
                                   target: {
                                     x: selected.positionX,
                                     y: selected.positionY,
@@ -163,54 +193,101 @@ export function WorkflowStepInspector({
                                   },
                                 },
                               })
-                            }
-                          }}
-                          className={selectClassName}
-                        >
-                          <option value="">-- Chọn nhanh từ danh sách Endpoint --</option>
-                          {endpoints.map((ep) => (
-                            <option key={ep.id} value={ep.id}>
-                              {ep.name} ({ep.positionX.toFixed(2)}, {ep.positionY.toFixed(2)})
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
-                      </div>
-                    )}
-                    <div className="grid grid-cols-3 gap-2">
-                      {(['x', 'y', 'theta'] as const).map((coord) => {
-                        const targetObj =
-                          p.target && typeof p.target === 'object' && !Array.isArray(p.target)
-                            ? (p.target as Record<string, unknown>)
-                            : {}
-                        const val = typeof targetObj[coord] === 'number' ? (targetObj[coord] as number) : 0
-                        return (
-                          <div key={coord}>
-                            <span className="text-[10px] font-semibold uppercase text-[#64748b]">
-                              {coord}
-                            </span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              value={val}
-                              onChange={(e) =>
-                                onChangeNode({
-                                  paramsPatch: {
-                                    target: {
-                                      x: coord === 'x' ? Number(e.target.value) || 0 : Number(targetObj.x) || 0,
-                                      y: coord === 'y' ? Number(e.target.value) || 0 : Number(targetObj.y) || 0,
-                                      theta: coord === 'theta' ? Number(e.target.value) || 0 : Number(targetObj.theta) || 0,
-                                    },
-                                  },
-                                })
-                              }
-                              className={`${inputClassName} mt-1 px-2 text-xs`}
-                            />
+                            }}
+                            onClear={() => {
+                              onChangeNode({
+                                paramsPatch: {
+                                  endpoint_id: undefined,
+                                  target: { x: 0, y: 0, theta: 0 },
+                                },
+                              })
+                            }}
+                          />
+                        )}
+
+                        <div className="flex items-center justify-between gap-3 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3.5 py-2.5 text-xs text-[#334155]">
+                          <div className="min-w-0">
+                            {matchedEndpoint ? (
+                              <div className="space-y-0.5">
+                                <div className="truncate font-semibold text-[#17181c]">
+                                  {matchedEndpoint.name}
+                                </div>
+                                <div className="font-mono text-[11px] text-[#64748b]">
+                                  x: {curX.toFixed(2)}, y: {curY.toFixed(2)}, θ: {curTheta.toFixed(2)}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="font-mono text-xs text-[#334155]">
+                                x: {curX.toFixed(2)}, y: {curY.toFixed(2)}, θ: {curTheta.toFixed(2)}
+                              </span>
+                            )}
                           </div>
-                        )
-                      })}
-                    </div>
-                  </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowManualCoords((prev) => !prev)}
+                            className="shrink-0 rounded border border-[#d7d9e2] bg-white px-2.5 py-1 font-sans text-xs font-semibold text-primary transition hover:border-primary hover:bg-primary/5"
+                          >
+                            {showManualCoords ? 'Ẩn' : 'Sửa'}
+                          </button>
+                        </div>
+
+                        {showManualCoords && (
+                          <div className="grid grid-cols-3 gap-2 pt-0.5">
+                            {(['x', 'y', 'theta'] as const).map((coord) => {
+                              const val =
+                                coord === 'x' ? curX : coord === 'y' ? curY : curTheta
+                              return (
+                                <div key={coord}>
+                                  <span className="text-[10px] font-semibold uppercase text-[#64748b]">
+                                    {coord}
+                                  </span>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    value={val}
+                                    onChange={(e) =>
+                                      onChangeNode({
+                                        paramsPatch: {
+                                          endpoint_id: undefined,
+                                          target: {
+                                            x: coord === 'x' ? Number(e.target.value) || 0 : curX,
+                                            y: coord === 'y' ? Number(e.target.value) || 0 : curY,
+                                            theta:
+                                              coord === 'theta'
+                                                ? Number(e.target.value) || 0
+                                                : curTheta,
+                                          },
+                                        },
+                                      })
+                                    }
+                                    className={`${inputClassName} mt-1 px-2 text-xs`}
+                                  />
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
+
+                        <MapPointPickerModal
+                          open={mapPickerOpen}
+                          initialTarget={{ x: curX, y: curY, theta: curTheta }}
+                          onClose={() => setMapPickerOpen(false)}
+                          onConfirm={(picked) => {
+                            onChangeNode({
+                              paramsPatch: {
+                                endpoint_id: picked.endpointId,
+                                target: {
+                                  x: picked.x,
+                                  y: picked.y,
+                                  theta: picked.theta,
+                                },
+                              },
+                            })
+                          }}
+                        />
+                      </div>
+                    )
+                  })()
                 )}
               </div>
 
@@ -225,9 +302,9 @@ export function WorkflowStepInspector({
                     onChange={(e) => onChangeNode({ paramsPatch: { speed_mode: e.target.value } })}
                     className={selectClassName}
                   >
-                    <option value="SLOW_GUIDE">SLOW_GUIDE — Dẫn đường chậm an toàn</option>
-                    <option value="NORMAL">NORMAL — Tốc độ tiêu chuẩn</option>
-                    <option value="PATROL">PATROL — Tốc độ tuần tra</option>
+                    <option value="SLOW_GUIDE">Dẫn đường chậm an toàn</option>
+                    <option value="NORMAL">Tốc độ tiêu chuẩn</option>
+                    <option value="PATROL">Tốc độ tuần tra</option>
                   </select>
                   <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
                 </div>
@@ -244,9 +321,9 @@ export function WorkflowStepInspector({
                     onChange={(e) => onChangeNode({ paramsPatch: { obstacle_policy: e.target.value } })}
                     className={selectClassName}
                   >
-                    <option value="WAIT_RESUME">WAIT_RESUME — Chờ vật cản rồi đi tiếp</option>
-                    <option value="REROUTE">REROUTE — Tự tìm đường tránh</option>
-                    <option value="DETECT_AND_WAIT">DETECT_AND_WAIT — Phát hiện và chờ</option>
+                    <option value="WAIT_RESUME">Chờ vật cản rồi đi tiếp</option>
+                    <option value="REROUTE">Tự tìm đường tránh</option>
+                    <option value="DETECT_AND_WAIT">Phát hiện và chờ</option>
                   </select>
                   <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
                 </div>
