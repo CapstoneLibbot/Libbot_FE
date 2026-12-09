@@ -111,7 +111,7 @@ function PatrolEvidenceThumbnail({ jobId, evidence }: { jobId: string; evidence:
     {imageUrl ? <img src={imageUrl} alt="Ảnh bằng chứng tuần tra" className="h-24 w-full object-cover" />
       : <div className="flex h-24 items-center justify-center bg-[#f5f6f8] text-[10px] text-[#89909d]">{evidence.object_key ? 'Đang tải ảnh…' : 'Không có ảnh'}</div>}
     <figcaption className="space-y-0.5 p-2 text-[10px] text-[#596174]">
-      <span className="block truncate font-semibold text-[#252933]">{evidence.category ? patrolEvidenceLabel(evidence.category) : 'Ảnh tuần tra'}</span>
+      <span className="block truncate font-semibold text-[#252933]">{evidence.category ? patrolEvidenceLabel(evidence.category) : 'Ảnh chụp từ robot'}</span>
       {evidence.category === 'OBSTACLE' && <span className="block">AI dự đoán: {evidence.object_label || 'Không xác định'}{typeof evidence.confidence === 'number' ? ` (${Math.round(evidence.confidence * 100)}%)` : ''}</span>}
       {Array.isArray(evidence.sensor_sources) && evidence.sensor_sources.length > 0 && <span className="block">Cảm biến: {evidence.sensor_sources.join(', ')}</span>}
       {evidence.robot_pose && typeof evidence.robot_pose.x === 'number' && typeof evidence.robot_pose.y === 'number' && <span className="block">Vị trí: {evidence.robot_pose.x.toFixed(2)}, {evidence.robot_pose.y.toFixed(2)}</span>}
@@ -925,6 +925,27 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                         </div>
                         <h3 className="mt-1 break-words text-sm font-semibold text-[#252933]">{step.name}</h3>
                         {progress === 'waiting' && <p className="mt-1 text-[11px] text-amber-800">Đang chờ dữ liệu</p>}
+                        {step.type.toUpperCase() === 'CAPTURE_IMAGE' && (() => {
+                          const stepIds = [identifier, step.id, step.name].map((v) => v.toLowerCase())
+                          const matchedEvent = [...events].reverse().find(
+                            (ev) => stepIds.includes(String(ev.currentStep ?? '').toLowerCase()) && asRecord(ev.result)?.object_key,
+                          )
+                          const res = matchedEvent ? asRecord(matchedEvent.result) : null
+                          if (!res || typeof res.evidence_id !== 'string' || typeof res.object_key !== 'string') return null
+                          return (
+                            <div className="mt-2 max-w-[220px]">
+                              <PatrolEvidenceThumbnail
+                                jobId={jobId}
+                                evidence={{
+                                  evidence_id: res.evidence_id,
+                                  object_key: res.object_key,
+                                  observed_at: typeof res.captured_at === 'string' ? res.captured_at : null,
+                                  upload_status: typeof res.upload_status === 'string' ? res.upload_status : null,
+                                }}
+                              />
+                            </div>
+                          )
+                        })()}
                       </div>
                     </li>
                   )
