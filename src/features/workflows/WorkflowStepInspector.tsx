@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, ChevronDown, Lock, MapPin, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowRight, ChevronDown, Lock, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
 import type { EndpointRecord } from '@/lib/shelfApi'
 import { SystemWorkflowCode } from '@/types/workflow'
 import { EndpointCombobox } from './EndpointCombobox'
