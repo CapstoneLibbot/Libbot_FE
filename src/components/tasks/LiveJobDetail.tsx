@@ -50,7 +50,8 @@ function inventoryScanLabel(scan: InventoryScanResult) {
 
 function stepIdentifier(step: BackendWorkflowStep) {
   const configuredId = step.configuration?.id
-  return configuredId === undefined || configuredId === null ? step.id : String(configuredId)
+  const configuredSequence = step.configuration?.sequence
+  return String(configuredSequence ?? configuredId ?? step.sequence ?? step.id)
 }
 
 function displayName(value: string) {

@@ -843,7 +843,7 @@ export default function DispatchWorkflowPage() {
             </select>
             <div className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
               {selectedWorkflow && workflowSteps(selectedWorkflow).map((step) => {
-                const active = execution?.currentStep === step.id || execution?.currentStep === step.name || execution?.currentStep === String(step.configuration?.id ?? '')
+                const active = execution?.currentStep === step.id || execution?.currentStep === step.name || execution?.currentStep === String(step.configuration?.sequence ?? step.configuration?.id ?? step.sequence)
                 return (
                   <div key={step.id} className={`flex gap-2 rounded-md px-2 py-1.5 text-xs ${active ? 'bg-blue-50 font-semibold text-primary' : 'text-[#596174]'}`}>
                     <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${active ? 'bg-primary' : 'bg-[#c6cad3]'}`} />

@@ -3,7 +3,6 @@ import type { WorkflowStatus, WorkflowStepType, WorkflowType } from '@/types/wor
 
 export type WorkflowStepWrite = {
   sequence: number
-  id?: string
   type: WorkflowStepType
   name: string
   description?: string

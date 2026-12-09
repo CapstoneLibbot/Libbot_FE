@@ -41,9 +41,71 @@ function asObject(value: unknown): Record<string, unknown> {
     : {}
 }
 
+function requireRecord(value: unknown, path: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${path} phải là một object JSON.`)
+  }
+  return value as Record<string, unknown>
+}
+
+function requireString(value: unknown, path: string): string {
+  if (typeof value !== 'string') throw new Error(`${path} phải là chuỗi.`)
+  return value
+}
+
+function requireSequence(value: unknown, path: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw new Error(`${path} phải là số nguyên dương.`)
+  }
+  return value
+}
+
 function readString(obj: Record<string, unknown>, key: string): string | undefined {
   const val = obj[key]
   return typeof val === 'string' && val.trim() ? val.trim() : undefined
+}
+
+function readSequence(value: unknown, fallback: number): number {
+  const sequence = typeof value === 'number' ? value : Number(value)
+  return Number.isInteger(sequence) && sequence > 0 ? sequence : fallback
+}
+
+function transitionSequence(value: unknown): string | undefined {
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
+    return String(value)
+  }
+  if (typeof value !== 'string' || !value.trim()) return undefined
+  const text = value.trim()
+  return text.match(/^S(\d+)$/i)?.[1] ?? text
+}
+
+function remapTransitionValues(
+  value: unknown,
+  sequenceMap: Map<string, number>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(asObject(value)).map(([name, target]) => {
+      const targetSequence = transitionSequence(target)
+      return [
+        name,
+        targetSequence && sequenceMap.has(targetSequence)
+          ? String(sequenceMap.get(targetSequence))
+          : targetSequence ?? target,
+      ]
+    }),
+  )
+}
+
+function serializeTransitionValues(value: unknown): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(asObject(value)).map(([name, target]) => {
+      const targetSequence = transitionSequence(target)
+      return [
+        name,
+        targetSequence && /^\d+$/.test(targetSequence) ? Number(targetSequence) : target,
+      ]
+    }),
+  )
 }
 
 export function extractStudioNodes(workflow: WorkflowRecord): {
@@ -59,14 +121,15 @@ export function extractStudioNodes(workflow: WorkflowRecord): {
       const config = asObject(step.configuration)
       const hasNestedParams = Boolean(config.params && typeof config.params === 'object' && !Array.isArray(config.params))
       const params = hasNestedParams ? asObject(config.params) : config
-      const stepId = readString(config, 'id') ?? step.name ?? `S${rawNodes.length + 1}`
+      const stepSequence = readSequence(config.sequence, step.sequence)
+      const stepId = String(stepSequence)
       const transitionsRaw = asObject(config.transitions ?? params.transitions)
       const transitions: StepTransitions = {
-        on_success: readString(transitionsRaw, 'on_success'),
-        on_error: readString(transitionsRaw, 'on_error'),
-        on_timeout: readString(transitionsRaw, 'on_timeout'),
-        on_true: readString(transitionsRaw, 'on_true'),
-        on_false: readString(transitionsRaw, 'on_false'),
+        on_success: transitionSequence(transitionsRaw.on_success),
+        on_error: transitionSequence(transitionsRaw.on_error),
+        on_timeout: transitionSequence(transitionsRaw.on_timeout),
+        on_true: transitionSequence(transitionsRaw.on_true),
+        on_false: transitionSequence(transitionsRaw.on_false),
       }
 
       const normalizedType = step.type.trim().toUpperCase()
@@ -75,11 +138,11 @@ export function extractStudioNodes(workflow: WorkflowRecord): {
       const isFailureTerminal = normalizedType === 'END' && !isSuccessTerminal
 
       rawNodes.push({
-        key: `${task.id}:${step.id}:${step.sequence}`,
+        key: `${task.id}:${step.id}`,
         taskId: task.id,
         taskSequence: task.sequence,
         stepId,
-        stepSequence: step.sequence,
+        stepSequence,
         type: normalizedType,
         name: readString(config, 'name') ?? step.name ?? stepId,
         description: step.description ?? '',
@@ -96,6 +159,13 @@ export function extractStudioNodes(workflow: WorkflowRecord): {
   const byStepId = new Map<string, Omit<WorkflowStudioNode, 'col' | 'row'>>()
   for (const node of rawNodes) {
     byStepId.set(node.stepId, node)
+    const configId = readString(node.configuration, 'id')
+    if (configId) {
+      const legacySequence = transitionSequence(configId)
+      if (legacySequence) byStepId.set(legacySequence, node)
+      byStepId.set(configId, node)
+    }
+    byStepId.set(node.name, node)
   }
 
   // BFS-style layout: happy path flows vertically in col 0, failure/error targets branch to col 1
@@ -195,7 +265,7 @@ export function applyStepUpdateToWorkflow(
   const nextTasks: WorkflowTaskRecord[] = workflow.tasks.map((task) => ({
     ...task,
     steps: task.steps.map((step: WorkflowStepRecord) => {
-      const key = `${task.id}:${step.id}:${step.sequence}`
+      const key = `${task.id}:${step.id}`
       if (key !== targetNodeKey) return step
 
       const config = { ...asObject(step.configuration) }
@@ -226,6 +296,101 @@ export function applyStepUpdateToWorkflow(
   }
 }
 
+export function updateStepNumberInWorkflow(
+  workflow: WorkflowRecord,
+  targetNodeKey: string,
+  stepNumber: number,
+): WorkflowRecord {
+  if (!Number.isInteger(stepNumber) || stepNumber < 1) return workflow
+
+  const nodes = extractStudioNodes(workflow).nodes
+  const targetNode = nodes.find((node) => node.key === targetNodeKey)
+  if (!targetNode) return workflow
+
+  const swapNode = nodes.find(
+    (node) => node.taskId === targetNode.taskId && node.stepSequence === stepNumber,
+  )
+  if (!swapNode || stepNumber === targetNode.stepSequence) return workflow
+
+  const sequenceMap = new Map<string, number>([
+    [String(targetNode.stepSequence), stepNumber],
+    [String(stepNumber), targetNode.stepSequence],
+  ])
+
+  const updatedTasks = workflow.tasks.map((task) => ({
+    ...task,
+    steps: task.steps.map((step) => {
+      const key = `${task.id}:${step.id}`
+      const config = { ...asObject(step.configuration) }
+      const isTarget = key === targetNodeKey
+      const isSwapNode = key === swapNode.key
+      if (task.id !== targetNode.taskId) return step
+
+      const nextSequence = isTarget
+        ? stepNumber
+        : isSwapNode
+          ? targetNode.stepSequence
+          : step.sequence
+      config.sequence = nextSequence
+      delete config.id
+      if (config.transitions) {
+        config.transitions = remapTransitionValues(config.transitions, sequenceMap)
+      }
+      if (config.params && typeof config.params === 'object' && !Array.isArray(config.params)) {
+        const params = { ...asObject(config.params) }
+        if (params.transitions) {
+          params.transitions = remapTransitionValues(params.transitions, sequenceMap)
+        }
+        config.params = params
+      }
+
+      return {
+        ...step,
+        sequence: nextSequence,
+        configuration: config,
+      }
+    }),
+  }))
+
+  return {
+    ...workflow,
+    tasks: updatedTasks.map((task) => {
+      if (task.id !== targetNode.taskId) return task
+      const orderedSteps = task.steps.slice().sort((a, b) => a.sequence - b.sequence)
+      return {
+        ...task,
+        steps: orderedSteps.map((step, index) => {
+          const config = { ...asObject(step.configuration) }
+          const nextStep = orderedSteps[index + 1]
+          const transitions = { ...asObject(config.transitions) }
+          if (step.type.trim().toUpperCase() === 'END' || !nextStep) {
+            delete transitions.on_success
+          } else {
+            transitions.on_success = String(nextStep.sequence)
+          }
+          config.transitions = transitions
+
+          if (config.params && typeof config.params === 'object' && !Array.isArray(config.params)) {
+            const params = { ...asObject(config.params) }
+            if (params.transitions) {
+              const nestedTransitions = { ...asObject(params.transitions) }
+              if (step.type.trim().toUpperCase() === 'END' || !nextStep) {
+                delete nestedTransitions.on_success
+              } else {
+                nestedTransitions.on_success = String(nextStep.sequence)
+              }
+              params.transitions = nestedTransitions
+            }
+            config.params = params
+          }
+
+          return { ...step, configuration: config }
+        }),
+      }
+    }),
+  }
+}
+
 export function toWorkflowWritePayload(workflow: WorkflowRecord): WorkflowWrite {
   return {
     name: workflow.name,
@@ -242,24 +407,137 @@ export function toWorkflowWritePayload(workflow: WorkflowRecord): WorkflowWrite 
         steps: task.steps
           .slice()
           .sort((a, b) => a.sequence - b.sequence)
-          .map((step) => ({
-            sequence: step.sequence,
-            id: typeof step.configuration?.id === 'string' ? step.configuration.id : undefined,
-            type: step.type as WorkflowWrite['tasks'][number]['steps'][number]['type'],
-            name: step.name,
-            description: step.description ?? undefined,
-            configuration: asObject(step.configuration),
-          })),
+          .map((step) => {
+            const configuration: Record<string, unknown> = {
+              ...asObject(step.configuration),
+              sequence: step.sequence,
+            }
+            delete configuration.id
+            if (configuration.transitions) {
+              configuration.transitions = serializeTransitionValues(configuration.transitions)
+            }
+            if (configuration.params && typeof configuration.params === 'object' && !Array.isArray(configuration.params)) {
+              const params = { ...asObject(configuration.params) }
+              if (params.transitions) params.transitions = serializeTransitionValues(params.transitions)
+              if (step.type.trim().toUpperCase() === 'NOTIFY') {
+                params.channel = 'SPEAKER_TTS'
+                delete params.message_type
+              }
+              configuration.params = params
+            } else if (step.type.trim().toUpperCase() === 'NOTIFY') {
+              configuration.channel = 'SPEAKER_TTS'
+              delete configuration.message_type
+            }
+
+            return {
+              sequence: step.sequence,
+              type: step.type as WorkflowWrite['tasks'][number]['steps'][number]['type'],
+              name: step.name,
+              description: step.description ?? undefined,
+              configuration,
+            }
+          }),
       })),
   }
 }
 
-function nextStepId(existingIds: Set<string>): string {
-  let index = 1
-  while (existingIds.has(`S${index}`)) {
-    index += 1
+export function parseWorkflowDefinition(
+  json: string,
+  currentWorkflow: WorkflowRecord,
+): WorkflowRecord {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(json)
+  } catch (cause) {
+    const detail = cause instanceof Error ? ` ${cause.message}` : ''
+    throw new Error(`JSON không hợp lệ.${detail}`)
   }
-  return `S${index}`
+
+  const definition = requireRecord(parsed, 'Quy trình')
+  const name = requireString(definition.name, 'name')
+  const description = requireString(definition.description, 'description')
+  const type = requireString(definition.type, 'type')
+  if (typeof definition.isActive !== 'boolean') {
+    throw new Error('isActive phải là boolean.')
+  }
+  if (!Array.isArray(definition.tasks) || definition.tasks.length === 0) {
+    throw new Error('tasks phải là một mảng có ít nhất một task.')
+  }
+
+  const taskSequences = new Set<number>()
+  let endStepCount = 0
+  const tasks: WorkflowTaskRecord[] = definition.tasks.map((taskValue, taskIndex) => {
+    const task = requireRecord(taskValue, `tasks[${taskIndex}]`)
+    const taskSequence = requireSequence(task.sequence, `tasks[${taskIndex}].sequence`)
+    if (taskSequences.has(taskSequence)) {
+      throw new Error(`Số thứ tự task ${taskSequence} bị trùng.`)
+    }
+    taskSequences.add(taskSequence)
+
+    const taskName = requireString(task.name, `tasks[${taskIndex}].name`)
+    const taskDescription = requireString(task.description, `tasks[${taskIndex}].description`)
+    if (!Array.isArray(task.steps)) {
+      throw new Error(`tasks[${taskIndex}].steps phải là một mảng.`)
+    }
+
+    const existingTask = currentWorkflow.tasks.find((item) => item.sequence === taskSequence)
+      ?? currentWorkflow.tasks[taskIndex]
+    const existingSteps = existingTask?.steps.slice().sort((a, b) => a.sequence - b.sequence) ?? []
+    const stepSequences = new Set<number>()
+    const steps: WorkflowStepRecord[] = task.steps.map((stepValue, stepIndex) => {
+      const stepPath = `tasks[${taskIndex}].steps[${stepIndex}]`
+      const step = requireRecord(stepValue, stepPath)
+      const sequence = requireSequence(step.sequence, `${stepPath}.sequence`)
+      if (stepSequences.has(sequence)) {
+        throw new Error(`Số thứ tự bước ${sequence} bị trùng trong task ${taskSequence}.`)
+      }
+      stepSequences.add(sequence)
+
+      const stepType = requireString(step.type, `${stepPath}.type`)
+      if (!stepType.trim()) throw new Error(`${stepPath}.type không được để trống.`)
+      if (stepType.trim().toUpperCase() === 'END') endStepCount += 1
+      const stepName = requireString(step.name, `${stepPath}.name`)
+      if (step.description !== undefined && step.description !== null && typeof step.description !== 'string') {
+        throw new Error(`${stepPath}.description phải là chuỗi hoặc null.`)
+      }
+
+      const configuration: Record<string, unknown> = {
+        ...requireRecord(step.configuration, `${stepPath}.configuration`),
+        sequence,
+      }
+      delete configuration.id
+
+      return {
+        id: existingSteps[stepIndex]?.id ?? crypto.randomUUID(),
+        sequence,
+        type: stepType,
+        name: stepName,
+        description: typeof step.description === 'string' ? step.description : null,
+        configuration,
+      }
+    })
+
+    return {
+      id: existingTask?.id ?? crypto.randomUUID(),
+      sequence: taskSequence,
+      name: taskName,
+      description: taskDescription,
+      steps,
+    }
+  })
+
+  if (endStepCount === 0) {
+    throw new Error('Quy trình phải giữ lại ít nhất một bước Kết thúc (END).')
+  }
+
+  return {
+    ...currentWorkflow,
+    name,
+    description,
+    type,
+    isActive: definition.isActive,
+    tasks,
+  }
 }
 
 function defaultStepTitle(stepType: string): string {
@@ -283,10 +561,8 @@ function defaultStepParams(stepType: string): Record<string, unknown> {
   switch (stepType) {
     case 'MOVE':
       return {
-        target: { x: 0, y: 0, theta: 0 },
+        target: '${target}',
         speed_mode: 'NORMAL',
-        obstacle_policy: 'WAIT_RESUME',
-        timeout_sec: 180,
       }
     case 'WAIT':
       return {
@@ -302,34 +578,53 @@ function defaultStepParams(stepType: string): Record<string, unknown> {
     case 'CAPTURE_IMAGE':
       return {}
     case 'END':
-      return { result_status: 'SUCCEEDED', message: 'Hoàn thành quy trình.' }
+      return { result_status: 'SUCCEEDED', message: 'Hoàn thành nhiệm vụ.' }
     default:
       return {}
   }
 }
 
 function relinkSequentialTransitions(steps: WorkflowStepRecord[]): WorkflowStepRecord[] {
+  const sequenceMap = new Map<string, number>()
+  for (const [index, step] of steps.entries()) {
+    const config = asObject(step.configuration)
+    const nextSequence = index + 1
+    sequenceMap.set(String(readSequence(config.sequence, step.sequence)), nextSequence)
+    sequenceMap.set(String(step.sequence), nextSequence)
+    const configId = readString(config, 'id')
+    if (configId) {
+      sequenceMap.set(configId, nextSequence)
+      const legacySequence = transitionSequence(configId)
+      if (legacySequence) sequenceMap.set(legacySequence, nextSequence)
+    }
+    sequenceMap.set(step.name, nextSequence)
+  }
+
   return steps.map((step, index) => {
     const config = { ...asObject(step.configuration) }
     const nextStep = steps[index + 1]
-    const nextId = nextStep
-      ? (readString(asObject(nextStep.configuration), 'id') ?? nextStep.name)
-      : undefined
     const normalizedType = step.type.trim().toUpperCase()
-    const currentTransitions = asObject(config.transitions)
+    const currentTransitions = remapTransitionValues(config.transitions, sequenceMap)
 
     if (normalizedType === 'END') {
       config.transitions = {}
-    } else if (nextId) {
+    } else if (nextStep) {
       config.transitions = {
         ...currentTransitions,
-        on_success: nextId,
+        on_success: String(index + 2),
       }
     } else {
       const rest = { ...currentTransitions }
       delete rest.on_success
       config.transitions = rest
     }
+    if (config.params && typeof config.params === 'object' && !Array.isArray(config.params)) {
+      const params = { ...asObject(config.params) }
+      if (params.transitions) params.transitions = remapTransitionValues(params.transitions, sequenceMap)
+      config.params = params
+    }
+    config.sequence = index + 1
+    delete config.id
 
     return {
       ...step,
@@ -374,12 +669,12 @@ export function createEmptyGeneralWorkflow(): WorkflowRecord {
             name: 'Di chuyển tới điểm',
             description: null,
             configuration: {
-              id: 'S1',
+              sequence: 1,
               type: 'MOVE',
               name: 'Di chuyển tới điểm',
               params: defaultStepParams('MOVE'),
               output_mapping: {},
-              transitions: { on_success: 'S2' },
+              transitions: { on_success: '2' },
               policy: {},
             },
           },
@@ -390,7 +685,7 @@ export function createEmptyGeneralWorkflow(): WorkflowRecord {
             name: 'Kết thúc quy trình',
             description: null,
             configuration: {
-              id: 'S2',
+              sequence: 2,
               type: 'END',
               name: 'Kết thúc quy trình',
               params: defaultStepParams('END'),
@@ -419,10 +714,6 @@ export function addStepToWorkflow(
     steps: [],
   }
   const existingSteps = primaryTask.steps.slice().sort((a, b) => a.sequence - b.sequence)
-  const existingIds = new Set(
-    existingSteps.map((s) => readString(asObject(s.configuration), 'id') ?? s.name),
-  )
-  const stepId = nextStepId(existingIds)
   const stepTitle = defaultStepTitle(stepType)
   const newStepUid = createLocalUuid()
 
@@ -433,7 +724,7 @@ export function addStepToWorkflow(
     name: stepTitle,
     description: null,
     configuration: {
-      id: stepId,
+      sequence: existingSteps.length + 1,
       type: stepType,
       name: stepTitle,
       params: defaultStepParams(stepType),
@@ -460,7 +751,7 @@ export function addStepToWorkflow(
   const inserted = relinked[targetIdx]
   return {
     workflow: { ...workflow, tasks: updatedTasks },
-    newNodeKey: `${updatedTask.id}:${inserted.id}:${inserted.sequence}`,
+    newNodeKey: `${updatedTask.id}:${inserted.id}`,
   }
 }
 
@@ -472,7 +763,7 @@ export function removeStepFromWorkflow(
     const filtered = task.steps
       .slice()
       .sort((a, b) => a.sequence - b.sequence)
-      .filter((step) => `${task.id}:${step.id}:${step.sequence}` !== targetNodeKey)
+      .filter((step) => `${task.id}:${step.id}` !== targetNodeKey)
     return {
       ...task,
       steps: relinkSequentialTransitions(filtered),
@@ -490,7 +781,7 @@ export function moveStepInWorkflow(
   const nextTasks = workflow.tasks.map((task) => {
     const ordered = task.steps.slice().sort((a, b) => a.sequence - b.sequence)
     const fromIdx = ordered.findIndex(
-      (step) => `${task.id}:${step.id}:${step.sequence}` === targetNodeKey,
+      (step) => `${task.id}:${step.id}` === targetNodeKey,
     )
     if (fromIdx === -1) return task
 
@@ -507,7 +798,7 @@ export function moveStepInWorkflow(
     ordered.splice(toIdx, 0, moved)
     const relinked = relinkSequentialTransitions(ordered)
     const movedAfter = relinked[toIdx]
-    nextSelectedKey = `${task.id}:${movedAfter.id}:${movedAfter.sequence}`
+    nextSelectedKey = `${task.id}:${movedAfter.id}`
     return { ...task, steps: relinked }
   })
 
@@ -522,7 +813,7 @@ export function updateStepTransitionsInWorkflow(
   const nextTasks = workflow.tasks.map((task) => ({
     ...task,
     steps: task.steps.map((step) => {
-      if (`${task.id}:${step.id}:${step.sequence}` !== targetNodeKey) return step
+      if (`${task.id}:${step.id}` !== targetNodeKey) return step
       const config = { ...asObject(step.configuration) }
       const nextTransitions: Record<string, unknown> = { ...asObject(config.transitions), ...transitionsPatch }
       for (const [k, v] of Object.entries(nextTransitions)) {

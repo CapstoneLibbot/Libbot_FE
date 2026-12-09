@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, ArrowLeft, Code2, GitFork, Save } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { apiErrorMessage } from '@/features/dispatch/api'
@@ -8,8 +8,10 @@ import {
   createEmptyGeneralWorkflow,
   extractStudioNodes,
   moveStepInWorkflow,
+  parseWorkflowDefinition,
   removeStepFromWorkflow,
   toWorkflowWritePayload,
+  updateStepNumberInWorkflow,
   updateStepTransitionsInWorkflow,
   type StepTransitions,
 } from '@/features/workflows/workflowGraphModel'
@@ -19,40 +21,25 @@ import { WorkflowStepPalette } from '@/features/workflows/WorkflowStepPalette'
 import { shelfApi, type EndpointRecord } from '@/lib/shelfApi'
 import {
   createWorkflowInApi,
-  getWorkflowMetadataFromApi,
   type WorkflowRecord,
 } from '@/lib/workflowApi'
 
 function WorkflowCreate() {
   const navigate = useNavigate()
   const [workflow, setWorkflow] = useState<WorkflowRecord>(createEmptyGeneralWorkflow)
-  const [allowedStepTypes, setAllowedStepTypes] = useState<string[]>([
-    'MOVE',
-    'WAIT',
-    'NOTIFY',
-    'CAPTURE_IMAGE',
-    'END',
-  ])
   const [endpoints, setEndpoints] = useState<EndpointRecord[]>([])
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(() => {
     const { nodes } = extractStudioNodes(workflow)
     return nodes[0]?.key ?? null
   })
   const [viewMode, setViewMode] = useState<'studio' | 'json'>('studio')
+  const [jsonDraft, setJsonDraft] = useState('')
+  const [jsonError, setJsonError] = useState<string | null>(null)
+  const jsonLineNumbersRef = useRef<HTMLDivElement>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    void getWorkflowMetadataFromApi()
-      .then((meta) => {
-        if (meta.customAllowedStepTypes?.length) {
-          setAllowedStepTypes(meta.customAllowedStepTypes)
-        }
-      })
-      .catch(() => {
-        /* Fallback defaults already set */
-      })
-
     void shelfApi
       .listEndpoints()
       .then((list) => setEndpoints(Array.isArray(list) ? list.filter((e) => e.isActive) : []))
@@ -82,6 +69,7 @@ function WorkflowCreate() {
   }
 
   const handleRemoveStep = (key: string) => {
+    if (studio.nodes.find((node) => node.key === key)?.type === 'END') return
     const next = removeStepFromWorkflow(workflow, key)
     setWorkflow(next)
     const { nodes } = extractStudioNodes(next)
@@ -102,15 +90,56 @@ function WorkflowCreate() {
     setWorkflow((curr) => updateStepTransitionsInWorkflow(curr, selectedNode.key, patch))
   }
 
+  const handleChangeStepNumber = (stepNumber: number) => {
+    if (!selectedNode) return
+    setWorkflow((curr) => updateStepNumberInWorkflow(curr, selectedNode.key, stepNumber))
+  }
+
+  const handleChangeViewMode = (nextMode: 'studio' | 'json') => {
+    if (nextMode === viewMode) return
+    if (nextMode === 'json') {
+      setJsonDraft(JSON.stringify(toWorkflowWritePayload(workflow), null, 2))
+      setJsonError(null)
+      setViewMode('json')
+      return
+    }
+
+    try {
+      const updatedWorkflow = parseWorkflowDefinition(jsonDraft, workflow)
+      setWorkflow(updatedWorkflow)
+      const { nodes } = extractStudioNodes(updatedWorkflow)
+      setSelectedNodeKey((current) =>
+        nodes.some((node) => node.key === current) ? current : nodes[0]?.key ?? null,
+      )
+      setJsonError(null)
+      setError(null)
+      setViewMode('studio')
+    } catch (cause) {
+      setJsonError(cause instanceof Error ? cause.message : 'Không thể đọc JSON quy trình.')
+    }
+  }
+
   const handleCreate = async () => {
-    if (!workflow.name.trim()) {
+    let workflowToCreate = workflow
+    if (viewMode === 'json') {
+      try {
+        workflowToCreate = parseWorkflowDefinition(jsonDraft, workflow)
+        setWorkflow(workflowToCreate)
+        setJsonError(null)
+      } catch (cause) {
+        setJsonError(cause instanceof Error ? cause.message : 'Không thể đọc JSON quy trình.')
+        return
+      }
+    }
+
+    if (!workflowToCreate.name.trim()) {
       setError('Vui lòng nhập tên quy trình trước khi lưu.')
       return
     }
     setSaving(true)
     setError(null)
     try {
-      const created = await createWorkflowInApi(toWorkflowWritePayload(workflow))
+      const created = await createWorkflowInApi(toWorkflowWritePayload(workflowToCreate))
       navigate(`/workflows/${created.id}`)
     } catch (cause) {
       setError(apiErrorMessage(cause, 'Không thể tạo quy trình mới.'))
@@ -136,7 +165,7 @@ function WorkflowCreate() {
             <div className="inline-flex border border-[#d7d9e2] bg-white p-0.5">
               <button
                 type="button"
-                onClick={() => setViewMode('studio')}
+                onClick={() => handleChangeViewMode('studio')}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition ${
                   viewMode === 'studio'
                     ? 'bg-primary text-white'
@@ -148,7 +177,7 @@ function WorkflowCreate() {
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode('json')}
+                onClick={() => handleChangeViewMode('json')}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition ${
                   viewMode === 'json'
                     ? 'bg-primary text-white'
@@ -234,7 +263,7 @@ function WorkflowCreate() {
         {viewMode === 'studio' ? (
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-[260px_minmax(0,1fr)_380px]">
             <WorkflowStepPalette
-              allowedStepTypes={allowedStepTypes}
+              allowedStepTypes={['MOVE', 'WAIT', 'NOTIFY']}
               onAddStep={(type) => handleAddOrDropStep(type)}
             />
             <WorkflowStateGraph
@@ -242,7 +271,9 @@ function WorkflowCreate() {
               edges={studio.edges}
               selectedKey={selectedNode?.key ?? null}
               onSelectNode={setSelectedNodeKey}
+              showStepNumbers
               editable
+              preventEndRemoval
               onDropStep={handleAddOrDropStep}
               onMoveStep={handleMoveStep}
               onRemoveStep={handleRemoveStep}
@@ -253,20 +284,67 @@ function WorkflowCreate() {
               node={selectedNode}
               endpoints={endpoints}
               allStepIds={allStepIds}
+              onChangeStepNumber={handleChangeStepNumber}
+              allowMoveTargetModeSelection
               onChangeNode={handleChangeNode}
               onChangeTransitions={handleChangeTransitions}
               onRemoveNode={
-                selectedNode && studio.nodes.length > 1
+                selectedNode && selectedNode.type !== 'END' && studio.nodes.length > 1
                   ? () => handleRemoveStep(selectedNode.key)
                   : undefined
               }
             />
           </div>
         ) : (
-          <div className="rounded-lg border border-[#d9dce5] bg-[#0f172a] p-4">
-            <pre className="max-h-[600px] overflow-auto font-mono text-xs leading-6 text-[#e2e8f0]">
-              {JSON.stringify(toWorkflowWritePayload(workflow), null, 2)}
-            </pre>
+          <div className="space-y-3 rounded-lg border border-[#d9dce5] bg-[#0f172a] p-4">
+            {jsonError && (
+              <div
+                role="alert"
+                className="rounded-md border border-[#f5c2c7] bg-[#f8d7da] px-4 py-3 text-sm text-[#842029]"
+              >
+                <p className="font-semibold">JSON có vấn đề, hãy chỉnh sửa trước.</p>
+                <p className="mt-1">{jsonError}</p>
+              </div>
+            )}
+            <div className="flex overflow-hidden rounded-md border border-[#334155] focus-within:border-primary">
+              <div
+                ref={jsonLineNumbersRef}
+                aria-hidden="true"
+                className="h-[600px] w-12 shrink-0 overflow-hidden border-r border-[#334155] bg-[#111c2f] px-2 py-3 text-right font-mono text-xs leading-6 text-[#64748b]"
+              >
+                {jsonDraft.split('\n').map((_, index) => (
+                  <div key={index}>{index + 1}</div>
+                ))}
+              </div>
+              <textarea
+                aria-label="JSON Definition"
+                spellCheck={false}
+                wrap="off"
+                value={jsonDraft}
+                onScroll={(event) => {
+                  if (jsonLineNumbersRef.current) {
+                    jsonLineNumbersRef.current.scrollTop = event.currentTarget.scrollTop
+                  }
+                }}
+                onChange={(event) => {
+                  const nextJson = event.target.value
+                  setJsonDraft(nextJson)
+                  if (jsonError) {
+                    try {
+                      parseWorkflowDefinition(nextJson, workflow)
+                      setJsonError(null)
+                    } catch (cause) {
+                      setJsonError(
+                        cause instanceof Error
+                          ? cause.message
+                          : 'JSON không hợp lệ.',
+                      )
+                    }
+                  }
+                }}
+                className="h-[600px] min-w-0 flex-1 overflow-auto whitespace-pre bg-[#0f172a] px-3 py-3 font-mono text-xs leading-6 text-[#e2e8f0] outline-none"
+              />
+            </div>
           </div>
         )}
       </div>

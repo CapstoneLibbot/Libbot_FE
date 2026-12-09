@@ -24,6 +24,8 @@ type WorkflowStateGraphProps = {
   selectedKey: string | null
   onSelectNode: (key: string) => void
   editable?: boolean
+  showStepNumbers?: boolean
+  preventEndRemoval?: boolean
   onDropStep?: (stepType: string, insertIndex?: number) => void
   onMoveStep?: (key: string, direction: 'up' | 'down') => void
   onRemoveStep?: (key: string) => void
@@ -158,8 +160,7 @@ function getNodePreview(node: WorkflowStudioNode): string {
   const p = node.params
   if (node.type === 'MOVE') {
     const speed = typeof p.speed_mode === 'string' ? p.speed_mode : 'SLOW_GUIDE'
-    const timeout = typeof p.timeout_sec === 'number' ? `${p.timeout_sec}s` : '180s'
-    return `Tốc độ ${speed} · Timeout ${timeout}`
+    return `Tốc độ ${speed}`
   }
   if (node.type === 'NOTIFY') {
     const content = typeof p.content === 'string' ? p.content : typeof p.message === 'string' ? p.message : ''
@@ -188,6 +189,8 @@ export function WorkflowStateGraph({
   selectedKey,
   onSelectNode,
   editable = false,
+  showStepNumbers = false,
+  preventEndRemoval = false,
   onDropStep,
   onMoveStep,
   onRemoveStep,
@@ -434,9 +437,18 @@ export function WorkflowStateGraph({
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[11px] font-bold text-[#475569]">
-                          {node.stepId}
-                        </span>
+                        {showStepNumbers ? (
+                          <span
+                            aria-label={`Bước ${node.stepSequence}`}
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary"
+                          >
+                            {node.stepSequence}
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[11px] font-bold text-[#475569]">
+                            {node.stepId}
+                          </span>
+                        )}
                         <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${style.badgeBg} ${style.badgeText}`}>
                           {style.label}
                         </span>
@@ -481,7 +493,7 @@ export function WorkflowStateGraph({
                           </button>
                         </>
                       )}
-                      {onRemoveStep && nodes.length > 1 && (
+                      {onRemoveStep && nodes.length > 1 && !(preventEndRemoval && node.type === 'END') && (
                         <button
                           type="button"
                           onClick={(e) => {
