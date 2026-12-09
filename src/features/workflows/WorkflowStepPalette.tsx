@@ -43,14 +43,6 @@ const PALETTE_ITEMS: StepPaletteItem[] = [
     Icon: Volume2,
   },
   {
-    type: 'OPEN_CAMERA',
-    label: 'Mở camera (OPEN_CAMERA)',
-    description: 'Khởi động luồng camera trên robot',
-    iconBg: 'bg-[#ecfdf5]',
-    iconColor: 'text-[#059669]',
-    Icon: Camera,
-  },
-  {
     type: 'CAPTURE_IMAGE',
     label: 'Chụp ảnh (CAPTURE_IMAGE)',
     description: 'Chụp và lưu ảnh từ camera robot',

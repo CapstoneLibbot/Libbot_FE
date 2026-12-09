@@ -33,7 +33,7 @@ import type { LiveOccupancyGrid, RobotRuntime, SavedMap } from '@/features/maps/
 import { extractStudioNodes, type WorkflowStudioNode } from '@/features/workflows/workflowGraphModel'
 import { WorkflowStateGraph } from '@/features/workflows/WorkflowStateGraph'
 import type { WorkflowRecord } from '@/lib/workflowApi'
-import { WORKFLOW_TYPE_LABELS, type WorkflowType } from '@/types/workflow'
+import { getWorkflowTypeLabel } from '@/types/workflow'
 import BookshelfInventoryJobCreate from './BookshelfInventoryJobCreate'
 import LibraryPatrolJobCreate from './LibraryPatrolJobCreate'
 
@@ -514,7 +514,7 @@ function TaskCreate() {
   }
 
   const wfTypeLabel = selectedWorkflow
-    ? WORKFLOW_TYPE_LABELS[selectedWorkflow.type as WorkflowType] ?? selectedWorkflow.type
+    ? getWorkflowTypeLabel(selectedWorkflow.type, selectedWorkflow.code)
     : ''
 
   const selectedEndpointIdOnMap = activePickingStep
@@ -614,7 +614,7 @@ function TaskCreate() {
                   )}
                   {workflows.map((wf) => (
                     <option key={wf.id} value={wf.id}>
-                      {wf.name} ({WORKFLOW_TYPE_LABELS[wf.type as WorkflowType] ?? wf.type})
+                      {wf.name} ({getWorkflowTypeLabel(wf.type, wf.code)})
                     </option>
                   ))}
                 </select>
@@ -633,7 +633,7 @@ function TaskCreate() {
                   </div>
                 )}
 
-                {selectedWorkflow?.type.toUpperCase() === 'BOOKSHELF_INVENTORY' && (
+                {(selectedWorkflow?.code ?? selectedWorkflow?.type)?.toUpperCase() === 'BOOKSHELF_INVENTORY' && (
                   <button
                     type="button"
                     onClick={() => setMode('inventory')}
@@ -644,7 +644,7 @@ function TaskCreate() {
                   </button>
                 )}
 
-                {selectedWorkflow?.type.toUpperCase() === 'LIBRARY_PATROL' && (
+                {(selectedWorkflow?.code ?? selectedWorkflow?.type)?.toUpperCase() === 'LIBRARY_PATROL' && (
                   <button
                     type="button"
                     onClick={() => setMode('patrol')}

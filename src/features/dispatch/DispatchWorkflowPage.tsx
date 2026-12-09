@@ -834,7 +834,8 @@ export default function DispatchWorkflowPage() {
               setSelectedBookId('')
               setSelectedBookItemId('')
               setSelectedFacilityId('')
-              setScopeType(event.target.value && workflows.find((workflow) => workflow.id === event.target.value)?.type.toUpperCase() === 'BOOKSHELF_INVENTORY' ? 'SHELVES' : 'ENDPOINTS')
+              const chosenWf = event.target.value ? workflows.find((workflow) => workflow.id === event.target.value) : undefined
+              setScopeType((chosenWf?.code ?? chosenWf?.type ?? '').toUpperCase() === 'BOOKSHELF_INVENTORY' ? 'SHELVES' : 'ENDPOINTS')
               setError('')
             }} className={`${fieldClass} mt-3`}>
               {workflows.length === 0 && <option value="">Không có quy trình đang hoạt động</option>}

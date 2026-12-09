@@ -270,8 +270,6 @@ function defaultStepTitle(stepType: string): string {
       return 'Chờ theo thời gian'
     case 'NOTIFY':
       return 'Phát thông báo'
-    case 'OPEN_CAMERA':
-      return 'Mở camera'
     case 'CAPTURE_IMAGE':
       return 'Chụp ảnh'
     case 'END':
@@ -299,13 +297,10 @@ function defaultStepParams(stepType: string): Record<string, unknown> {
     case 'NOTIFY':
       return {
         channel: 'SPEAKER_TTS',
-        message_type: 'INFO',
         content: 'Thông báo từ LiBot.',
       }
-    case 'OPEN_CAMERA':
-      return { fps: 10 }
     case 'CAPTURE_IMAGE':
-      return { filename_prefix: 'capture' }
+      return {}
     case 'END':
       return { result_status: 'SUCCEEDED', message: 'Hoàn thành quy trình.' }
     default:
@@ -344,10 +339,21 @@ function relinkSequentialTransitions(steps: WorkflowStepRecord[]): WorkflowStepR
   })
 }
 
+function createLocalUuid(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16)
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
+
 export function createEmptyGeneralWorkflow(): WorkflowRecord {
-  const taskId = crypto.randomUUID()
-  const s1Id = crypto.randomUUID()
-  const s2Id = crypto.randomUUID()
+  const taskId = createLocalUuid()
+  const s1Id = createLocalUuid()
+  const s2Id = createLocalUuid()
   return {
     id: 'new',
     name: '',
@@ -406,7 +412,7 @@ export function addStepToWorkflow(
 ): { workflow: WorkflowRecord; newNodeKey: string } {
   const stepType = rawStepType.trim().toUpperCase()
   const primaryTask = workflow.tasks[0] ?? {
-    id: crypto.randomUUID(),
+    id: createLocalUuid(),
     sequence: 1,
     name: 'CUSTOM_FLOW',
     description: '',
@@ -418,7 +424,7 @@ export function addStepToWorkflow(
   )
   const stepId = nextStepId(existingIds)
   const stepTitle = defaultStepTitle(stepType)
-  const newStepUid = crypto.randomUUID()
+  const newStepUid = createLocalUuid()
 
   const newStep: WorkflowStepRecord = {
     id: newStepUid,

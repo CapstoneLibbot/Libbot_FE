@@ -145,13 +145,13 @@ function Login() {
 
             <form className="login-form" onSubmit={handleSubmit}>
               <label className="login-field">
-                <span>Tên đăng nhập</span>
+                <span>Tên đăng nhập hoặc email</span>
                 <span className="login-input-wrap">
                   <UserRound size={18} aria-hidden="true" />
                   <input
                     autoComplete="username"
                     name="username"
-                    placeholder="Nhập tên đăng nhập"
+                    placeholder="Nhập tên đăng nhập hoặc email"
                     required
                     value={username}
                     onChange={(event) => setUsername(event.target.value)}

@@ -64,7 +64,9 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
         const [allWorkflows, allRuntimes] = await Promise.all([getDispatchWorkflows(), getRobotRuntimes()])
         if (!active) return
         setRuntimes(allRuntimes)
-        const inventoryWorkflows = allWorkflows.filter((item) => item.isActive && item.type.toUpperCase() === 'BOOKSHELF_INVENTORY')
+        const inventoryWorkflows = allWorkflows.filter(
+          (item) => item.isActive && (item.code ?? item.type).toUpperCase() === 'BOOKSHELF_INVENTORY',
+        )
         if (inventoryWorkflows.length > 1) {
           setWorkflowError('Lỗi cấu hình: có nhiều hơn một quy trình BOOKSHELF_INVENTORY đang hoạt động. Hãy chỉ giữ lại một quy trình.')
           return
