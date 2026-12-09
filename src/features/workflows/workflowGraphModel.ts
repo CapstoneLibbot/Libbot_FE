@@ -339,10 +339,21 @@ function relinkSequentialTransitions(steps: WorkflowStepRecord[]): WorkflowStepR
   })
 }
 
+function createLocalUuid(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16)
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
+
 export function createEmptyGeneralWorkflow(): WorkflowRecord {
-  const taskId = crypto.randomUUID()
-  const s1Id = crypto.randomUUID()
-  const s2Id = crypto.randomUUID()
+  const taskId = createLocalUuid()
+  const s1Id = createLocalUuid()
+  const s2Id = createLocalUuid()
   return {
     id: 'new',
     name: '',
@@ -401,7 +412,7 @@ export function addStepToWorkflow(
 ): { workflow: WorkflowRecord; newNodeKey: string } {
   const stepType = rawStepType.trim().toUpperCase()
   const primaryTask = workflow.tasks[0] ?? {
-    id: crypto.randomUUID(),
+    id: createLocalUuid(),
     sequence: 1,
     name: 'CUSTOM_FLOW',
     description: '',
@@ -413,7 +424,7 @@ export function addStepToWorkflow(
   )
   const stepId = nextStepId(existingIds)
   const stepTitle = defaultStepTitle(stepType)
-  const newStepUid = crypto.randomUUID()
+  const newStepUid = createLocalUuid()
 
   const newStep: WorkflowStepRecord = {
     id: newStepUid,
