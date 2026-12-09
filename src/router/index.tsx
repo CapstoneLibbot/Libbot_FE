@@ -30,6 +30,8 @@ import CategoryDetail from '../pages/categories/CategoryDetail'
 import BookItemDetail from '../pages/book-items/BookItemDetail'
 import InventoryPage from '../pages/inventory/InventoryPage'
 import InventoryResultsPage from '../pages/inventory/InventoryResultsPage'
+import ReportsPage from '../pages/reports/ReportsPage'
+import ReportDetailPage from '../pages/reports/ReportDetailPage'
 import ShelfCameraTest from '../pages/camera/ShelfCameraTest'
 import TaskCreate from '../pages/tasks/TaskCreate'
 import TaskDetail from '../pages/tasks/TaskDetail'
@@ -322,8 +324,13 @@ function AppRouter() {
           />
 
           <Route
+            path="/reports/:reportType/:reportId"
+            element={<ReportDetailPage />}
+          />
+
+          <Route
             path="/reports"
-            element={<PlaceholderPage title="Báo cáo" />}
+            element={<ReportsPage />}
           />
 
           <Route
