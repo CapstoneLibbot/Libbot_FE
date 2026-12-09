@@ -101,7 +101,7 @@ function FloorList() {
               <Layers3 className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-[#17181c]">Các lầu</h1>
+              <h1 className="text-2xl font-bold tracking-tight text-[#17181c]">Danh sách các lầu</h1>
               <p className="mt-0.5 text-sm text-[#596174]">
                 Quản lý các lầu thư viện và trạng thái hoạt động.
               </p>

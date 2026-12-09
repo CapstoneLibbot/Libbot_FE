@@ -25,7 +25,7 @@ export default function ReceiptDetail() {
         setIsLoading(false)
       })
       .catch((err) => {
-        setError(err?.message || 'Không thể tải thông tin phiếu nhập.')
+        setError(err?.message || 'Không thể tải thông tin phiếu sách.')
         setIsLoading(false)
       })
   }, [id])
@@ -33,7 +33,7 @@ export default function ReceiptDetail() {
   if (isLoading) {
     return (
       <div className="flex h-64 items-center justify-center text-sm text-slate-500">
-        Đang tải thông tin phiếu nhập...
+        Đang tải thông tin phiếu sách...
       </div>
     )
   }
@@ -41,9 +41,9 @@ export default function ReceiptDetail() {
   if (error || !receipt) {
     return (
       <div className="p-8 text-center">
-        <h2 className="text-xl font-bold text-slate-900">Không tìm thấy phiếu nhập</h2>
+        <h2 className="text-xl font-bold text-slate-900">Không tìm thấy phiếu sách</h2>
         <p className="mt-1 text-sm text-slate-500">
-          {error || 'Không thể tải phiếu nhập được yêu cầu.'}
+          {error || 'Không thể tải phiếu sách được yêu cầu.'}
         </p>
         <button
           onClick={() => navigate(-1)}

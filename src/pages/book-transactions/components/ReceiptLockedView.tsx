@@ -162,9 +162,9 @@ export default function ReceiptLockedView({ receipt, onUpdate }: ReceiptLockedVi
           </button>
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <span>Giao dịch sách</span>
+              <span>Mượn trả sách</span>
               <span>/</span>
-              <span>Phiếu nhập sách</span>
+              <span>Phiếu sách</span>
               <span>/</span>
               <span className="text-primary font-mono">{receipt.code || receipt.id.slice(0, 8).toUpperCase()}</span>
             </div>
@@ -212,7 +212,7 @@ export default function ReceiptLockedView({ receipt, onUpdate }: ReceiptLockedVi
                 onClick={() => handleUpdateStatus('APPROVED')}
                 className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 shadow-xs transition-colors"
               >
-                Duyệt phiếu nhập
+                Duyệt phiếu trả
               </button>
             </>
           )}
@@ -225,7 +225,7 @@ export default function ReceiptLockedView({ receipt, onUpdate }: ReceiptLockedVi
                 onClick={() => handleUpdateStatus('CANCELLED')}
                 className="rounded-lg border border-rose-200 bg-white px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
               >
-                Hủy phiếu nhập
+                Hủy phiếu trả
               </button>
               <button
                 type="button"
@@ -249,7 +249,7 @@ export default function ReceiptLockedView({ receipt, onUpdate }: ReceiptLockedVi
           {receipt.status === 'CANCELLED' && (
             <span className="inline-flex items-center gap-1.5 rounded-lg bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 border border-rose-200">
               <XCircle className="h-4 w-4 text-rose-600" />
-              Phiếu nhập đã hủy
+              Phiếu trả đã hủy
             </span>
           )}
         </div>
@@ -266,7 +266,7 @@ export default function ReceiptLockedView({ receipt, onUpdate }: ReceiptLockedVi
       {receipt.status !== 'CANCELLED' && (
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-4">
-            Tiến trình phiếu nhập
+            Tiến trình phiếu trả
           </p>
           <div className="flex items-center justify-between">
             {steps.map((step, idx) => {
@@ -348,7 +348,7 @@ export default function ReceiptLockedView({ receipt, onUpdate }: ReceiptLockedVi
           <div>
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <BookOpen className="h-4 w-4 text-primary" />
-              Đầu sách trong phiếu nhập
+              Đầu sách trong phiếu trả
               <span className="text-xs font-normal text-slate-500">
                 ({groupedBookTitles.length} đầu sách • {receipt.total} bản)
               </span>

@@ -153,14 +153,14 @@ export default function IssueCreate() {
           </button>
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <span>Giao dịch sách</span>
+              <span>Mượn trả sách</span>
               <span>/</span>
-              <span>Phiếu xuất sách</span>
+              <span>Phiếu mượn sách</span>
               <span>/</span>
-              <span className="text-primary">Tạo phiếu xuất</span>
+              <span className="text-primary">Tạo phiếu mượn</span>
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Create Book Issue
+              Tạo phiếu mượn sách
             </h1>
           </div>
         </div>
@@ -189,7 +189,7 @@ export default function IssueCreate() {
             className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:opacity-50 transition-colors"
           >
             <Check className="h-4 w-4" />
-            {isSubmitting ? 'Submitting...' : 'Submit Book Issue'}
+            {isSubmitting ? 'Đang tạo...' : 'Tạo phiếu mượn sách'}
           </button>
         </div>
       </div>
@@ -206,7 +206,7 @@ export default function IssueCreate() {
         {/* Left Column: Issue Metadata */}
         <div className="space-y-6 lg:col-span-4">
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-base font-bold text-slate-900">Thông tin phiếu xuất</h2>
+            <h2 className="text-base font-bold text-slate-900">Thông tin phiếu mượn</h2>
             <p className="mt-0.5 text-xs text-slate-500">
               Select transaction type and date.
             </p>
@@ -286,7 +286,7 @@ export default function IssueCreate() {
             <h3 className="text-sm font-bold text-slate-900">Tóm tắt</h3>
             <div className="mt-3 divide-y divide-slate-100 text-xs">
               <div className="flex justify-between py-2 text-slate-600">
-                <span>Loại phiếu xuất:</span>
+                <span>Loại phiếu mượn:</span>
                 <span className="font-semibold text-slate-900">
                   {issueType === 'BORROW_LOAN' ? 'Borrow Loan' : 'Disposal'}
                 </span>

@@ -25,7 +25,7 @@ export default function IssueDetail() {
         setIsLoading(false)
       })
       .catch((err) => {
-        setError(err?.message || 'Không thể tải thông tin phiếu xuất.')
+        setError(err?.message || 'Không thể tải thông tin phiếu mượn.')
         setIsLoading(false)
       })
   }, [id])
@@ -33,7 +33,7 @@ export default function IssueDetail() {
   if (isLoading) {
     return (
       <div className="flex h-64 items-center justify-center text-sm text-slate-500">
-        Đang tải thông tin phiếu xuất...
+        Đang tải thông tin phiếu mượn...
       </div>
     )
   }
@@ -41,9 +41,9 @@ export default function IssueDetail() {
   if (error || !issue) {
     return (
       <div className="p-8 text-center">
-        <h2 className="text-xl font-bold text-slate-900">Không tìm thấy phiếu xuất</h2>
+        <h2 className="text-xl font-bold text-slate-900">Không tìm thấy phiếu mượn</h2>
         <p className="mt-1 text-sm text-slate-500">
-          {error || 'Không thể tải phiếu xuất được yêu cầu.'}
+          {error || 'Không thể tải phiếu mượn được yêu cầu.'}
         </p>
         <button
           onClick={() => navigate(-1)}

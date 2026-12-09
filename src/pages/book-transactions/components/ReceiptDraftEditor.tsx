@@ -362,9 +362,9 @@ export default function ReceiptDraftEditor({ receipt, onUpdate }: ReceiptDraftEd
           </button>
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <span>Giao dịch sách</span>
+              <span>Mượn trả sách</span>
               <span>/</span>
-              <span>Phiếu nhập sách</span>
+              <span>Phiếu sách</span>
               <span>/</span>
               <span className="text-primary font-mono">{receipt.code || receipt.id.slice(0, 8).toUpperCase()}</span>
             </div>
@@ -469,7 +469,7 @@ export default function ReceiptDraftEditor({ receipt, onUpdate }: ReceiptDraftEd
         {/* Left Column: Receipt Metadata */}
         <div className="space-y-6 lg:col-span-4">
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-base font-bold text-slate-900">Thông tin phiếu nhập</h2>
+            <h2 className="text-base font-bold text-slate-900">Thông tin phiếu trả</h2>
             <p className="mt-0.5 text-xs text-slate-500">
               Select receipt type and received date.
             </p>
@@ -545,7 +545,7 @@ export default function ReceiptDraftEditor({ receipt, onUpdate }: ReceiptDraftEd
             <h2 className="text-sm font-bold text-slate-900">Tóm tắt</h2>
             <div className="mt-3 divide-y divide-slate-100 text-xs">
               <div className="flex justify-between py-2 text-slate-600">
-                <span>Loại phiếu nhập:</span>
+                <span>Loại phiếu:</span>
                 <span className="font-semibold text-slate-900">
                   {receiptType === 'NEW_ACQUISITION' ? 'New Acquisition' : 'Borrow Return'}
                 </span>

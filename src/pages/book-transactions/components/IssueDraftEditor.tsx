@@ -240,9 +240,9 @@ export default function IssueDraftEditor({ issue, onUpdate }: IssueDraftEditorPr
           </button>
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <span>Giao dịch sách</span>
+              <span>Mượn trả sách</span>
               <span>/</span>
-              <span>Phiếu xuất sách</span>
+              <span>Phiếu mượn sách</span>
               <span>/</span>
               <span className="font-mono text-primary">
                 {issue.code || issue.id.slice(0, 8).toUpperCase()}
@@ -308,7 +308,7 @@ export default function IssueDraftEditor({ issue, onUpdate }: IssueDraftEditorPr
         <div className="flex-1">
           <p className="font-semibold text-amber-950">Đang chỉnh sửa bản nháp</p>
           <p className="mt-0.5 text-amber-800">
-            Phiếu xuất sách hiện ở trạng thái <strong>BẢN NHÁP</strong>. Số lượng tồn kho
+            Phiếu mượn sách hiện ở trạng thái <strong>BẢN NHÁP</strong>. Số lượng tồn kho
             chưa được cập nhật. Bạn có thể quét mã vạch mới, xóa bản sách đã thêm nhầm hoặc cập nhật
             thông tin trước khi gửi quản lý phê duyệt.
           </p>

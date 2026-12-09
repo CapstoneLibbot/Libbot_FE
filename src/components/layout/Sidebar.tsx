@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowLeftRight,
   BookOpen,
+  Bot,
   ClipboardList,
   FileBarChart,
   Map,
@@ -22,6 +23,11 @@ import {
 } from '@/services/http/authTokens'
 
 const menuItems = [
+  {
+    label: 'LibBot',
+    icon: Bot,
+    path: '/libbot',
+  },
   {
     label: 'Quản lý tài khoản',
     icon: UsersRound,
@@ -78,7 +84,7 @@ const menuItems = [
     path: '/book-categories',
   },
   {
-    label: 'Giao dịch sách',
+    label: 'Mượn trả sách',
     icon: ArrowLeftRight,
     path: '/book-transactions',
   },

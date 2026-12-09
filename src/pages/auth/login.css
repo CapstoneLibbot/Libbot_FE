@@ -31,7 +31,7 @@
   flex-direction: column;
   justify-content: space-between;
   overflow: hidden;
-  padding: 42px 44px 38px;
+  padding: 36px 40px 32px;
   color: #fff;
   background:
     linear-gradient(145deg, rgb(8 35 82 / 96%), rgb(7 75 153 / 96%) 58%, rgb(7 115 174 / 96%)),
@@ -42,8 +42,8 @@
   position: relative;
   z-index: 1;
   display: grid;
-  width: 202px;
-  height: 128px;
+  width: 250px;
+  height: 158px;
   place-items: center;
   overflow: hidden;
   border: 1px solid rgb(255 255 255 / 72%);
@@ -76,7 +76,7 @@
 
 .login-intro-copy {
   margin: auto 0;
-  padding: 70px 0 54px;
+  padding: 42px 0 34px;
 }
 
 .login-eyebrow,
@@ -113,18 +113,23 @@
 .login-highlight {
   display: flex;
   align-items: center;
-  gap: 13px;
-  padding: 16px;
+  gap: 11px;
+  padding: 10px 12px;
   border: 1px solid rgb(255 255 255 / 15%);
-  border-radius: 15px;
+  border-radius: 13px;
   background: rgb(255 255 255 / 8%);
   backdrop-filter: blur(10px);
 }
 
+.login-highlights {
+  display: grid;
+  gap: 8px;
+}
+
 .login-highlight-icon {
   display: grid;
-  width: 42px;
-  height: 42px;
+  width: 36px;
+  height: 36px;
   flex: 0 0 auto;
   place-items: center;
   border-radius: 12px;
@@ -138,14 +143,14 @@
 }
 
 .login-highlight strong {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 650;
 }
 
 .login-highlight span {
   margin-top: 5px;
   color: rgb(232 243 255 / 68%);
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .login-orbit,
@@ -419,8 +424,8 @@
 
   .login-mobile-brand {
     display: block;
-    width: 148px;
-    height: 92px;
+    width: 176px;
+    height: 110px;
     margin-bottom: 30px;
   }
 

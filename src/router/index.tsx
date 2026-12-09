@@ -21,6 +21,7 @@ import FloorDetail from '../pages/floors/FloorDetail'
 import ListMap from '../pages/maps/ListMap'
 import CreateMap from '../pages/maps/CreateMap'
 import RobotMapDetail from '../pages/maps/RobotMapDetail'
+import LibBotMonitorPage from '../pages/maps/LibBotMonitorPage'
 import ShelfDetail from '../pages/shelves/ShelfDetail'
 import ShelfList from '../pages/shelves/ShelfList'
 import BookList from '../pages/books/BookList'
@@ -89,6 +90,10 @@ function LoginRoute() {
   return <Login />
 }
 
+function RootRoute() {
+  return <Navigate to={getAccessToken() ? '/libbot' : '/login'} replace />
+}
+
 function AccountListRoute() {
   if (!isAdminRole(getAuthSession()?.role ?? null)) {
     return <Navigate to="/maps" replace />
@@ -108,7 +113,7 @@ function AppRouter() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginRoute />} />
-        <Route path="/" element={<Navigate to="/login" replace />} />
+        <Route path="/" element={<RootRoute />} />
 
         <Route element={<AppLayout />}>
           <Route path="/accounts" element={<AccountListRoute />} />
@@ -119,6 +124,8 @@ function AppRouter() {
             path="/maps"
             element={<ListMap />}
           />
+
+          <Route path="/libbot" element={<LibBotMonitorPage />} />
 
           <Route
             path="/maps/create"

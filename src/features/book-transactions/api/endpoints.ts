@@ -8,6 +8,8 @@ export const BOOK_TRANSACTION_ENDPOINTS = {
   ISSUE_BY_ID: (id: string) => `/book-issues/${id}`,
   ISSUE_STATUS: (id: string) => `/book-issues/${id}/status`,
   ISSUE_COMPLETE: (id: string) => `/book-issues/${id}/complete`,
+
+  LOANS: '/book-loans',
 }
 
 // Backward-compatibility alias

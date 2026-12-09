@@ -1,19 +1,19 @@
 import { useState, type FormEvent } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import {
   ArrowRight,
+  Bot,
   Eye,
   EyeOff,
   LockKeyhole,
-  ShieldCheck,
+  Route,
+  ScanSearch,
   Sparkles,
   UserRound,
 } from 'lucide-react'
 
 import { httpClient } from '@/services/http/client'
 import {
-  getAuthSession,
-  isAdminRole,
   storeAuthenticatedUsername,
   storeTokenPair,
 } from '@/services/http/authTokens'
@@ -26,7 +26,6 @@ interface LoginResponse {
 
 function Login() {
   const navigate = useNavigate()
-  const location = useLocation()
   const [username, setUsername] = useState(
     () => localStorage.getItem('libbot_username') ?? '',
   )
@@ -60,24 +59,7 @@ function Login() {
       } else {
         localStorage.removeItem('libbot_username')
       }
-      const from = (
-        location.state as {
-          from?: { pathname?: string; search?: string; hash?: string }
-        } | null
-      )?.from
-      const session = getAuthSession()
-      const requestedPath = from?.pathname ?? ''
-      const requestedAccountId = requestedPath.match(/^\/accounts\/([^/]+)$/)?.[1]
-      const canReturnToRequestedPath = Boolean(from) && (
-        isAdminRole(session?.role ?? null)
-        || (!requestedPath.startsWith('/accounts'))
-        || (requestedAccountId !== undefined
-          && decodeURIComponent(requestedAccountId) === session?.id)
-      )
-      const destination = canReturnToRequestedPath
-        ? `${from?.pathname ?? '/'}${from?.search ?? ''}${from?.hash ?? ''}`
-        : isAdminRole(session?.role ?? null) ? '/accounts' : '/maps'
-      navigate(destination, { replace: true })
+      navigate('/libbot', { replace: true })
     } catch (error) {
       setErrorMessage(
         error instanceof Error
@@ -103,26 +85,46 @@ function Login() {
           <div className="login-intro-copy">
             <span className="login-eyebrow">
               <Sparkles size={14} />
-              THƯ VIỆN THÔNG MINH
+              ROBOT PHỤC VỤ THƯ VIỆN
             </span>
             <h1>
-              Kết nối tri thức,
+              Robot hỗ trợ thủ thư
               <br />
-              <span>bắt đầu từ đây.</span>
+              <span>kiểm kê và tuần tra.</span>
             </h1>
             <p>
-              Quản lý thư viện dễ dàng hơn với LibBot — người bạn đồng hành
-              thông minh của mọi thủ thư.
+              LibBot hỗ trợ tuần tra và kiểm kê sách, để thủ thư có thêm thời
+              gian tập trung phục vụ bạn đọc.
             </p>
           </div>
 
-          <div className="login-highlight">
-            <div className="login-highlight-icon">
-              <ShieldCheck size={20} />
+          <div className="login-highlights">
+            <div className="login-highlight">
+              <div className="login-highlight-icon">
+                <Bot size={18} />
+              </div>
+              <div>
+                <strong>Quản lý robot thư viện</strong>
+                <span>Theo dõi trạng thái và hoạt động của LibBot</span>
+              </div>
             </div>
-            <div>
-              <strong>Không gian làm việc an toàn</strong>
-              <span>Dành riêng cho đội ngũ thư viện của bạn</span>
+            <div className="login-highlight">
+              <div className="login-highlight-icon">
+                <Route size={18} />
+              </div>
+              <div>
+                <strong>Robot tuần tra thư viện</strong>
+                <span>Hỗ trợ kiểm tra các khu vực và kệ sách</span>
+              </div>
+            </div>
+            <div className="login-highlight">
+              <div className="login-highlight-icon">
+                <ScanSearch size={18} />
+              </div>
+              <div>
+                <strong>Hỗ trợ kiểm kê sách</strong>
+                <span>Hỗ trợ kiểm kê các sách trên kệ</span>
+              </div>
             </div>
           </div>
 

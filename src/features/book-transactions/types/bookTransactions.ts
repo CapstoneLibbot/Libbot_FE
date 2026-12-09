@@ -192,3 +192,32 @@ export interface BookIssueListResponse {
   totalCount: number
   totalPages: number
 }
+
+export interface BookLoanItemRecord {
+  bookItemId: string
+  bookId: string
+  barcode: string
+  status: string
+  expectedShelfLevelId?: string | null
+  currentShelfLevelId?: string | null
+  note?: string | null
+}
+
+export interface BookLoanRecord {
+  id: string
+  issueType: string
+  status: string
+  issueDate: string
+  total: number
+  note?: string | null
+  items: BookLoanItemRecord[]
+  returnReceiptId?: string | null
+}
+
+export interface BookLoanListResponse {
+  items: BookLoanRecord[]
+  page: number
+  pageSize: number
+  totalCount: number
+  totalPages: number
+}

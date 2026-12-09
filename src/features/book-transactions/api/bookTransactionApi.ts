@@ -3,6 +3,7 @@ import { BOOK_TRANSACTION_ENDPOINTS } from './endpoints'
 import { mockBookTransactionService } from '../data/mockBookTransactionData'
 import type {
   BarcodeLookupResult,
+  BookLoanListResponse,
   BookIssueQuery,
   BookIssueRecord,
   BookIssueStatus,
@@ -76,6 +77,29 @@ function getApiErrorMessage(err: any): string {
 }
 
 export const bookTransactionApi = {
+  getBookLoans: async (
+    page = 1,
+    pageSize = 20,
+  ): Promise<BookLoanListResponse> => {
+    const response = await httpClient.get<BookLoanListResponse>(
+      BOOK_TRANSACTION_ENDPOINTS.LOANS,
+      { params: { page, pageSize } },
+    )
+
+    if (
+      !response ||
+      !Array.isArray(response.items) ||
+      typeof response.page !== 'number' ||
+      typeof response.pageSize !== 'number' ||
+      typeof response.totalCount !== 'number' ||
+      typeof response.totalPages !== 'number'
+    ) {
+      throw new Error('Dữ liệu danh sách mượn trả sách không hợp lệ.')
+    }
+
+    return response
+  },
+
   // --- Book Receipts ---
   getReceipts: async (query?: BookReceiptQuery): Promise<BookReceiptRecord[]> => {
     try {

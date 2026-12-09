@@ -313,7 +313,7 @@ export default function ReceiptCreate() {
           </button>
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <span>Giao dịch sách</span>
+              <span>Mượn trả sách</span>
               <span>/</span>
               <span>Phiếu nhập sách</span>
               <span>/</span>
