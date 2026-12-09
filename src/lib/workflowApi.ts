@@ -47,6 +47,7 @@ export type WorkflowRecord = {
   name: string
   description: string | null
   type: string
+  code?: string | null
   isActive: boolean
   tasks: WorkflowTaskRecord[]
 }
@@ -56,6 +57,7 @@ export type WorkflowListItem = {
   name: string
   description: string | null
   type: WorkflowType | string
+  code?: string | null
   status: WorkflowStatus | 'Draft' | 'Active' | 'Inactive' | string
   isActive: boolean
   createdAt: string
@@ -104,9 +106,16 @@ export type WorkflowTypeMetadata = {
   allowedStepTypes: string[]
 }
 
+export type SystemWorkflowMetadata = {
+  code: string
+  label: string
+  allowedStepTypes: string[]
+}
+
 export type WorkflowMetadata = {
   workflowTypes: WorkflowTypeMetadata[]
   customAllowedStepTypes: string[]
+  systemWorkflows?: SystemWorkflowMetadata[]
 }
 
 export async function getWorkflowMetadataFromApi(): Promise<WorkflowMetadata> {

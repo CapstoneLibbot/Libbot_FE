@@ -81,7 +81,9 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
         const [allWorkflows, allRuntimes] = await Promise.all([getDispatchWorkflows(), getRobotRuntimes()])
         if (!active) return
         setRuntimes(allRuntimes)
-        const patrolVersions = allWorkflows.filter((item) => item.type.toUpperCase() === 'LIBRARY_PATROL')
+        const patrolVersions = allWorkflows.filter(
+          (item) => (item.code ?? item.type).toUpperCase() === 'LIBRARY_PATROL',
+        )
         const activePatrols = patrolVersions.filter((item) => item.isActive)
         let patrol = activePatrols.find(hasEndpointCaptureStep) ?? patrolVersions.find(hasEndpointCaptureStep)
         if (patrol) {

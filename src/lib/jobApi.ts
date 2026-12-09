@@ -50,6 +50,7 @@ export type BackendWorkflow = {
   name: string
   description: string
   type: string
+  code?: string | null
   isActive: boolean
   tasks: BackendWorkflowTask[]
 }

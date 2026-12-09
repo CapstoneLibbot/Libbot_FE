@@ -14,6 +14,17 @@ export const WORKFLOW_STATUS_LABELS: Record<WorkflowStatus, string> = {
 
 export const WorkflowType = {
   General: 'GENERAL',
+  System: 'SYSTEM',
+} as const
+
+export type WorkflowType = (typeof WorkflowType)[keyof typeof WorkflowType]
+
+export const WORKFLOW_TYPE_LABELS: Record<WorkflowType, string> = {
+  [WorkflowType.General]: 'Tùy chỉnh',
+  [WorkflowType.System]: 'Hệ thống',
+}
+
+export const SystemWorkflowCode = {
   SearchAndGuideToBook: 'SEARCH_AND_GUIDE_TO_BOOK',
   SearchAndGuideToFacility: 'SEARCH_AND_GUIDE_TO_FACILITY',
   BookshelfInventory: 'BOOKSHELF_INVENTORY',
@@ -21,15 +32,27 @@ export const WorkflowType = {
   RobotReturnAndCharging: 'ROBOT_RETURN_AND_CHARGING',
 } as const
 
-export type WorkflowType = (typeof WorkflowType)[keyof typeof WorkflowType]
+export type SystemWorkflowCode = (typeof SystemWorkflowCode)[keyof typeof SystemWorkflowCode]
 
-export const WORKFLOW_TYPE_LABELS: Record<WorkflowType, string> = {
-  [WorkflowType.General]: 'Tùy chỉnh',
-  [WorkflowType.SearchAndGuideToBook]: 'Tìm & dẫn tới sách',
-  [WorkflowType.SearchAndGuideToFacility]: 'Tìm & dẫn tới khu vực',
-  [WorkflowType.BookshelfInventory]: 'Kiểm kê kệ sách',
-  [WorkflowType.LibraryPatrol]: 'Tuần tra thư viện',
-  [WorkflowType.RobotReturnAndCharging]: 'Về trạm sạc',
+export const SYSTEM_WORKFLOW_CODE_LABELS: Record<SystemWorkflowCode, string> = {
+  [SystemWorkflowCode.SearchAndGuideToBook]: 'Tìm & dẫn tới sách',
+  [SystemWorkflowCode.SearchAndGuideToFacility]: 'Tìm & dẫn tới khu vực',
+  [SystemWorkflowCode.BookshelfInventory]: 'Kiểm kê kệ sách',
+  [SystemWorkflowCode.LibraryPatrol]: 'Tuần tra thư viện',
+  [SystemWorkflowCode.RobotReturnAndCharging]: 'Về trạm sạc',
+}
+
+export function getWorkflowTypeLabel(rawType: string, rawCode?: string | null): string {
+  const normalizedType = rawType.trim().toUpperCase() as WorkflowType
+  const typeLabel = WORKFLOW_TYPE_LABELS[normalizedType] ?? rawType
+  if (rawCode?.trim()) {
+    const normalizedCode = rawCode.trim().toUpperCase() as SystemWorkflowCode
+    const codeLabel = SYSTEM_WORKFLOW_CODE_LABELS[normalizedCode]
+    if (codeLabel) {
+      return normalizedType === WorkflowType.System ? `${typeLabel} · ${codeLabel}` : codeLabel
+    }
+  }
+  return typeLabel
 }
 
 export const WorkflowStepType = {

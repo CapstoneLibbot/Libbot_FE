@@ -1,6 +1,6 @@
 import { ArrowRight, ChevronDown, Lock, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
 import type { EndpointRecord } from '@/lib/shelfApi'
-import { WorkflowType } from '@/types/workflow'
+import { SystemWorkflowCode } from '@/types/workflow'
 import type { StepTransitions, WorkflowStudioNode } from './workflowGraphModel'
 
 type WorkflowStepInspectorProps = {
@@ -26,14 +26,14 @@ const labelClassName = 'block text-xs font-medium text-[#475569]'
 
 function getVariableChips(workflowType: string): { token: string; label: string }[] {
   const normalized = workflowType.trim().toUpperCase()
-  if (normalized === WorkflowType.SearchAndGuideToBook) {
+  if (normalized === SystemWorkflowCode.SearchAndGuideToBook) {
     return [
       { token: '${shelf_name}', label: 'Tên kệ / điểm đến' },
       { token: '${book_title}', label: 'Tên sách' },
       { token: '${endpoint_name}', label: 'Tên endpoint' },
     ]
   }
-  if (normalized === WorkflowType.SearchAndGuideToFacility) {
+  if (normalized === SystemWorkflowCode.SearchAndGuideToFacility) {
     return [
       { token: '${facility_name}', label: 'Tên khu vực' },
       { token: '${endpoint_name}', label: 'Tên endpoint' },

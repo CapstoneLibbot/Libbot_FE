@@ -179,8 +179,9 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const [submittedWaitKey, setSubmittedWaitKey] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const isLibraryPatrol = workflow?.type?.toUpperCase() === 'LIBRARY_PATROL'
-  const isBookshelfInventory = workflow?.type?.toUpperCase() === 'BOOKSHELF_INVENTORY'
+  const workflowKey = (workflow?.code ?? workflow?.type ?? '').toUpperCase()
+  const isLibraryPatrol = workflowKey === 'LIBRARY_PATROL'
+  const isBookshelfInventory = workflowKey === 'BOOKSHELF_INVENTORY'
   const isLibraryMapWorkflow = isBookshelfInventory || isLibraryPatrol
 
   useEffect(() => {
@@ -290,7 +291,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   }, [isLibraryMapWorkflow, runtime?.telemetry?.activeMapId])
 
   useEffect(() => {
-    if (workflow?.type?.toUpperCase() !== 'BOOKSHELF_INVENTORY' || !job) {
+    if ((workflow?.code ?? workflow?.type ?? '').toUpperCase() !== 'BOOKSHELF_INVENTORY' || !job) {
       setInventoryScans([])
       return
     }

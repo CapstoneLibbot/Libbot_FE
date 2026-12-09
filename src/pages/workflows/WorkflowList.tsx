@@ -4,10 +4,9 @@ import { useNavigate } from 'react-router'
 import { apiErrorMessage } from '@/features/dispatch/api'
 import { getWorkflowsPageFromApi, type WorkflowListItem } from '@/lib/workflowApi'
 import {
+  getWorkflowTypeLabel,
   WORKFLOW_STATUS_LABELS,
-  WORKFLOW_TYPE_LABELS,
   WorkflowStatus,
-  type WorkflowType,
 } from '@/types/workflow'
 
 const statusStyles: Record<WorkflowStatus, string> = {
@@ -37,9 +36,8 @@ function normalizeStatus(raw: WorkflowListItem['status'], isActive: boolean): Wo
   return isActive ? WorkflowStatus.Active : WorkflowStatus.Inactive
 }
 
-function formatWorkflowType(rawType: string): string {
-  const key = rawType.trim().toUpperCase() as WorkflowType
-  return WORKFLOW_TYPE_LABELS[key] ?? rawType
+function formatWorkflowType(rawType: string, rawCode?: string | null): string {
+  return getWorkflowTypeLabel(rawType, rawCode)
 }
 
 const PAGE_SIZE = 10
@@ -227,9 +225,9 @@ function WorkflowList() {
                         <td className="px-4 py-4 font-medium text-[#17181c]">
                           {workflow.name}
                         </td>
-                        <td title={workflow.type} className="px-4 py-4">
+                        <td title={workflow.code ? `${workflow.type} (${workflow.code})` : workflow.type} className="px-4 py-4">
                           <span className="inline-flex rounded-full bg-[#eef0f6] px-2.5 py-1 text-xs font-medium text-[#3f4654]">
-                            {formatWorkflowType(workflow.type)}
+                            {formatWorkflowType(workflow.type, workflow.code)}
                           </span>
                         </td>
                         <td className="px-4 py-4">

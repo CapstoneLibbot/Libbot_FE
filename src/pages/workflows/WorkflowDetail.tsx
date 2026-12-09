@@ -31,7 +31,7 @@ import {
   type WorkflowMetadata,
   type WorkflowRecord,
 } from '@/lib/workflowApi'
-import { WORKFLOW_TYPE_LABELS, type WorkflowType } from '@/types/workflow'
+import { getWorkflowTypeLabel } from '@/types/workflow'
 
 function WorkflowDetail() {
   const { id } = useParams()
@@ -99,11 +99,9 @@ function WorkflowDetail() {
   }, [metadata, workflow])
 
   const isStructureLocked = typeMeta?.isStructureLocked ?? false
-  const typeLabel =
-    typeMeta?.label ??
-    WORKFLOW_TYPE_LABELS[workflow?.type.trim().toUpperCase() as WorkflowType] ??
-    workflow?.type ??
-    ''
+  const typeLabel = workflow
+    ? getWorkflowTypeLabel(workflow.type, workflow.code)
+    : typeMeta?.label ?? ''
 
   const handleChangeNode = (updates: {
     name?: string
@@ -319,7 +317,7 @@ function WorkflowDetail() {
               </div>
               <div className="min-w-0 lg:col-span-1">
                 <WorkflowStepInspector
-                  workflowType={workflow.type}
+                  workflowType={workflow.code ?? workflow.type}
                   isStructureLocked={isStructureLocked}
                   node={selectedNode}
                   onChangeNode={handleChangeNode}
@@ -343,7 +341,7 @@ function WorkflowDetail() {
                 onRemoveStep={handleRemoveStep}
               />
               <WorkflowStepInspector
-                workflowType={workflow.type}
+                workflowType={workflow.code ?? workflow.type}
                 isStructureLocked={false}
                 node={selectedNode}
                 endpoints={endpoints}
