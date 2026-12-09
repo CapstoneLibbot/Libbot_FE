@@ -175,14 +175,15 @@ export async function authenticatedFetch(
   input: RequestInfo | URL,
   init: RequestInit = {},
 ): Promise<Response> {
-  const url = input instanceof Request ? input.url : String(input)
+  const requestInput = resolveAuthenticatedFetchInput(input)
+  const url = requestInput instanceof Request ? requestInput.url : String(requestInput)
   const makeHeaders = (token?: string | null) => {
-    const headers = new Headers(input instanceof Request ? input.headers : undefined)
+    const headers = new Headers(requestInput instanceof Request ? requestInput.headers : undefined)
     new Headers(init.headers).forEach((value, key) => headers.set(key, value))
     if (token) headers.set('Authorization', `Bearer ${token}`)
     return headers
   }
-  const makeInput = () => input instanceof Request ? input.clone() : input
+  const makeInput = () => requestInput instanceof Request ? requestInput.clone() : requestInput
   const firstResponse = await fetch(makeInput(), { ...init, headers: makeHeaders(getAccessToken()) })
 
   if (firstResponse.status !== 401 || isAuthEndpoint(url)) return firstResponse
@@ -200,6 +201,18 @@ export async function authenticatedFetch(
   }
 
   return fetch(makeInput(), { ...init, headers: makeHeaders(accessToken) })
+}
+
+function resolveAuthenticatedFetchInput(input: RequestInfo | URL): RequestInfo | URL {
+  if (input instanceof Request) return input
+
+  const url = String(input)
+  if (!url.startsWith('/api/')) return input
+
+  const apiOrigin = ENV.API_BASE_URL
+    .replace(/\/$/, '')
+    .replace(/\/api$/i, '')
+  return `${apiOrigin}${url}`
 }
 
 async function refreshAccessToken(): Promise<string | null> {
