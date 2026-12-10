@@ -54,6 +54,11 @@ const menuItems = [
     path: '/v2/maps',
   },
   {
+    label: 'Vẽ bản đồ (SLAM) v2',
+    icon: ScanSearch,
+    path: '/v2/mapping',
+  },
+  {
     label: 'Workflows',
     icon: Activity,
     path: '/workflows',

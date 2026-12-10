@@ -8,12 +8,38 @@ import type {
 import { mapToPixel, pixelToMap } from '../utils/coordinates'
 import { rotatePointAroundCenter } from '../utils/orientation'
 
+export type MapOverlayEndpoint = {
+  id: string
+  name: string
+  endpointType: string
+  positionX: number
+  positionY: number
+  theta: number
+}
+
+export type MapOverlayZone = {
+  id: string
+  name: string
+  zoneType: string
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+}
+
 type Props = {
   map: OccupancyMapMetadata
   robot?: Pose2D
   draft?: Pose2D | null
   path?: PathPoint2D[] | null
-  onDraftChange: (pose: Pose2D) => void
+  endpoints?: MapOverlayEndpoint[]
+  zones?: MapOverlayZone[]
+  zoneDraft?: { minX: number; minY: number; maxX: number; maxY: number } | null
+  highlightedEndpointId?: string | null
+  highlightedZoneId?: string | null
+  interactionMode?: 'POSE' | 'POINT'
+  onDraftChange?: (pose: Pose2D) => void
+  onPointPick?: (point: { x: number; y: number }) => void
 }
 
 export default function OperationsMap2D({
@@ -21,7 +47,14 @@ export default function OperationsMap2D({
   robot,
   draft,
   path,
+  endpoints,
+  zones,
+  zoneDraft,
+  highlightedEndpointId,
+  highlightedZoneId,
+  interactionMode = 'POSE',
   onDraftChange,
+  onPointPick,
 }: Props) {
   const dragStart = useRef<Omit<Pose2D, 'yaw'> | null>(null)
   const rotationAngle = map.verticalRotation ?? 0
@@ -48,13 +81,17 @@ export default function OperationsMap2D({
   const pointerDown = (event: PointerEvent<SVGSVGElement>) => {
     const point = eventPoint(event)
     if (!point) return
+    if (interactionMode === 'POINT') {
+      onPointPick?.(point)
+      return
+    }
     event.currentTarget.setPointerCapture(event.pointerId)
     dragStart.current = point
-    onDraftChange({ ...point, yaw: robot?.yaw ?? 0 })
+    onDraftChange?.({ ...point, yaw: robot?.yaw ?? 0 })
   }
 
   const pointerMove = (event: PointerEvent<SVGSVGElement>) => {
-    if (!dragStart.current) return
+    if (interactionMode === 'POINT' || !dragStart.current) return
     const point = eventPoint(event)
     if (!point) return
     const dx = point.x - dragStart.current.x
@@ -62,7 +99,22 @@ export default function OperationsMap2D({
     const yaw = Math.hypot(dx, dy) > map.resolution
       ? Math.atan2(dy, dx)
       : robot?.yaw ?? 0
-    onDraftChange({ ...dragStart.current, yaw })
+    onDraftChange?.({ ...dragStart.current, yaw })
+  }
+
+  const zoneStyle = (zoneType: string) => {
+    const t = zoneType.toUpperCase()
+    if (t === 'KEEP_OUT') return { fill: 'rgba(220, 38, 38, 0.22)', stroke: '#dc2626' }
+    if (t === 'SPEED_LIMIT') return { fill: 'rgba(217, 119, 6, 0.22)', stroke: '#d97706' }
+    return { fill: 'rgba(234, 88, 12, 0.22)', stroke: '#ea580c' }
+  }
+
+  const endpointColor = (endpointType: string) => {
+    const t = endpointType.toUpperCase()
+    if (t === 'WAIT' || t === 'WAIT POINT') return '#075ed3'
+    if (t === 'CHARGER') return '#16a34a'
+    if (t === 'PARK') return '#7c3aed'
+    return '#475569'
   }
 
   const pathPixels = path?.map((point) => mapToPixel(point.x, point.y, map))
@@ -92,6 +144,69 @@ export default function OperationsMap2D({
           ))}
         </>
       )}
+      {zones?.map((z) => {
+        const p1 = mapToPixel(z.minX, z.minY, map)
+        const p2 = mapToPixel(z.maxX, z.maxY, map)
+        const x = Math.min(p1.x, p2.x)
+        const y = Math.min(p1.y, p2.y)
+        const w = Math.max(0.5, Math.abs(p2.x - p1.x))
+        const h = Math.max(0.5, Math.abs(p2.y - p1.y))
+        const style = zoneStyle(z.zoneType)
+        const active = highlightedZoneId === z.id
+        return (
+          <g key={z.id}>
+            <rect
+              x={x}
+              y={y}
+              width={w}
+              height={h}
+              fill={style.fill}
+              stroke={style.stroke}
+              strokeWidth={active ? '0.9' : '0.45'}
+              strokeDasharray={active ? undefined : '1.4 0.8'}
+            />
+            <text x={x + 0.8} y={y + 2.8} fontSize="2.4" fontWeight="600" fill={style.stroke}>
+              {z.name}
+            </text>
+          </g>
+        )
+      })}
+      {zoneDraft && (() => {
+        const p1 = mapToPixel(zoneDraft.minX, zoneDraft.minY, map)
+        const p2 = mapToPixel(zoneDraft.maxX, zoneDraft.maxY, map)
+        const x = Math.min(p1.x, p2.x)
+        const y = Math.min(p1.y, p2.y)
+        const w = Math.max(0.5, Math.abs(p2.x - p1.x))
+        const h = Math.max(0.5, Math.abs(p2.y - p1.y))
+        return (
+          <rect
+            x={x}
+            y={y}
+            width={w}
+            height={h}
+            fill="rgba(245, 158, 11, 0.25)"
+            stroke="#d97706"
+            strokeWidth="0.7"
+            strokeDasharray="1.5 0.8"
+          />
+        )
+      })()}
+      {endpoints?.map((ep) => {
+        const pt = mapToPixel(ep.positionX, ep.positionY, map)
+        const color = endpointColor(ep.endpointType)
+        const active = highlightedEndpointId === ep.id
+        return (
+          <g key={ep.id} transform={`translate(${pt.x} ${pt.y})`}>
+            <g transform={`rotate(${(-ep.theta * 180) / Math.PI})`}>
+              <circle r={active ? '2.1' : '1.5'} fill="#ffffff" stroke={color} strokeWidth={active ? '0.75' : '0.55'} />
+              <path d="M 0 0 L 2.8 0" stroke={color} strokeWidth="0.55" />
+            </g>
+            <text x="2.2" y="0.8" fontSize="2.3" fontWeight="600" fill={color}>
+              {ep.name}
+            </text>
+          </g>
+        )
+      })}
       {pathPixels && pathPixels.length > 1 && (
         <polyline points={pathPixels.map((point) => `${point.x},${point.y}`).join(' ')} fill="none" stroke="#22c8f2" strokeWidth="0.8" strokeDasharray="1.5 1" />
       )}

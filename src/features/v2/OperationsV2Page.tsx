@@ -22,6 +22,7 @@ import {
   getLatestSavedRobotMap,
   getRobotRuntimes,
   getSavedMapEndpoints,
+  getSavedMapZones,
   getSavedMaps,
   getSavedRobotMapDetails,
   sendManualStop,
@@ -30,6 +31,7 @@ import {
   setInitialPose,
   startNavigationMode,
   type SavedMapEndpoint,
+  type SavedMapZone,
 } from '../maps/api/runtimeApi'
 import { signalRClient } from '../maps/services/signalRClient'
 import type { OccupancyMapMetadata, Pose2D, RobotRuntime } from '../maps/types/runtime'
@@ -54,6 +56,7 @@ export default function OperationsV2Page() {
   const [selectedMapId, setSelectedMapId] = useState('')
   const [mapMeta, setMapMeta] = useState<OccupancyMapMetadata | null>(null)
   const [endpoints, setEndpoints] = useState<SavedMapEndpoint[]>([])
+  const [zones, setZones] = useState<SavedMapZone[]>([])
 
   const [workflows, setWorkflows] = useState<DispatchWorkflow[]>([])
   const [workflowId, setWorkflowId] = useState('')
@@ -130,10 +133,12 @@ export default function OperationsV2Page() {
             .catch(() => null),
         ),
       getSavedMapEndpoints(activeMapId).catch(() => []),
-    ]).then(([meta, eps]) => {
+      getSavedMapZones(activeMapId).catch(() => []),
+    ]).then(([meta, eps, zs]) => {
       if (!alive) return
       if (meta) setMapMeta(meta)
       setEndpoints(eps)
+      setZones(zs)
     })
     return () => {
       alive = false
@@ -351,6 +356,8 @@ export default function OperationsV2Page() {
                 robot={telemetry?.pose}
                 draft={draft}
                 path={telemetry?.plannedPath}
+                endpoints={endpoints}
+                zones={zones}
                 onDraftChange={(pose) => {
                   if (online) setDraft(pose)
                 }}
