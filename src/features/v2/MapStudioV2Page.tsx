@@ -17,6 +17,9 @@ import {
   apiClient,
   getLatestSavedRobotMap,
   getRobotRuntimes,
+  getSavedMapEndpoints,
+  getSavedMapZones,
+  getSavedMaps,
   getSavedRobotMapDetails,
   sendManualStop,
   sendManualVelocity,
@@ -29,7 +32,7 @@ import type { LiveOccupancyGrid, OccupancyMapMetadata, Pose2D, RobotRuntime } fr
 import { occupancyGridToMapMetadata } from '../maps/utils/occupancyGrid'
 import { apiErrorMessage } from '../dispatch/api'
 
-type MapItem = { id: string; name: string; version: number; status: string }
+type MapItem = { id: string; name: string; version: string | number; status?: string }
 type ZoneItem = {
   id: string
   mapId: string
@@ -83,11 +86,10 @@ export default function MapStudioV2Page() {
   const online = Boolean(runtime?.connected && !runtime.stale)
 
   const loadMaps = useCallback(async () => {
-    const res = await apiClient.get<MapItem[]>('/maps')
-    const list = res.data ?? []
+    const list = await getSavedMaps()
     setMaps(list)
     if (!selectedMapId && list[0]) {
-      const active = list.find((m) => m.status.toUpperCase() === 'ACTIVE') ?? list[0]
+      const active = list.find((m) => (m.status ?? '').toUpperCase() === 'ACTIVE') ?? list[0]
       setSelectedMapId(active.id)
     }
   }, [selectedMapId])
@@ -95,8 +97,8 @@ export default function MapStudioV2Page() {
   const loadMapArtifacts = useCallback(async (mapId: string) => {
     if (!mapId) return
     const [zRes, eRes, meta] = await Promise.all([
-      apiClient.get<ZoneItem[]>('/zones').then((r) => (r.data ?? []).filter((z) => z.mapId === mapId)),
-      apiClient.get<EndpointItem[]>('/endpoints').then((r) => (r.data ?? []).filter((e) => e.mapId === mapId)),
+      getSavedMapZones(mapId).catch(() => []),
+      getSavedMapEndpoints(mapId).catch(() => []),
       getSavedRobotMapDetails(mapId)
         .then((d) => occupancyGridToMapMetadata(d.grid))
         .catch(() =>
@@ -250,7 +252,7 @@ export default function MapStudioV2Page() {
       )}
 
       <div className="grid min-h-0 flex-1 grid-cols-[380px_1fr] gap-3">
-        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-[#294852] bg-[#102129] p-3 text-xs">
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-[#294852] bg-[#102129] p-3 text-xs">
           {tab === 'MAPS' && (
             <div className="space-y-2">
               <div className="font-bold uppercase tracking-wider text-[#23c2df]">Danh sách bản đồ</div>
@@ -264,7 +266,7 @@ export default function MapStudioV2Page() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-white">{m.name} (v{m.version})</span>
-                    {m.status.toUpperCase() === 'ACTIVE' ? (
+                    {((m.status ?? '').toUpperCase() === 'ACTIVE') ? (
                       <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">ACTIVE</span>
                     ) : (
                       <button
@@ -389,7 +391,7 @@ export default function MapStudioV2Page() {
               </div>
             </div>
           )}
-        </aside>
+        </div>
 
         <main className="min-h-0 overflow-hidden rounded-xl border border-[#294852] bg-[#102129] p-2">
           {mapMeta ? (

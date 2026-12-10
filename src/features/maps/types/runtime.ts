@@ -94,6 +94,7 @@ export type SavedMap = {
   width: number
   height: number
   version: string
+  status?: string
   data?: {
     format?: string
   } | null

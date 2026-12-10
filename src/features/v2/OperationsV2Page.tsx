@@ -18,11 +18,11 @@ import {
 
 import OperationsMap2D from '../maps/components/OperationsMap2D'
 import {
-  apiClient,
   cancelNavigationGoal,
   getLatestSavedRobotMap,
   getRobotRuntimes,
   getSavedMapEndpoints,
+  getSavedMaps,
   getSavedRobotMapDetails,
   sendManualStop,
   sendManualVelocity,
@@ -45,7 +45,7 @@ import {
 import type { DispatchWorkflow, JobExecution } from '../dispatch/types'
 
 type RuntimeId = 'real' | 'sim'
-type MapListItem = { id: string; name: string; version: number; status: string }
+type MapListItem = { id: string; name: string; version: string | number; status?: string }
 
 export default function OperationsV2Page() {
   const [runtimeId, setRuntimeId] = useState<RuntimeId>('real')
@@ -105,12 +105,12 @@ export default function OperationsV2Page() {
 
   useEffect(() => {
     void Promise.all([
-      apiClient.get<MapListItem[]>('/maps').then((r) => r.data ?? []),
+      getSavedMaps(),
       getDispatchWorkflows().then((items) => items.filter((w) => w.isActive)),
     ])
       .then(([mapList, wfList]) => {
         setMaps(mapList)
-        const active = mapList.find((m) => m.status.toUpperCase() === 'ACTIVE') ?? mapList[0]
+        const active = mapList.find((m) => (m.status ?? '').toUpperCase() === 'ACTIVE') ?? mapList[0]
         if (active) setSelectedMapId((cur) => cur || active.id)
         setWorkflows(wfList)
         if (wfList[0]) setWorkflowId((cur) => cur || wfList[0].id)
@@ -292,7 +292,7 @@ export default function OperationsV2Page() {
               >
                 {maps.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} (v{m.version}) {m.status.toUpperCase() === 'ACTIVE' ? '★' : ''}
+                    {m.name} (v{m.version}) {(m.status ?? '').toUpperCase() === 'ACTIVE' ? '★' : ''}
                   </option>
                 ))}
               </select>
@@ -363,7 +363,7 @@ export default function OperationsV2Page() {
           </div>
         </div>
 
-        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-[#294852] bg-[#102129] p-3">
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-[#294852] bg-[#102129] p-3">
           <section className="rounded-lg border border-[#1f3b45] bg-[#0c1419] p-3">
             <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#23c2df]">Lái tay Mecanum</h2>
             <div className="grid grid-cols-3 gap-1.5 text-xs">
@@ -460,7 +460,7 @@ export default function OperationsV2Page() {
               </div>
             )}
           </section>
-        </aside>
+        </div>
       </div>
     </div>
   )
