@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ArrowDown, ArrowLeft, ArrowUp, Check, LoaderCircle, MapPinned, X } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import { apiClient, getRobotRuntimes, getSavedMapEndpoints, getSavedMaps, startNavigationMode, type SavedMapEndpoint } from '@/features/maps/api/runtimeApi'
+import { apiClient, getRobotRuntimes, getSavedMapEndpoints, getSavedMaps, type SavedMapEndpoint } from '@/features/maps/api/runtimeApi'
 import type { SavedMap } from '@/features/maps/types/runtime'
 import LiveOccupancyMap from '@/features/maps/components/LiveOccupancyMap'
 import type { LiveOccupancyGrid, RobotRuntime } from '@/features/maps/types/runtime'
@@ -65,7 +65,6 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
   const [runtimeId, setRuntimeId] = useState('')
   const [map, setMap] = useState<MapDetails | null>(null)
   const [systemActiveMap, setSystemActiveMap] = useState<SavedMap | null>(null)
-  const [syncingMap, setSyncingMap] = useState(false)
   const [grid, setGrid] = useState<LiveOccupancyGrid | null>(null)
   const [endpoints, setEndpoints] = useState<SavedMapEndpoint[]>([])
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -99,10 +98,8 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
           patrol = (await apiClient.post<DispatchWorkflow>(`/workflows/${encodeURIComponent(created.id)}/activate`)).data
         }
         setWorkflow(patrol)
-        const preferred = allRuntimes.find((runtime) => runtime.kind === 'REAL' && runtime.connected && runtime.telemetry?.activeMapId)
-          ?? allRuntimes.find((runtime) => runtime.connected && runtime.telemetry?.activeMapId)
-          ?? allRuntimes[0]
-        if (preferred) setRuntimeId(preferred.id)
+        const preferred = allRuntimes.find((runtime) => runtime.kind === 'REAL') ?? allRuntimes[0]
+        setRuntimeId(preferred?.id ?? 'real')
       } catch (cause) {
         if (active) setError(apiErrorMessage(cause, 'Không thể tải quy trình tuần tra và môi trường chạy.'))
       } finally {
@@ -113,18 +110,7 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
     return () => { active = false }
   }, [])
 
-  const selectedRuntime = runtimes.find((runtime) => runtime.id === runtimeId) ?? null
-  const robotActiveMapId = selectedRuntime?.telemetry?.activeMapId ?? null
-  const activeMapId = systemActiveMap?.id ?? robotActiveMapId ?? null
-
-  useEffect(() => {
-    if (!runtimeId || !systemActiveMap) return
-    if (robotActiveMapId === systemActiveMap.id) return
-    const timer = window.setInterval(() => {
-      void getRobotRuntimes().then(setRuntimes).catch(() => {})
-    }, 3000)
-    return () => window.clearInterval(timer)
-  }, [runtimeId, robotActiveMapId, systemActiveMap])
+  const activeMapId = systemActiveMap?.id ?? null
   const activeEndpoints = useMemo(() => endpoints.filter((endpoint) => endpoint.isActive), [endpoints])
   const selectedEndpoints = selectedIds
     .map((id) => activeEndpoints.find((endpoint) => endpoint.id === id))
@@ -137,7 +123,7 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
     setEndpoints([])
     setSelectedIds([])
     if (!activeMapId) {
-      if (!loading && runtimeId) setError('Robot đã chọn chưa có bản đồ hoạt động. Hãy kích hoạt bản đồ rồi chờ telemetry mới trước khi tạo nhiệm vụ tuần tra.')
+      if (!loading) setError('Hệ thống chưa có bản đồ nào được đặt ACTIVE. Hãy vào Bản đồ & Vùng để kích hoạt bản đồ.')
       return () => { active = false }
     }
     const loadMap = async () => {
@@ -179,7 +165,7 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError('')
-    if (!workflow || !selectedRuntime || !activeMapId || !map) {
+    if (!workflow || !runtimeId || !activeMapId || !map) {
       setError('Hãy chọn robot đang kết nối với bản đồ hoạt động.')
       return
     }
@@ -239,50 +225,19 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
               </label>
               <div className="space-y-1.5 text-sm font-medium text-[#3f4654]">
                 Bản đồ hoạt động
-                <div className="flex h-10 items-center justify-between gap-2 border border-[#e1e4eb] bg-[#f8f9fb] px-3 text-sm text-[#596174]">
-                  <span className="flex min-w-0 items-center gap-2 truncate">
-                    {(loading || syncingMap || (selectedRuntime?.connected && systemActiveMap && !robotActiveMapId)) && (
-                      <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-primary" />
-                    )}
-                    <span className="truncate">
-                      {loading
-                        ? 'Đang tải bản đồ & trạng thái robot...'
-                        : map
-                          ? `${map.name}${map.floorId ? ` · Tầng ${map.floorId}` : ''}`
-                          : 'Chưa có bản đồ hoạt động'}
-                    </span>
+                <div className="flex h-10 items-center gap-2 border border-[#e1e4eb] bg-[#f8f9fb] px-3 text-sm text-[#596174]">
+                  {loading && <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-primary" />}
+                  <span className="truncate">
+                    {loading
+                      ? 'Đang tải bản đồ ACTIVE...'
+                      : map
+                        ? `${map.name}${systemActiveMap?.version ? ` (v${systemActiveMap.version})` : ''}`
+                        : 'Chưa có bản đồ ACTIVE'}
                   </span>
-                  {systemActiveMap && robotActiveMapId !== systemActiveMap.id && selectedRuntime?.connected && (
-                    <button
-                      type="button"
-                      disabled={syncingMap}
-                      onClick={() => {
-                        setSyncingMap(true)
-                        void startNavigationMode(runtimeId, systemActiveMap.id)
-                          .then(() => getRobotRuntimes())
-                          .then((next) => setRuntimes(next))
-                          .catch((cause) => setError(apiErrorMessage(cause, 'Không thể đồng bộ bản đồ xuống robot.')))
-                          .finally(() => setSyncingMap(false))
-                      }}
-                      className="flex shrink-0 items-center gap-1 rounded bg-amber-600 px-2 py-1 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
-                    >
-                      {syncingMap && <LoaderCircle className="h-3 w-3 animate-spin" />}
-                      {syncingMap ? 'Đang đồng bộ...' : `Chuyển sang ${systemActiveMap.name}`}
-                    </button>
-                  )}
                 </div>
-                <span className="block truncate text-xs font-normal text-[#89909d]">{activeMapId ?? 'Đang chờ robot báo bản đồ đang hoạt động...'}</span>
-                {systemActiveMap && robotActiveMapId !== systemActiveMap.id && (
-                  <p className="flex items-center gap-1.5 text-xs text-amber-700">
-                    {!robotActiveMapId && <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" />}
-                    <span>
-                      {robotActiveMapId
-                        ? `Robot đang chạy map khác; bản đồ ACTIVE của hệ thống là `
-                        : `Đang chờ robot nạp Nav2 cho bản đồ `}
-                      <strong>{systemActiveMap.name}</strong>...
-                    </span>
-                  </p>
-                )}
+                <span className="block truncate text-xs font-normal text-[#89909d]">
+                  {activeMapId ?? 'Hãy đặt ACTIVE một bản đồ trong mục Bản đồ & Vùng.'}
+                </span>
               </div>
               <label className="space-y-1.5 text-sm font-medium text-[#3f4654] sm:col-span-2">
                 Tên nhiệm vụ tuần tra
@@ -347,7 +302,7 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
 
             <div className="flex flex-wrap justify-between gap-3">
               <button type="button" onClick={onBack} className="inline-flex h-10 items-center gap-2 border border-[#d7d9e2] bg-white px-4 text-sm font-medium text-[#596174] hover:bg-[#f8f9fb]">Hủy</button>
-              <button type="submit" disabled={submitting || loading || !workflow || !map || !grid || !selectedRuntime?.connected || selectedRuntime.stale || selectedEndpoints.length === 0} className="inline-flex h-10 items-center gap-2 bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="submit" disabled={submitting || loading || !workflow || !map || !grid || selectedEndpoints.length === 0} className="inline-flex h-10 items-center gap-2 bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
                 {submitting ? 'Đang tạo…' : <><Check className="h-4 w-4" />Tạo nhiệm vụ</>}
               </button>
             </div>
