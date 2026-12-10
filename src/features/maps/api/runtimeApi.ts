@@ -346,10 +346,10 @@ export async function getSavedRobotMapGrid(
 
 export async function startNavigationMode(
   mapId: string,
-  armLeaseId: string,
+  armLeaseId?: string | null,
 ) {
   await apiClient.post(`/maps/${encodeURIComponent(mapId)}/start-navigation`, null, {
-    params: { armLeaseId },
+    params: armLeaseId ? { armLeaseId } : undefined,
     timeout: 75000,
   })
 }

@@ -17,7 +17,6 @@ import {
 import OperationsMap2D from '../maps/components/OperationsMap2D'
 import {
   apiClient,
-  armRuntime,
   cancelNavigationGoal,
   disarmRuntime,
   getSavedMapEndpoints,
@@ -26,6 +25,7 @@ import {
   getSavedRobotMapDetails,
   sendNavigationGoal,
   setInitialPose,
+  startNavigationMode,
   type SavedMapEndpoint,
 } from '../maps/api/runtimeApi'
 import { signalRClient } from '../maps/services/signalRClient'
@@ -301,13 +301,13 @@ export default function DispatchWorkflowPage() {
   const terminalJob = isTerminalJobStatus(execution?.status)
   const cancellationPending = execution?.status?.toUpperCase() === 'CANCEL_REQUESTED'
   const canDispatch = Boolean(
-    selectedWorkflow && inputSelectionsReady && online && localized && navigationReady && (!isReal || (runtime?.armed && leaseId)),
+    selectedWorkflow && inputSelectionsReady && online && localized && navigationReady,
   )
   const canSetInitialPose = Boolean(
-    draft && isReal && online && runtime?.navigationActive && runtime?.armed && leaseId,
+    draft && isReal && online && runtime?.navigationActive,
   )
   const canSendGoal = Boolean(
-    draft && online && localized && navigationReady && !isNavigating && (!isReal || (runtime?.armed && leaseId)),
+    draft && online && localized && navigationReady && !isNavigating,
   )
 
   const refreshRuntimes = useCallback(async () => {
@@ -612,18 +612,14 @@ export default function DispatchWorkflowPage() {
     }
   }
 
-  const handleArm = () => runAction('arm', async () => {
-    const lease = await armRuntime(runtimeId)
-    setLeaseId(lease.leaseId)
+  const handleStartNavigationMode = () => runAction('start-nav2', async () => {
+    if (!activeMapId) {
+      setError('Chưa có bản đồ hoạt động để khởi chạy Nav2.')
+      return
+    }
+    await startNavigationMode(activeMapId, leaseId)
     await refreshRuntimes()
-    setNotice(`Đã cho phép điều khiển robot đến ${formatProjectTime(lease.expiresAt)}.`)
-  })
-
-  const handleDisarm = () => runAction('disarm', async () => {
-    await disarmRuntime(runtimeId)
-    setLeaseId(null)
-    await refreshRuntimes()
-    setNotice('Đã khóa điều khiển robot thực.')
+    setNotice('Đã bật Nav2. Robot đang tự định vị trên bản đồ.')
   })
 
   const handleMapCommand = () => runAction('map-command', async () => {
@@ -773,14 +769,12 @@ export default function DispatchWorkflowPage() {
               <Metric label="Tọa độ" value={telemetry ? `${telemetry.pose.x.toFixed(2)}, ${telemetry.pose.y.toFixed(2)}` : '—'} />
             </ControlCard>
 
-            {isReal && (
-              <ControlCard title="Khóa an toàn robot thực">
-                <p className="mb-3 text-xs leading-5 text-[#8da3ab]">Cần cấp quyền điều khiển tạm thời để gửi lệnh đến robot thực.</p>
-                {runtime?.armed && leaseId ? (
-                  <button type="button" onClick={() => void handleDisarm()} disabled={Boolean(busyAction)} className={`${buttonClass} w-full border border-[#526570] bg-[#18343e] text-white`}><ShieldCheck className="h-4 w-4" /> Ngắt điều khiển</button>
-                ) : (
-                  <button type="button" onClick={() => void handleArm()} disabled={!online || Boolean(busyAction)} className={`${buttonClass} w-full bg-primary text-white`}><ShieldCheck className="h-4 w-4" /> Cho phép điều khiển robot</button>
-                )}
+            {isReal && !runtime?.navigationActive && (
+              <ControlCard title="Chế độ điều hướng Nav2">
+                <p className="mb-3 text-xs leading-5 text-[#8da3ab]">Robot tự bật Nav2 khi kết nối. Nếu chưa sẵn sàng, bấm để khởi chạy ngay tại đây.</p>
+                <button type="button" onClick={() => void handleStartNavigationMode()} disabled={!online || !activeMapId || Boolean(busyAction)} className={`${buttonClass} w-full bg-primary text-white`}>
+                  {busyAction === 'start-nav2' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />} Khởi chạy Nav2
+                </button>
               </ControlCard>
             )}
 
@@ -974,7 +968,7 @@ export default function DispatchWorkflowPage() {
             <button type="button" onClick={() => void handleDispatch()} disabled={!canDispatch || Boolean(busyAction) || (Boolean(jobId) && !terminalJob)} className={`${buttonClass} mt-3 w-full bg-emerald-600 py-2.5 text-white`}>
               {busyAction === 'dispatch' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} Điều phối đến {runtimeId.toUpperCase()}
             </button>
-            {!canDispatch && <p className="mt-2 text-xs text-amber-700">Môi trường chạy cần trực tuyến, đã định vị và sẵn sàng Nav2{isReal ? ', đồng thời phải được cấp quyền điều khiển' : ''}.</p>}
+            {!canDispatch && <p className="mt-2 text-xs text-amber-700">Môi trường chạy cần trực tuyến, đã định vị và sẵn sàng Nav2.</p>}
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
