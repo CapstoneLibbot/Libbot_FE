@@ -88,6 +88,11 @@ export default function MapStudioV2Page() {
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [deletedEpIds, setDeletedEpIds] = useState<string[]>([])
+  const [deletedZoneIds, setDeletedZoneIds] = useState<string[]>([])
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null)
+  const [dirtyEpIds, setDirtyEpIds] = useState<string[]>([])
+  const [dirtyZoneIds, setDirtyZoneIds] = useState<string[]>([])
 
   const telemetry = runtime?.telemetry ?? null
   const online = Boolean(runtime?.connected && !runtime.stale)
@@ -135,6 +140,11 @@ export default function MapStudioV2Page() {
     setHasZoneDraft(false)
     setHighlightEpId(null)
     setHighlightZoneId(null)
+    setDeletedEpIds([])
+    setDeletedZoneIds([])
+    setDirtyEpIds([])
+    setDirtyZoneIds([])
+    setConfirmDeleteKey(null)
     void loadMapArtifacts(selectedMapId)
   }, [selectedMapId, loadMapArtifacts])
 
@@ -200,68 +210,177 @@ export default function MapStudioV2Page() {
     setTool('DRAW_ZONE')
   }
 
-  const handleSaveEndpoint = () =>
-    runAction('save-ep', async () => {
-      if (!selectedMapId || !draftPose || !epName.trim()) {
-        throw new Error('Nhập tên điểm và click chọn tọa độ trên bản đồ.')
-      }
-      const payload = {
-        mapId: selectedMapId,
-        name: epName.trim(),
-        endpointType: epType,
-        positionX: draftPose.x,
-        positionY: draftPose.y,
-        theta: draftPose.yaw,
-        isActive: true,
-      }
-      if (editingEpId) {
-        await apiClient.put(`/endpoints/${editingEpId}`, payload)
-      } else {
-        await apiClient.post('/endpoints', payload)
-      }
-      setEpName('')
-      setEditingEpId(null)
-      setDraftPose(null)
-      await loadMapArtifacts(selectedMapId)
-      setNotice(editingEpId ? 'Đã cập nhật Điểm (Endpoint).' : 'Đã thêm Điểm (Endpoint) lên bản đồ.')
-    })
+  const visibleEndpoints = useMemo(
+    () => endpoints.filter((ep) => !deletedEpIds.includes(ep.id)),
+    [endpoints, deletedEpIds],
+  )
+  const visibleZones = useMemo(
+    () => zones.filter((z) => !deletedZoneIds.includes(z.id)),
+    [zones, deletedZoneIds],
+  )
+  const pendingCount = dirtyEpIds.length + dirtyZoneIds.length + deletedEpIds.length + deletedZoneIds.length
+
+  const handleSaveEndpoint = () => {
+    if (!selectedMapId || !draftPose || !epName.trim()) {
+      setError('Nhập tên điểm và click chọn tọa độ trên bản đồ.')
+      return
+    }
+    setError('')
+    const id = editingEpId ?? `draft-ep-${Date.now()}`
+    const nextItem: EndpointItem = {
+      id,
+      mapId: selectedMapId,
+      name: epName.trim(),
+      endpointType: epType,
+      positionX: draftPose.x,
+      positionY: draftPose.y,
+      theta: draftPose.yaw,
+    }
+    setEndpoints((cur) =>
+      editingEpId ? cur.map((e) => (e.id === editingEpId ? nextItem : e)) : [...cur, nextItem],
+    )
+    setDirtyEpIds((cur) => (cur.includes(id) ? cur : [...cur, id]))
+    setEpName('')
+    setEditingEpId(null)
+    setDraftPose(null)
+    setNotice('Đã đưa Điểm vào nháp. Bấm "Lưu thay đổi" ở đầu cột để lưu lên hệ thống.')
+  }
 
   const handleZoneRectChange = (rect: { minX: number; minY: number; maxX: number; maxY: number }) => {
     setZoneForm((cur) => ({ ...cur, ...rect }))
     setHasZoneDraft(true)
   }
 
-  const handleAddZone = () =>
-    runAction('add-zone', async () => {
-      if (!selectedMapId || !zoneForm.name.trim()) throw new Error('Nhập tên Zone.')
-      const minX = Math.min(Number(zoneForm.minX), Number(zoneForm.maxX))
-      const maxX = Math.max(Number(zoneForm.minX), Number(zoneForm.maxX))
-      const minY = Math.min(Number(zoneForm.minY), Number(zoneForm.maxY))
-      const maxY = Math.max(Number(zoneForm.minY), Number(zoneForm.maxY))
-      if (maxX - minX < 0.05 || maxY - minY < 0.05) {
-        throw new Error('Kéo hoặc chọn 2 góc rộng hơn (tối thiểu 0.05m mỗi cạnh).')
+  const handleAddZone = () => {
+    if (!selectedMapId || !zoneForm.name.trim()) {
+      setError('Nhập tên Zone.')
+      return
+    }
+    const minX = Math.min(Number(zoneForm.minX), Number(zoneForm.maxX))
+    const maxX = Math.max(Number(zoneForm.minX), Number(zoneForm.maxX))
+    const minY = Math.min(Number(zoneForm.minY), Number(zoneForm.maxY))
+    const maxY = Math.max(Number(zoneForm.minY), Number(zoneForm.maxY))
+    if (maxX - minX < 0.05 || maxY - minY < 0.05) {
+      setError('Kéo hoặc chọn 2 góc rộng hơn (tối thiểu 0.05m mỗi cạnh).')
+      return
+    }
+    setError('')
+    const id = editingZoneId ?? `draft-zone-${Date.now()}`
+    const nextItem: ZoneItem = {
+      id,
+      mapId: selectedMapId,
+      name: zoneForm.name.trim(),
+      zoneType: zoneForm.zoneType,
+      maxSpeed: zoneForm.zoneType === 'SPEED_LIMIT' ? Number(zoneForm.maxSpeed) : 0,
+      minX,
+      minY,
+      maxX,
+      maxY,
+      isActive: true,
+    }
+    setZones((cur) =>
+      editingZoneId ? cur.map((z) => (z.id === editingZoneId ? nextItem : z)) : [...cur, nextItem],
+    )
+    setDirtyZoneIds((cur) => (cur.includes(id) ? cur : [...cur, id]))
+    setZoneForm((cur) => ({ ...cur, name: '' }))
+    setEditingZoneId(null)
+    setHasZoneDraft(false)
+    setNotice('Đã đưa Vùng vào nháp. Bấm "Lưu thay đổi" ở đầu cột để lưu & đồng bộ robot.')
+  }
+
+  const handleStageDeleteEndpoint = (id: string) => {
+    setConfirmDeleteKey(null)
+    if (id.startsWith('draft-ep-')) {
+      setEndpoints((cur) => cur.filter((e) => e.id !== id))
+      setDirtyEpIds((cur) => cur.filter((x) => x !== id))
+      return
+    }
+    setDeletedEpIds((cur) => (cur.includes(id) ? cur : [...cur, id]))
+    setDirtyEpIds((cur) => cur.filter((x) => x !== id))
+    setNotice('Đã đánh dấu xóa Điểm. Bấm "Lưu thay đổi" để xác nhận lưu.')
+  }
+
+  const handleStageDeleteZone = (id: string) => {
+    setConfirmDeleteKey(null)
+    if (id.startsWith('draft-zone-')) {
+      setZones((cur) => cur.filter((z) => z.id !== id))
+      setDirtyZoneIds((cur) => cur.filter((x) => x !== id))
+      return
+    }
+    setDeletedZoneIds((cur) => (cur.includes(id) ? cur : [...cur, id]))
+    setDirtyZoneIds((cur) => cur.filter((x) => x !== id))
+    setNotice('Đã đánh dấu xóa Vùng. Bấm "Lưu thay đổi" để xác nhận lưu.')
+  }
+
+  const handleDiscardDrafts = () => {
+    if (!selectedMapId) return
+    setDeletedEpIds([])
+    setDeletedZoneIds([])
+    setDirtyEpIds([])
+    setDirtyZoneIds([])
+    setConfirmDeleteKey(null)
+    setEditingEpId(null)
+    setEditingZoneId(null)
+    setDraftPose(null)
+    setHasZoneDraft(false)
+    void loadMapArtifacts(selectedMapId)
+    setNotice('Đã hủy các thay đổi nháp.')
+  }
+
+  const handleCommitAllChanges = () =>
+    runAction('commit-all', async () => {
+      if (!selectedMapId) return
+      for (const id of deletedEpIds) {
+        await apiClient.delete(`/endpoints/${id}`)
       }
-      const payload = {
-        mapId: selectedMapId,
-        name: zoneForm.name.trim(),
-        zoneType: zoneForm.zoneType,
-        maxSpeed: zoneForm.zoneType === 'SPEED_LIMIT' ? Number(zoneForm.maxSpeed) : 0,
-        minX,
-        minY,
-        maxX,
-        maxY,
-        isActive: true,
+      for (const id of deletedZoneIds) {
+        await apiClient.delete(`/zones/${id}`)
       }
-      if (editingZoneId) {
-        await apiClient.put(`/zones/${editingZoneId}`, payload)
-      } else {
-        await apiClient.post('/zones', payload)
+      for (const id of dirtyEpIds) {
+        const ep = endpoints.find((e) => e.id === id)
+        if (!ep) continue
+        const payload = {
+          mapId: selectedMapId,
+          name: ep.name,
+          endpointType: ep.endpointType,
+          positionX: ep.positionX,
+          positionY: ep.positionY,
+          theta: ep.theta,
+          isActive: true,
+        }
+        if (id.startsWith('draft-ep-')) {
+          await apiClient.post('/endpoints', payload)
+        } else {
+          await apiClient.put(`/endpoints/${id}`, payload)
+        }
       }
-      setZoneForm((cur) => ({ ...cur, name: '' }))
-      setEditingZoneId(null)
-      setHasZoneDraft(false)
+      for (const id of dirtyZoneIds) {
+        const z = zones.find((item) => item.id === id)
+        if (!z) continue
+        const payload = {
+          mapId: selectedMapId,
+          name: z.name,
+          zoneType: z.zoneType,
+          maxSpeed: z.zoneType === 'SPEED_LIMIT' ? z.maxSpeed : 0,
+          minX: z.minX,
+          minY: z.minY,
+          maxX: z.maxX,
+          maxY: z.maxY,
+          isActive: true,
+        }
+        if (id.startsWith('draft-zone-')) {
+          await apiClient.post('/zones', payload)
+        } else {
+          await apiClient.put(`/zones/${id}`, payload)
+        }
+      }
+      setDeletedEpIds([])
+      setDeletedZoneIds([])
+      setDirtyEpIds([])
+      setDirtyZoneIds([])
+      setConfirmDeleteKey(null)
       await loadMapArtifacts(selectedMapId)
-      setNotice(editingZoneId ? 'Đã cập nhật Zone & đồng bộ xuống robot.' : 'Đã lưu Zone và tự động đồng bộ xuống robot.')
+      setNotice('Đã lưu toàn bộ Điểm & Vùng và đồng bộ xuống robot!')
     })
 
   return (
@@ -327,11 +446,35 @@ export default function MapStudioV2Page() {
             </div>
           </section>
 
+          {pendingCount > 0 && (
+            <section className="flex items-center justify-between gap-2 rounded-md border border-emerald-300 bg-emerald-50 p-2.5">
+              <span className="font-semibold text-emerald-800">Có {pendingCount} thay đổi chưa lưu</span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleDiscardDrafts}
+                  disabled={Boolean(busy)}
+                  className="rounded border border-border bg-card px-2 py-1 font-medium text-foreground hover:bg-muted"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCommitAllChanges()}
+                  disabled={Boolean(busy)}
+                  className="rounded bg-emerald-600 px-3 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {busy === 'commit-all' ? 'Đang lưu...' : `Lưu (${pendingCount})`}
+                </button>
+              </div>
+            </section>
+          )}
+
           {/* Endpoints của bản đồ đang chọn */}
           <section className="space-y-2 rounded-md border border-border bg-secondary p-2.5">
             <div className="flex items-center justify-between">
               <span className="font-bold text-primary">
-                <MapPin className="mr-1 inline h-3.5 w-3.5" /> Điểm (Endpoints · {endpoints.length})
+                <MapPin className="mr-1 inline h-3.5 w-3.5" /> Điểm (Endpoints · {visibleEndpoints.length})
               </span>
               <button
                 type="button"
@@ -373,16 +516,19 @@ export default function MapStudioV2Page() {
             )}
 
             <div className="max-h-36 space-y-1 overflow-y-auto">
-              {endpoints.map((ep) => (
+              {visibleEndpoints.map((ep) => {
+                const delKey = `ep:${ep.id}`
+                return (
                 <div
                   key={ep.id}
                   onClick={() => startEditEndpoint(ep)}
-                  className={`flex cursor-pointer items-center justify-between rounded border px-2 py-1 ${
+                  className={`flex cursor-pointer items-center justify-between gap-1 rounded border px-2 py-1 ${
                     highlightEpId === ep.id ? 'border-primary bg-primary/10' : 'border-border bg-card hover:bg-muted'
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-1.5 truncate font-medium">
                     <span className="truncate">{ep.name}</span>
+                    {dirtyEpIds.includes(ep.id) && <span className="rounded bg-emerald-100 px-1 text-[9px] font-bold text-emerald-700">nháp</span>}
                     <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
                       ep.endpointType === 'CHARGER'
                         ? 'bg-emerald-50 text-emerald-700'
@@ -393,19 +539,27 @@ export default function MapStudioV2Page() {
                       {ep.endpointType}
                     </span>
                   </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      void apiClient.delete(`/endpoints/${ep.id}`).then(() => loadMapArtifacts(selectedMapId))
-                    }}
-                    className="text-destructive hover:opacity-80"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {confirmDeleteKey === delKey ? (
+                    <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      <button type="button" onClick={() => handleStageDeleteEndpoint(ep.id)} className="rounded bg-destructive px-1.5 py-0.5 text-[10px] font-bold text-white">Xóa</button>
+                      <button type="button" onClick={() => setConfirmDeleteKey(null)} className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px]">Hủy</button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setConfirmDeleteKey(delKey)
+                      }}
+                      className="text-destructive hover:opacity-80"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
-              ))}
-              {!endpoints.length && <p className="text-muted-foreground">Bản đồ này chưa có điểm nào.</p>}
+                )
+              })}
+              {!visibleEndpoints.length && <p className="text-muted-foreground">Bản đồ này chưa có điểm nào.</p>}
             </div>
           </section>
 
@@ -413,7 +567,7 @@ export default function MapStudioV2Page() {
           <section className="space-y-2 rounded-md border border-border bg-secondary p-2.5">
             <div className="flex items-center justify-between">
               <span className="font-bold text-amber-700">
-                <ShieldAlert className="mr-1 inline h-3.5 w-3.5" /> Vùng (Zones · {zones.length})
+                <ShieldAlert className="mr-1 inline h-3.5 w-3.5" /> Vùng (Zones · {visibleZones.length})
               </span>
               <button
                 type="button"
@@ -460,16 +614,19 @@ export default function MapStudioV2Page() {
             )}
 
             <div className="max-h-36 space-y-1 overflow-y-auto">
-              {zones.map((z) => (
+              {visibleZones.map((z) => {
+                const delKey = `zone:${z.id}`
+                return (
                 <div
                   key={z.id}
                   onClick={() => startEditZone(z)}
-                  className={`flex cursor-pointer items-center justify-between rounded border px-2 py-1 ${
+                  className={`flex cursor-pointer items-center justify-between gap-1 rounded border px-2 py-1 ${
                     highlightZoneId === z.id ? 'border-amber-500 bg-amber-50' : 'border-border bg-card hover:bg-muted'
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-1.5 truncate font-medium">
                     <span className="truncate">{z.name}</span>
+                    {dirtyZoneIds.includes(z.id) && <span className="rounded bg-emerald-100 px-1 text-[9px] font-bold text-emerald-700">nháp</span>}
                     <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
                       z.zoneType === 'KEEP_OUT'
                         ? 'bg-rose-50 text-rose-700'
@@ -480,19 +637,27 @@ export default function MapStudioV2Page() {
                       {z.zoneType}
                     </span>
                   </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      void apiClient.delete(`/zones/${z.id}`).then(() => loadMapArtifacts(selectedMapId))
-                    }}
-                    className="text-destructive hover:opacity-80"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {confirmDeleteKey === delKey ? (
+                    <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      <button type="button" onClick={() => handleStageDeleteZone(z.id)} className="rounded bg-destructive px-1.5 py-0.5 text-[10px] font-bold text-white">Xóa</button>
+                      <button type="button" onClick={() => setConfirmDeleteKey(null)} className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px]">Hủy</button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setConfirmDeleteKey(delKey)
+                      }}
+                      className="text-destructive hover:opacity-80"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
-              ))}
-              {!zones.length && <p className="text-muted-foreground">Bản đồ này chưa có vùng nào.</p>}
+                )
+              })}
+              {!visibleZones.length && <p className="text-muted-foreground">Bản đồ này chưa có vùng nào.</p>}
             </div>
           </section>
         </div>
@@ -595,8 +760,8 @@ export default function MapStudioV2Page() {
                 robot={telemetry?.pose}
                 draft={tool === 'ADD_ENDPOINT' ? draftPose : null}
                 draftColor={epType === 'CHARGER' ? '#16a34a' : epType === 'PARK' ? '#075ed3' : '#475569'}
-                endpoints={endpoints}
-                zones={zones}
+                endpoints={visibleEndpoints}
+                zones={visibleZones}
                 zoneDraft={tool === 'DRAW_ZONE' && hasZoneDraft ? zoneForm : null}
                 highlightedEndpointId={highlightEpId}
                 highlightedZoneId={highlightZoneId}
