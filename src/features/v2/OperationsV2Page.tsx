@@ -227,18 +227,18 @@ export default function OperationsV2Page() {
     })
 
   return (
-    <div className="flex h-full flex-col gap-3 bg-[#0c1419] p-3 text-[#dce8ec]">
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#294852] bg-[#102129] px-4 py-2.5">
+    <div className="flex h-full flex-col gap-3 bg-background p-4 text-foreground">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2.5 shadow-xs">
         <div className="flex items-center gap-3">
-          <span className="text-sm font-bold tracking-wide text-[#23c2df]">VẬN HÀNH v2</span>
-          <div className="flex rounded-lg bg-[#0c1419] p-0.5 text-xs">
+          <span className="text-base font-bold tracking-tight text-foreground">Vận hành v2</span>
+          <div className="flex rounded-md border border-border bg-muted p-0.5 text-xs">
             {(['real', 'sim'] as const).map((id) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setRuntimeId(id)}
-                className={`rounded-md px-2.5 py-1 font-semibold ${
-                  runtimeId === id ? 'bg-[#087f9a] text-white' : 'text-[#91a8b0]'
+                className={`rounded px-2.5 py-1 font-semibold transition ${
+                  runtimeId === id ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {id.toUpperCase()}
@@ -247,17 +247,17 @@ export default function OperationsV2Page() {
           </div>
           <span
             className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-              online ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'
+              online ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
             }`}
           >
             <Radio className="h-3.5 w-3.5" />
             {online ? 'Trực tuyến' : 'Ngoại tuyến'}
           </span>
-          <span className="text-xs text-[#9fb1b8]">
-            Pin: <strong className="text-white">{telemetry?.battery != null ? `${telemetry.battery.toFixed(0)}%` : '—'}</strong>
+          <span className="text-xs text-muted-foreground">
+            Pin: <strong className="text-foreground">{telemetry?.battery != null ? `${telemetry.battery.toFixed(0)}%` : '—'}</strong>
           </span>
-          <span className="text-xs text-[#9fb1b8]">
-            Định vị: <strong className={localized ? 'text-emerald-300' : 'text-amber-300'}>{telemetry?.localizationState ?? 'UNKNOWN'}</strong>
+          <span className="text-xs text-muted-foreground">
+            Định vị: <strong className={localized ? 'text-emerald-700' : 'text-amber-700'}>{telemetry?.localizationState ?? 'UNKNOWN'}</strong>
           </span>
         </div>
 
@@ -265,7 +265,7 @@ export default function OperationsV2Page() {
           type="button"
           onClick={() => void handleEStop()}
           disabled={!online || Boolean(busy)}
-          className="flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-500 disabled:opacity-50"
+          className="flex items-center gap-2 rounded-md bg-destructive px-4 py-2 text-xs font-bold text-destructive-foreground shadow-xs hover:opacity-90 disabled:opacity-50"
         >
           <AlertOctagon className="h-4 w-4" /> DỪNG KHẨN CẤP
         </button>
@@ -273,8 +273,8 @@ export default function OperationsV2Page() {
 
       {(error || notice) && (
         <div
-          className={`rounded-lg px-3 py-2 text-xs font-medium ${
-            error ? 'border border-rose-500/40 bg-rose-950/60 text-rose-200' : 'border border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
+          className={`rounded-md border px-3 py-2 text-xs font-medium ${
+            error ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'
           }`}
         >
           {error || notice}
@@ -282,13 +282,13 @@ export default function OperationsV2Page() {
       )}
 
       <div className="grid min-h-0 flex-1 grid-cols-[1fr_340px] gap-3">
-        <div className="relative flex min-h-0 flex-col rounded-xl border border-[#294852] bg-[#102129] p-2">
+        <div className="relative flex min-h-0 flex-col rounded-lg border border-border bg-card p-3 shadow-xs">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs">
               <select
                 value={selectedMapId}
                 onChange={(e) => setSelectedMapId(e.target.value)}
-                className="rounded-md border border-[#294852] bg-[#0c1419] px-2 py-1 text-xs text-white"
+                className="rounded-md border border-input bg-card px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
               >
                 {maps.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -301,7 +301,7 @@ export default function OperationsV2Page() {
                   type="button"
                   onClick={() => void handleStartNav2()}
                   disabled={!online || !activeMapId || Boolean(busy)}
-                  className="flex items-center gap-1 rounded-md bg-[#087f9a] px-2.5 py-1 font-semibold text-white hover:bg-[#0a96b6] disabled:opacity-50"
+                  className="flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   {busy === 'nav2' ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Navigation className="h-3.5 w-3.5" />}
                   Khởi chạy Nav2
@@ -316,7 +316,7 @@ export default function OperationsV2Page() {
                   setMapMode('GOAL')
                   setDraft(null)
                 }}
-                className={`rounded-md px-2.5 py-1 font-medium ${mapMode === 'GOAL' ? 'bg-[#087f9a] text-white' : 'bg-[#14272f] text-[#9fb1b8]'}`}
+                className={`rounded-md px-2.5 py-1.5 font-medium transition ${mapMode === 'GOAL' ? 'bg-primary text-primary-foreground' : 'border border-border bg-secondary text-secondary-foreground hover:bg-muted'}`}
               >
                 Đi tới điểm
               </button>
@@ -326,7 +326,7 @@ export default function OperationsV2Page() {
                   setMapMode('INITIAL_POSE')
                   setDraft(null)
                 }}
-                className={`rounded-md px-2.5 py-1 font-medium ${mapMode === 'INITIAL_POSE' ? 'bg-amber-600 text-white' : 'bg-[#14272f] text-[#9fb1b8]'}`}
+                className={`rounded-md px-2.5 py-1.5 font-medium transition ${mapMode === 'INITIAL_POSE' ? 'bg-amber-600 text-white' : 'border border-border bg-secondary text-secondary-foreground hover:bg-muted'}`}
               >
                 <Crosshair className="mr-1 inline h-3.5 w-3.5" />
                 Hiệu chỉnh vị trí
@@ -336,7 +336,7 @@ export default function OperationsV2Page() {
                   type="button"
                   onClick={() => void handleMapAction()}
                   disabled={!online || Boolean(busy)}
-                  className="rounded-md bg-emerald-600 px-3 py-1 font-semibold text-white hover:bg-emerald-500"
+                  className="rounded-md bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"
                 >
                   Xác nhận
                 </button>
@@ -344,7 +344,7 @@ export default function OperationsV2Page() {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-hidden rounded-lg bg-[#0c1419]">
+          <div className="min-h-0 flex-1 overflow-hidden rounded-md border border-border bg-muted">
             {mapMeta ? (
               <OperationsMap2D
                 map={mapMeta}
@@ -356,31 +356,31 @@ export default function OperationsV2Page() {
                 }}
               />
             ) : (
-              <div className="flex h-full items-center justify-center text-xs text-[#8da3ab]">
+              <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
                 Chưa có dữ liệu bản đồ 2D occupancy cho bản đồ đang chọn.
               </div>
             )}
           </div>
         </div>
 
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-[#294852] bg-[#102129] p-3">
-          <section className="rounded-lg border border-[#1f3b45] bg-[#0c1419] p-3">
-            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#23c2df]">Lái tay Mecanum</h2>
-            <div className="grid grid-cols-3 gap-1.5 text-xs">
-              <button type="button" onClick={() => handleDrive(0, 0, 0.45)} className="flex items-center justify-center rounded bg-[#14272f] p-2 hover:bg-[#1c3742]" title="Xoay trái"><RotateCcw className="h-4 w-4" /></button>
-              <button type="button" onClick={() => handleDrive(0.18, 0, 0)} className="flex items-center justify-center rounded bg-[#14272f] p-2 hover:bg-[#1c3742]" title="Tiến"><ArrowUp className="h-4 w-4" /></button>
-              <button type="button" onClick={() => handleDrive(0, 0, -0.45)} className="flex items-center justify-center rounded bg-[#14272f] p-2 hover:bg-[#1c3742]" title="Xoay phải"><RotateCw className="h-4 w-4" /></button>
-              <button type="button" onClick={() => handleDrive(0, 0.16, 0)} className="flex items-center justify-center rounded bg-[#14272f] p-2 hover:bg-[#1c3742]" title="Ngang trái"><ArrowLeft className="h-4 w-4" /></button>
-              <button type="button" onClick={() => void sendManualStop(runtimeId)} className="flex items-center justify-center rounded bg-rose-700 p-2 text-white hover:bg-rose-600" title="Dừng"><Square className="h-4 w-4" /></button>
-              <button type="button" onClick={() => handleDrive(0, -0.16, 0)} className="flex items-center justify-center rounded bg-[#14272f] p-2 hover:bg-[#1c3742]" title="Ngang phải"><ArrowRight className="h-4 w-4" /></button>
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-card p-3 shadow-xs">
+          <section className="rounded-md border border-border bg-secondary p-3">
+            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-primary">Lái tay Mecanum</h2>
+            <div className="grid grid-cols-3 gap-1.5 text-xs text-foreground">
+              <button type="button" onClick={() => handleDrive(0, 0, 0.45)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Xoay trái"><RotateCcw className="h-4 w-4" /></button>
+              <button type="button" onClick={() => handleDrive(0.18, 0, 0)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Tiến"><ArrowUp className="h-4 w-4" /></button>
+              <button type="button" onClick={() => handleDrive(0, 0, -0.45)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Xoay phải"><RotateCw className="h-4 w-4" /></button>
+              <button type="button" onClick={() => handleDrive(0, 0.16, 0)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Ngang trái"><ArrowLeft className="h-4 w-4" /></button>
+              <button type="button" onClick={() => void sendManualStop(runtimeId)} className="flex items-center justify-center rounded bg-destructive p-2 text-destructive-foreground hover:opacity-90" title="Dừng"><Square className="h-4 w-4" /></button>
+              <button type="button" onClick={() => handleDrive(0, -0.16, 0)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Ngang phải"><ArrowRight className="h-4 w-4" /></button>
               <div />
-              <button type="button" onClick={() => handleDrive(-0.18, 0, 0)} className="flex items-center justify-center rounded bg-[#14272f] p-2 hover:bg-[#1c3742]" title="Lùi"><ArrowDown className="h-4 w-4" /></button>
+              <button type="button" onClick={() => handleDrive(-0.18, 0, 0)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Lùi"><ArrowDown className="h-4 w-4" /></button>
               <div />
             </div>
           </section>
 
-          <section className="flex flex-1 flex-col gap-2.5 rounded-lg border border-[#1f3b45] bg-[#0c1419] p-3">
-            <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#23c2df]">
+          <section className="flex flex-1 flex-col gap-2.5 rounded-md border border-border bg-secondary p-3">
+            <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary">
               <Activity className="h-3.5 w-3.5" /> Giao việc 1 nút bấm
             </h2>
             <select
@@ -389,7 +389,7 @@ export default function OperationsV2Page() {
                 setWorkflowId(e.target.value)
                 setSelectedEndpointIds([])
               }}
-              className="rounded-md border border-[#294852] bg-[#102129] px-2.5 py-2 text-xs text-white"
+              className="rounded-md border border-input bg-card px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary"
             >
               {workflows.map((w) => (
                 <option key={w.id} value={w.id}>
@@ -399,12 +399,12 @@ export default function OperationsV2Page() {
             </select>
 
             {needsEndpoints && (
-              <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-[#1f3b45] p-2 text-xs">
-                <div className="font-medium text-[#9fb1b8]">Chọn điểm tuần tra:</div>
+              <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border bg-card p-2 text-xs">
+                <div className="font-medium text-muted-foreground">Chọn điểm tuần tra:</div>
                 {endpoints.map((ep) => {
                   const checked = selectedEndpointIds.includes(ep.id)
                   return (
-                    <label key={ep.id} className="flex cursor-pointer items-center gap-2 py-0.5">
+                    <label key={ep.id} className="flex cursor-pointer items-center gap-2 py-0.5 text-foreground">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -418,7 +418,7 @@ export default function OperationsV2Page() {
                     </label>
                   )
                 })}
-                {!endpoints.length && <span className="text-[#6d858f]">Bản đồ chưa có điểm nào.</span>}
+                {!endpoints.length && <span className="text-muted-foreground">Bản đồ chưa có điểm nào.</span>}
               </div>
             )}
 
@@ -426,33 +426,33 @@ export default function OperationsV2Page() {
               type="button"
               onClick={() => void handleDispatch()}
               disabled={!online || !localized || !navReady || !selectedWorkflow || Boolean(busy)}
-              className="flex items-center justify-center gap-2 rounded-lg bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="flex items-center justify-center gap-2 rounded-md bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
               {busy === 'dispatch' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
               Chạy ngay trên {runtimeId.toUpperCase()}
             </button>
 
             {(!online || !localized || !navReady) && (
-              <p className="text-[11px] text-amber-300">
+              <p className="text-[11px] text-amber-700">
                 Cần robot Trực tuyến, Nav2 sẵn sàng và Định vị LOCALIZED.
               </p>
             )}
 
             {execution && (
-              <div className="mt-2 space-y-1 rounded-md border border-[#1f3b45] bg-[#102129] p-2.5 text-xs">
+              <div className="mt-2 space-y-1 rounded-md border border-border bg-card p-2.5 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-[#8da3ab]">Trạng thái:</span>
-                  <strong className="text-white">{execution.status}</strong>
+                  <span className="text-muted-foreground">Trạng thái:</span>
+                  <strong className="text-foreground">{execution.status}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#8da3ab]">Bước:</span>
-                  <span className="truncate">{execution.currentStepName ?? execution.currentStep ?? '—'}</span>
+                  <span className="text-muted-foreground">Bước:</span>
+                  <span className="truncate text-foreground">{execution.currentStepName ?? execution.currentStep ?? '—'}</span>
                 </div>
                 {!['COMPLETED', 'FAILED', 'CANCELLED'].includes(execution.status.toUpperCase()) && (
                   <button
                     type="button"
                     onClick={() => void cancelJob(jobId)}
-                    className="mt-1.5 w-full rounded bg-rose-700 py-1 text-[11px] font-semibold text-white hover:bg-rose-600"
+                    className="mt-1.5 w-full rounded bg-destructive py-1 text-[11px] font-semibold text-destructive-foreground hover:opacity-90"
                   >
                     Hủy nhiệm vụ
                   </button>

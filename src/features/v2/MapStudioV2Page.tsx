@@ -211,11 +211,11 @@ export default function MapStudioV2Page() {
     })
 
   return (
-    <div className="flex h-full flex-col gap-3 bg-[#0c1419] p-3 text-[#dce8ec]">
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#294852] bg-[#102129] px-4 py-2.5">
+    <div className="flex h-full flex-col gap-3 bg-background p-4 text-foreground">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2.5 shadow-xs">
         <div className="flex items-center gap-3">
-          <span className="text-sm font-bold tracking-wide text-[#23c2df]">BẢN ĐỒ & VÙNG v2</span>
-          <div className="flex gap-1 rounded-lg bg-[#0c1419] p-0.5 text-xs">
+          <span className="text-base font-bold tracking-tight text-foreground">Bản đồ & Vùng v2</span>
+          <div className="flex gap-1 rounded-md border border-border bg-muted p-0.5 text-xs">
             {([
               ['MAPS', 'Bản đồ & Kích hoạt'],
               ['MAPPING', 'Vẽ bản đồ (SLAM)'],
@@ -225,7 +225,7 @@ export default function MapStudioV2Page() {
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`rounded-md px-3 py-1 font-semibold ${tab === key ? 'bg-[#087f9a] text-white' : 'text-[#91a8b0]'}`}
+                className={`rounded px-3 py-1 font-semibold transition ${tab === key ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 {label}
               </button>
@@ -234,7 +234,7 @@ export default function MapStudioV2Page() {
         </div>
         <span
           className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-            online ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'
+            online ? 'border border-emerald-200 bg-emerald-50 text-emerald-700' : 'border border-rose-200 bg-rose-50 text-rose-700'
           }`}
         >
           <Radio className="h-3.5 w-3.5" /> {online ? 'Robot Trực tuyến' : 'Robot Ngoại tuyến'}
@@ -243,8 +243,8 @@ export default function MapStudioV2Page() {
 
       {(error || notice) && (
         <div
-          className={`rounded-lg px-3 py-2 text-xs font-medium ${
-            error ? 'border border-rose-500/40 bg-rose-950/60 text-rose-200' : 'border border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
+          className={`rounded-md border px-3 py-2 text-xs font-medium ${
+            error ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'
           }`}
         >
           {error || notice}
@@ -252,22 +252,22 @@ export default function MapStudioV2Page() {
       )}
 
       <div className="grid min-h-0 flex-1 grid-cols-[380px_1fr] gap-3">
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-[#294852] bg-[#102129] p-3 text-xs">
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-card p-3 text-xs shadow-xs">
           {tab === 'MAPS' && (
             <div className="space-y-2">
-              <div className="font-bold uppercase tracking-wider text-[#23c2df]">Danh sách bản đồ</div>
+              <div className="font-bold uppercase tracking-wider text-primary">Danh sách bản đồ</div>
               {maps.map((m) => (
                 <div
                   key={m.id}
                   onClick={() => setSelectedMapId(m.id)}
-                  className={`cursor-pointer rounded-lg border p-2.5 ${
-                    selectedMapId === m.id ? 'border-[#23c2df] bg-[#142e38]' : 'border-[#1f3b45] bg-[#0c1419]'
+                  className={`cursor-pointer rounded-md border p-2.5 transition ${
+                    selectedMapId === m.id ? 'border-primary bg-primary/5' : 'border-border bg-secondary hover:bg-muted'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-white">{m.name} (v{m.version})</span>
+                    <span className="font-semibold text-foreground">{m.name} (v{m.version})</span>
                     {((m.status ?? '').toUpperCase() === 'ACTIVE') ? (
-                      <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">ACTIVE</span>
+                      <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">ACTIVE</span>
                     ) : (
                       <button
                         type="button"
@@ -276,7 +276,7 @@ export default function MapStudioV2Page() {
                           void handleActivateMap(m.id)
                         }}
                         disabled={Boolean(busy)}
-                        className="rounded bg-[#087f9a] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#0a96b6]"
+                        className="rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90"
                       >
                         <CheckCircle2 className="mr-1 inline h-3 w-3" /> Đặt Active
                       </button>
@@ -284,18 +284,19 @@ export default function MapStudioV2Page() {
                   </div>
                 </div>
               ))}
+              {!maps.length && <p className="text-muted-foreground">Chưa có bản đồ nào được lưu.</p>}
             </div>
           )}
 
           {tab === 'MAPPING' && (
             <div className="space-y-3">
-              <div className="font-bold uppercase tracking-wider text-[#23c2df]">Vẽ bản đồ SLAM</div>
+              <div className="font-bold uppercase tracking-wider text-primary">Vẽ bản đồ SLAM</div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => runAction('map-on', () => setMappingMode('real', !runtime?.mappingActive))}
                   disabled={!online || Boolean(busy)}
-                  className={`rounded-lg py-2 font-semibold text-white ${runtime?.mappingActive ? 'bg-rose-600' : 'bg-[#087f9a]'}`}
+                  className={`rounded-md py-2 font-semibold text-white ${runtime?.mappingActive ? 'bg-destructive' : 'bg-primary'}`}
                 >
                   <MapIcon className="mr-1 inline h-3.5 w-3.5" />
                   {runtime?.mappingActive ? 'Dừng SLAM' : 'Bật SLAM'}
@@ -304,31 +305,31 @@ export default function MapStudioV2Page() {
                   type="button"
                   onClick={() => runAction('auto-map', () => setAutonomousMappingMode('real', !runtime?.mappingActive))}
                   disabled={!online || Boolean(busy)}
-                  className="rounded-lg bg-indigo-600 py-2 font-semibold text-white hover:bg-indigo-500"
+                  className="rounded-md bg-indigo-600 py-2 font-semibold text-white hover:bg-indigo-700"
                 >
                   <Compass className="mr-1 inline h-3.5 w-3.5" /> Tự hành vẽ
                 </button>
               </div>
-              <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-[#1f3b45] bg-[#0c1419] p-2">
-                <button type="button" onClick={() => void sendManualVelocity('real', { linearX: 0, linearY: 0, angularZ: 0.45 })} className="rounded bg-[#14272f] py-1.5">Xoay trái</button>
-                <button type="button" onClick={() => void sendManualVelocity('real', { linearX: 0.16, linearY: 0, angularZ: 0 })} className="rounded bg-[#14272f] py-1.5">Tiến</button>
-                <button type="button" onClick={() => void sendManualVelocity('real', { linearX: 0, linearY: 0, angularZ: -0.45 })} className="rounded bg-[#14272f] py-1.5">Xoay phải</button>
-                <button type="button" onClick={() => void sendManualVelocity('real', { linearX: 0, linearY: 0.15, angularZ: 0 })} className="rounded bg-[#14272f] py-1.5">Trái</button>
-                <button type="button" onClick={() => void sendManualStop('real')} className="rounded bg-rose-700 py-1.5 font-bold text-white"><Square className="mx-auto h-3.5 w-3.5" /></button>
-                <button type="button" onClick={() => void sendManualVelocity('real', { linearX: 0, linearY: -0.15, angularZ: 0 })} className="rounded bg-[#14272f] py-1.5">Phải</button>
+              <div className="grid grid-cols-3 gap-1.5 rounded-md border border-border bg-secondary p-2 text-foreground">
+                <button type="button" onClick={() => void sendManualVelocity('real', { linearX: 0, linearY: 0, angularZ: 0.45 })} className="rounded border border-border bg-card py-1.5 hover:bg-muted">Xoay trái</button>
+                <button type="button" onClick={() => void sendManualVelocity('real', { linearX: 0.16, linearY: 0, angularZ: 0 })} className="rounded border border-border bg-card py-1.5 hover:bg-muted">Tiến</button>
+                <button type="button" onClick={() => void sendManualVelocity('real', { linearX: 0, linearY: 0, angularZ: -0.45 })} className="rounded border border-border bg-card py-1.5 hover:bg-muted">Xoay phải</button>
+                <button type="button" onClick={() => void sendManualVelocity('real', { linearX: 0, linearY: 0.15, angularZ: 0 })} className="rounded border border-border bg-card py-1.5 hover:bg-muted">Trái</button>
+                <button type="button" onClick={() => void sendManualStop('real')} className="rounded bg-destructive py-1.5 font-bold text-destructive-foreground hover:opacity-90"><Square className="mx-auto h-3.5 w-3.5" /></button>
+                <button type="button" onClick={() => void sendManualVelocity('real', { linearX: 0, linearY: -0.15, angularZ: 0 })} className="rounded border border-border bg-card py-1.5 hover:bg-muted">Phải</button>
               </div>
-              <div className="space-y-2 rounded-lg border border-[#1f3b45] bg-[#0c1419] p-2.5">
+              <div className="space-y-2 rounded-md border border-border bg-secondary p-2.5">
                 <input
                   value={newMapName}
                   onChange={(e) => setNewMapName(e.target.value)}
                   placeholder="Tên bản đồ mới (VD: Tang1_V5)"
-                  className="w-full rounded border border-[#294852] bg-[#102129] px-2.5 py-1.5 text-white"
+                  className="w-full rounded border border-input bg-card px-2.5 py-1.5 text-foreground outline-none focus:border-primary"
                 />
                 <button
                   type="button"
                   onClick={() => void handleSaveMap()}
                   disabled={!online || Boolean(busy)}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-md bg-emerald-600 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                 >
                   {busy === 'save-map' ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                   Lưu bản đồ lên hệ thống
@@ -339,52 +340,52 @@ export default function MapStudioV2Page() {
 
           {tab === 'ZONES' && (
             <div className="space-y-3">
-              <div className="space-y-2 rounded-lg border border-[#1f3b45] bg-[#0c1419] p-2.5">
-                <div className="font-bold text-[#23c2df]">Thêm Điểm (Endpoint) — click bản đồ bên phải</div>
+              <div className="space-y-2 rounded-md border border-border bg-secondary p-2.5">
+                <div className="font-bold text-primary">Thêm Điểm (Endpoint) — click bản đồ bên phải</div>
                 <div className="grid grid-cols-2 gap-1.5">
-                  <input value={epName} onChange={(e) => setEpName(e.target.value)} placeholder="Tên (VD: WAIT_1)" className="rounded border border-[#294852] bg-[#102129] px-2 py-1 text-white" />
-                  <select value={epType} onChange={(e) => setEpType(e.target.value)} className="rounded border border-[#294852] bg-[#102129] px-2 py-1 text-white">
+                  <input value={epName} onChange={(e) => setEpName(e.target.value)} placeholder="Tên (VD: WAIT_1)" className="rounded border border-input bg-card px-2 py-1 text-foreground" />
+                  <select value={epType} onChange={(e) => setEpType(e.target.value)} className="rounded border border-input bg-card px-2 py-1 text-foreground">
                     <option value="WAIT">WAIT</option>
                     <option value="PARK">PARK</option>
                     <option value="WAYPOINT">WAYPOINT</option>
                     <option value="CHARGER">CHARGER</option>
                   </select>
                 </div>
-                <button type="button" onClick={() => void handleAddEndpoint()} disabled={!draftPose || Boolean(busy)} className="w-full rounded bg-[#087f9a] py-1.5 font-semibold text-white disabled:opacity-50">
+                <button type="button" onClick={() => void handleAddEndpoint()} disabled={!draftPose || Boolean(busy)} className="w-full rounded bg-primary py-1.5 font-semibold text-primary-foreground disabled:opacity-50">
                   <Plus className="mr-1 inline h-3.5 w-3.5" /> Lưu Endpoint {draftPose ? `(${draftPose.x.toFixed(2)}, ${draftPose.y.toFixed(2)})` : ''}
                 </button>
                 <div className="max-h-24 space-y-1 overflow-y-auto">
                   {endpoints.map((ep) => (
-                    <div key={ep.id} className="flex items-center justify-between rounded bg-[#102129] px-2 py-1">
+                    <div key={ep.id} className="flex items-center justify-between rounded border border-border bg-card px-2 py-1">
                       <span>{ep.name} · {ep.endpointType}</span>
-                      <button type="button" onClick={() => void apiClient.delete(`/endpoints/${ep.id}`).then(() => loadMapArtifacts(selectedMapId))} className="text-rose-400"><Trash2 className="h-3.5 w-3.5" /></button>
+                      <button type="button" onClick={() => void apiClient.delete(`/endpoints/${ep.id}`).then(() => loadMapArtifacts(selectedMapId))} className="text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="space-y-2 rounded-lg border border-[#1f3b45] bg-[#0c1419] p-2.5">
-                <div className="font-bold text-amber-300"><ShieldAlert className="mr-1 inline h-3.5 w-3.5" /> Thêm Vùng (Zone)</div>
+              <div className="space-y-2 rounded-md border border-border bg-secondary p-2.5">
+                <div className="font-bold text-amber-700"><ShieldAlert className="mr-1 inline h-3.5 w-3.5" /> Thêm Vùng (Zone)</div>
                 <div className="grid grid-cols-2 gap-1.5">
-                  <input value={zoneForm.name} onChange={(e) => setZoneForm({ ...zoneForm, name: e.target.value })} placeholder="Tên Zone" className="rounded border border-[#294852] bg-[#102129] px-2 py-1 text-white" />
-                  <select value={zoneForm.zoneType} onChange={(e) => setZoneForm({ ...zoneForm, zoneType: e.target.value })} className="rounded border border-[#294852] bg-[#102129] px-2 py-1 text-white">
+                  <input value={zoneForm.name} onChange={(e) => setZoneForm({ ...zoneForm, name: e.target.value })} placeholder="Tên Zone" className="rounded border border-input bg-card px-2 py-1 text-foreground" />
+                  <select value={zoneForm.zoneType} onChange={(e) => setZoneForm({ ...zoneForm, zoneType: e.target.value })} className="rounded border border-input bg-card px-2 py-1 text-foreground">
                     <option value="KEEP_OUT">KEEP_OUT</option>
                     <option value="SPEED_LIMIT">SPEED_LIMIT</option>
                     <option value="NO_STOP">NO_STOP</option>
                   </select>
-                  <input type="number" step="0.1" value={zoneForm.minX} onChange={(e) => setZoneForm({ ...zoneForm, minX: Number(e.target.value) })} placeholder="minX" className="rounded border border-[#294852] bg-[#102129] px-2 py-1 text-white" />
-                  <input type="number" step="0.1" value={zoneForm.minY} onChange={(e) => setZoneForm({ ...zoneForm, minY: Number(e.target.value) })} placeholder="minY" className="rounded border border-[#294852] bg-[#102129] px-2 py-1 text-white" />
-                  <input type="number" step="0.1" value={zoneForm.maxX} onChange={(e) => setZoneForm({ ...zoneForm, maxX: Number(e.target.value) })} placeholder="maxX" className="rounded border border-[#294852] bg-[#102129] px-2 py-1 text-white" />
-                  <input type="number" step="0.1" value={zoneForm.maxY} onChange={(e) => setZoneForm({ ...zoneForm, maxY: Number(e.target.value) })} placeholder="maxY" className="rounded border border-[#294852] bg-[#102129] px-2 py-1 text-white" />
+                  <input type="number" step="0.1" value={zoneForm.minX} onChange={(e) => setZoneForm({ ...zoneForm, minX: Number(e.target.value) })} placeholder="minX" className="rounded border border-input bg-card px-2 py-1 text-foreground" />
+                  <input type="number" step="0.1" value={zoneForm.minY} onChange={(e) => setZoneForm({ ...zoneForm, minY: Number(e.target.value) })} placeholder="minY" className="rounded border border-input bg-card px-2 py-1 text-foreground" />
+                  <input type="number" step="0.1" value={zoneForm.maxX} onChange={(e) => setZoneForm({ ...zoneForm, maxX: Number(e.target.value) })} placeholder="maxX" className="rounded border border-input bg-card px-2 py-1 text-foreground" />
+                  <input type="number" step="0.1" value={zoneForm.maxY} onChange={(e) => setZoneForm({ ...zoneForm, maxY: Number(e.target.value) })} placeholder="maxY" className="rounded border border-input bg-card px-2 py-1 text-foreground" />
                 </div>
-                <button type="button" onClick={() => void handleAddZone()} disabled={Boolean(busy)} className="w-full rounded bg-amber-600 py-1.5 font-semibold text-white">
+                <button type="button" onClick={() => void handleAddZone()} disabled={Boolean(busy)} className="w-full rounded bg-amber-600 py-1.5 font-semibold text-white hover:bg-amber-700">
                   <Plus className="mr-1 inline h-3.5 w-3.5" /> Lưu Zone & Đồng bộ Robot
                 </button>
                 <div className="max-h-28 space-y-1 overflow-y-auto">
                   {zones.map((z) => (
-                    <div key={z.id} className="flex items-center justify-between rounded bg-[#102129] px-2 py-1">
+                    <div key={z.id} className="flex items-center justify-between rounded border border-border bg-card px-2 py-1">
                       <span>{z.name} · {z.zoneType}</span>
-                      <button type="button" onClick={() => void apiClient.delete(`/zones/${z.id}`).then(() => loadMapArtifacts(selectedMapId))} className="text-rose-400"><Trash2 className="h-3.5 w-3.5" /></button>
+                      <button type="button" onClick={() => void apiClient.delete(`/zones/${z.id}`).then(() => loadMapArtifacts(selectedMapId))} className="text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
                     </div>
                   ))}
                 </div>
@@ -393,7 +394,7 @@ export default function MapStudioV2Page() {
           )}
         </div>
 
-        <main className="min-h-0 overflow-hidden rounded-xl border border-[#294852] bg-[#102129] p-2">
+        <main className="min-h-0 overflow-hidden rounded-lg border border-border bg-card p-2 shadow-xs">
           {mapMeta ? (
             <OperationsMap2D
               map={mapMeta}
@@ -403,7 +404,7 @@ export default function MapStudioV2Page() {
               onDraftChange={(pose) => setDraftPose(pose)}
             />
           ) : (
-            <div className="flex h-full items-center justify-center text-xs text-[#8da3ab]">
+            <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
               Chọn một bản đồ có dữ liệu 2D occupancy hoặc bật SLAM để xem bản đồ trực tiếp.
             </div>
           )}
