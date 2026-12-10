@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ArrowLeft, Check, QrCode } from 'lucide-react'
+import { ArrowLeft, Check, LoaderCircle, QrCode } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import { apiErrorMessage, createJob, getDispatchWorkflows } from '@/features/dispatch/api'
 import type { DispatchWorkflow } from '@/features/dispatch/types'
@@ -241,7 +241,18 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
               <div className="space-y-1.5 text-sm font-medium text-[#3f4654]">
                 Active map
                 <div className="flex h-10 items-center justify-between gap-2 border border-[#e1e4eb] bg-[#f8f9fb] px-3 text-sm text-[#596174]">
-                  <span className="truncate">{map ? `${map.name}${map.floorId ? ` · Tầng ${map.floorId}` : ''}` : 'Chưa có bản đồ hoạt động'}</span>
+                  <span className="flex min-w-0 items-center gap-2 truncate">
+                    {(loading || syncingMap || (selectedRuntime?.connected && systemActiveMap && !robotActiveMapId)) && (
+                      <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-primary" />
+                    )}
+                    <span className="truncate">
+                      {loading
+                        ? 'Đang tải bản đồ & trạng thái robot...'
+                        : map
+                          ? `${map.name}${map.floorId ? ` · Tầng ${map.floorId}` : ''}`
+                          : 'Chưa có bản đồ hoạt động'}
+                    </span>
+                  </span>
                   {systemActiveMap && robotActiveMapId !== systemActiveMap.id && selectedRuntime?.connected && (
                     <button
                       type="button"
@@ -254,18 +265,22 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
                           .catch((cause) => setError(apiErrorMessage(cause, 'Không thể đồng bộ bản đồ xuống robot.')))
                           .finally(() => setSyncingMap(false))
                       }}
-                      className="shrink-0 rounded bg-amber-600 px-2 py-1 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                      className="flex shrink-0 items-center gap-1 rounded bg-amber-600 px-2 py-1 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
                     >
+                      {syncingMap && <LoaderCircle className="h-3 w-3 animate-spin" />}
                       {syncingMap ? 'Đang đồng bộ...' : `Chuyển sang ${systemActiveMap.name}`}
                     </button>
                   )}
                 </div>
                 {systemActiveMap && robotActiveMapId !== systemActiveMap.id && (
-                  <p className="text-xs text-amber-700">
-                    {robotActiveMapId
-                      ? `Robot đang chạy map khác; bản đồ ACTIVE của hệ thống là `
-                      : `Robot đang khởi động Nav2; bản đồ ACTIVE của hệ thống là `}
-                    <strong>{systemActiveMap.name}</strong>.
+                  <p className="flex items-center gap-1.5 text-xs text-amber-700">
+                    {!robotActiveMapId && <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" />}
+                    <span>
+                      {robotActiveMapId
+                        ? `Robot đang chạy map khác; bản đồ ACTIVE của hệ thống là `
+                        : `Đang chờ robot nạp Nav2 cho bản đồ `}
+                      <strong>{systemActiveMap.name}</strong>...
+                    </span>
                   </p>
                 )}
               </div>
