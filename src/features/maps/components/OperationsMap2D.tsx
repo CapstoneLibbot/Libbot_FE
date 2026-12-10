@@ -41,11 +41,13 @@ type Props = {
   showAllLabels?: boolean
   showEndpoints?: boolean
   showZones?: boolean
+  zoom?: number
   interactionMode?: 'POSE' | 'POINT' | 'RECT'
   onDraftChange?: (pose: Pose2D) => void
   onPointPick?: (point: { x: number; y: number }) => void
   onRectChange?: (rect: { minX: number; minY: number; maxX: number; maxY: number }) => void
   onEndpointClick?: (ep: MapOverlayEndpoint) => void
+  onZoneClick?: (zone: MapOverlayZone) => void
 }
 
 export default function OperationsMap2D({
@@ -62,11 +64,13 @@ export default function OperationsMap2D({
   showAllLabels = false,
   showEndpoints = true,
   showZones = true,
+  zoom = 1,
   interactionMode = 'POSE',
   onDraftChange,
   onPointPick,
   onRectChange,
   onEndpointClick,
+  onZoneClick,
 }: Props) {
   const [hoveredEpId, setHoveredEpId] = useState<string | null>(null)
   const rectStart = useRef<{ x: number; y: number } | null>(null)
@@ -176,11 +180,16 @@ export default function OperationsMap2D({
   const pathPixels = path?.map((point) => mapToPixel(point.x, point.y, map))
   const robotPixel = robot ? mapToPixel(robot.x, robot.y, map) : null
   const draftPixel = draft ? mapToPixel(draft.x, draft.y, map) : null
+  const safeZoom = Math.max(1, Math.min(4, zoom))
+  const viewW = rotatedWidth / safeZoom
+  const viewH = rotatedHeight / safeZoom
+  const viewX = (rotatedWidth - viewW) / 2
+  const viewY = (rotatedHeight - viewH) / 2
 
   return (
     <svg
       className="h-full min-h-0 w-full touch-none cursor-crosshair select-none"
-      viewBox={`0 0 ${rotatedWidth} ${rotatedHeight}`}
+      viewBox={`${viewX} ${viewY} ${viewW} ${viewH}`}
       preserveAspectRatio="xMidYMid meet"
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}
@@ -213,7 +222,16 @@ export default function OperationsMap2D({
         const cy = y + h / 2
         const textDeg = (-rotationAngle * 180) / Math.PI
         return (
-          <g key={z.id}>
+          <g
+            key={z.id}
+            className={interactionMode === 'POSE' && onZoneClick ? 'cursor-pointer' : undefined}
+            onClick={(e) => {
+              if (interactionMode === 'POSE' && onZoneClick) {
+                e.stopPropagation()
+                onZoneClick(z)
+              }
+            }}
+          >
             <rect
               x={x}
               y={y}

@@ -9,6 +9,8 @@ import {
   ShieldAlert,
   SquareDashedMousePointer,
   Trash2,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react'
 
 import OperationsMap2D from '../maps/components/OperationsMap2D'
@@ -64,6 +66,9 @@ export default function MapStudioV2Page() {
   const [showAllLabels, setShowAllLabels] = useState(false)
   const [showEndpoints, setShowEndpoints] = useState(true)
   const [showZones, setShowZones] = useState(true)
+  const [zoom, setZoom] = useState(1)
+  const [editingEpId, setEditingEpId] = useState<string | null>(null)
+  const [editingZoneId, setEditingZoneId] = useState<string | null>(null)
 
   const [draftPose, setDraftPose] = useState<Pose2D | null>(null)
   const [epName, setEpName] = useState('')
@@ -164,12 +169,43 @@ export default function MapStudioV2Page() {
       setNotice('Đã đặt bản đồ ACTIVE và tự động đồng bộ Nav2 xuống robot.')
     })
 
-  const handleAddEndpoint = () =>
-    runAction('add-ep', async () => {
+  const startEditEndpoint = (ep: EndpointItem) => {
+    setEditingEpId(ep.id)
+    setEditingZoneId(null)
+    setHighlightEpId(ep.id)
+    setEpName(ep.name)
+    setEpType((['WAYPOINT', 'PARK', 'CHARGER'].includes(ep.endpointType.toUpperCase())
+      ? ep.endpointType.toUpperCase()
+      : 'WAYPOINT') as 'WAYPOINT' | 'PARK' | 'CHARGER')
+    setDraftPose({ x: ep.positionX, y: ep.positionY, yaw: ep.theta })
+    setHasZoneDraft(false)
+    setTool('ADD_ENDPOINT')
+  }
+
+  const startEditZone = (z: ZoneItem) => {
+    setEditingZoneId(z.id)
+    setEditingEpId(null)
+    setHighlightZoneId(z.id)
+    setZoneForm({
+      name: z.name,
+      zoneType: z.zoneType,
+      maxSpeed: z.maxSpeed || 0.25,
+      minX: z.minX,
+      minY: z.minY,
+      maxX: z.maxX,
+      maxY: z.maxY,
+    })
+    setHasZoneDraft(true)
+    setDraftPose(null)
+    setTool('DRAW_ZONE')
+  }
+
+  const handleSaveEndpoint = () =>
+    runAction('save-ep', async () => {
       if (!selectedMapId || !draftPose || !epName.trim()) {
         throw new Error('Nhập tên điểm và click chọn tọa độ trên bản đồ.')
       }
-      await apiClient.post('/endpoints', {
+      const payload = {
         mapId: selectedMapId,
         name: epName.trim(),
         endpointType: epType,
@@ -177,11 +213,17 @@ export default function MapStudioV2Page() {
         positionY: draftPose.y,
         theta: draftPose.yaw,
         isActive: true,
-      })
+      }
+      if (editingEpId) {
+        await apiClient.put(`/endpoints/${editingEpId}`, payload)
+      } else {
+        await apiClient.post('/endpoints', payload)
+      }
       setEpName('')
+      setEditingEpId(null)
       setDraftPose(null)
       await loadMapArtifacts(selectedMapId)
-      setNotice('Đã thêm Điểm (Endpoint) lên bản đồ.')
+      setNotice(editingEpId ? 'Đã cập nhật Điểm (Endpoint).' : 'Đã thêm Điểm (Endpoint) lên bản đồ.')
     })
 
   const handleZoneRectChange = (rect: { minX: number; minY: number; maxX: number; maxY: number }) => {
@@ -199,7 +241,7 @@ export default function MapStudioV2Page() {
       if (maxX - minX < 0.05 || maxY - minY < 0.05) {
         throw new Error('Kéo hoặc chọn 2 góc rộng hơn (tối thiểu 0.05m mỗi cạnh).')
       }
-      await apiClient.post('/zones', {
+      const payload = {
         mapId: selectedMapId,
         name: zoneForm.name.trim(),
         zoneType: zoneForm.zoneType,
@@ -209,11 +251,17 @@ export default function MapStudioV2Page() {
         maxX,
         maxY,
         isActive: true,
-      })
+      }
+      if (editingZoneId) {
+        await apiClient.put(`/zones/${editingZoneId}`, payload)
+      } else {
+        await apiClient.post('/zones', payload)
+      }
       setZoneForm((cur) => ({ ...cur, name: '' }))
+      setEditingZoneId(null)
       setHasZoneDraft(false)
       await loadMapArtifacts(selectedMapId)
-      setNotice('Đã lưu Zone và tự động đồng bộ xuống robot.')
+      setNotice(editingZoneId ? 'Đã cập nhật Zone & đồng bộ xuống robot.' : 'Đã lưu Zone và tự động đồng bộ xuống robot.')
     })
 
   return (
@@ -288,6 +336,9 @@ export default function MapStudioV2Page() {
               <button
                 type="button"
                 onClick={() => {
+                  setEditingEpId(null)
+                  setEpName('')
+                  setDraftPose(null)
                   setTool('ADD_ENDPOINT')
                   setHasZoneDraft(false)
                 }}
@@ -309,12 +360,14 @@ export default function MapStudioV2Page() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => void handleAddEndpoint()}
+                  onClick={() => void handleSaveEndpoint()}
                   disabled={!draftPose || Boolean(busy)}
                   className="w-full rounded bg-primary py-1.5 font-semibold text-primary-foreground disabled:opacity-50"
                 >
                   <Plus className="mr-1 inline h-3.5 w-3.5" />
-                  {draftPose ? `Lưu Điểm (${draftPose.x.toFixed(2)}, ${draftPose.y.toFixed(2)})` : 'Click lên bản đồ bên phải để chọn'}
+                  {draftPose
+                    ? `${editingEpId ? 'Cập nhật Điểm' : 'Lưu Điểm'} (${draftPose.x.toFixed(2)}, ${draftPose.y.toFixed(2)})`
+                    : 'Click lên bản đồ bên phải để chọn'}
                 </button>
               </div>
             )}
@@ -323,9 +376,9 @@ export default function MapStudioV2Page() {
               {endpoints.map((ep) => (
                 <div
                   key={ep.id}
-                  onClick={() => setHighlightEpId(ep.id === highlightEpId ? null : ep.id)}
+                  onClick={() => startEditEndpoint(ep)}
                   className={`flex cursor-pointer items-center justify-between rounded border px-2 py-1 ${
-                    highlightEpId === ep.id ? 'border-primary bg-primary/10' : 'border-border bg-card'
+                    highlightEpId === ep.id ? 'border-primary bg-primary/10' : 'border-border bg-card hover:bg-muted'
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-1.5 truncate font-medium">
@@ -365,6 +418,8 @@ export default function MapStudioV2Page() {
               <button
                 type="button"
                 onClick={() => {
+                  setEditingZoneId(null)
+                  setZoneForm((cur) => ({ ...cur, name: '' }))
                   setTool('DRAW_ZONE')
                   setDraftPose(null)
                 }}
@@ -399,7 +454,7 @@ export default function MapStudioV2Page() {
                   />
                 )}
                 <button type="button" onClick={() => void handleAddZone()} disabled={Boolean(busy)} className="w-full rounded bg-amber-600 py-1.5 font-semibold text-white hover:bg-amber-700">
-                  <Plus className="mr-1 inline h-3.5 w-3.5" /> Lưu Zone & Đồng bộ Robot
+                  <Plus className="mr-1 inline h-3.5 w-3.5" /> {editingZoneId ? 'Cập nhật Zone & Đồng bộ' : 'Lưu Zone & Đồng bộ Robot'}
                 </button>
               </div>
             )}
@@ -408,9 +463,9 @@ export default function MapStudioV2Page() {
               {zones.map((z) => (
                 <div
                   key={z.id}
-                  onClick={() => setHighlightZoneId(z.id === highlightZoneId ? null : z.id)}
+                  onClick={() => startEditZone(z)}
                   className={`flex cursor-pointer items-center justify-between rounded border px-2 py-1 ${
-                    highlightZoneId === z.id ? 'border-amber-500 bg-amber-50' : 'border-border bg-card'
+                    highlightZoneId === z.id ? 'border-amber-500 bg-amber-50' : 'border-border bg-card hover:bg-muted'
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-1.5 truncate font-medium">
@@ -470,6 +525,30 @@ export default function MapStudioV2Page() {
               >
                 {showAllLabels ? 'Ẩn bớt tên' : 'Hiện tất cả tên'}
               </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
+                className="rounded-md border border-border bg-secondary px-1.5 py-1 text-secondary-foreground hover:bg-muted"
+                title="Thu nhỏ"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                className="rounded-md border border-border bg-secondary px-2 py-1 font-medium text-secondary-foreground hover:bg-muted"
+                title="Reset zoom"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(4, Number((z + 0.5).toFixed(1))))}
+                className="rounded-md border border-border bg-secondary px-1.5 py-1 text-secondary-foreground hover:bg-muted"
+                title="Phóng to"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
               <span className="mx-1 h-4 w-px bg-border" />
               <button
                 type="button"
@@ -484,6 +563,9 @@ export default function MapStudioV2Page() {
               <button
                 type="button"
                 onClick={() => {
+                  setEditingEpId(null)
+                  setEpName('')
+                  setDraftPose(null)
                   setTool('ADD_ENDPOINT')
                   setHasZoneDraft(false)
                 }}
@@ -494,6 +576,8 @@ export default function MapStudioV2Page() {
               <button
                 type="button"
                 onClick={() => {
+                  setEditingZoneId(null)
+                  setZoneForm((cur) => ({ ...cur, name: '' }))
                   setTool('DRAW_ZONE')
                   setDraftPose(null)
                 }}
@@ -519,6 +603,7 @@ export default function MapStudioV2Page() {
                 showAllLabels={showAllLabels}
                 showEndpoints={showEndpoints}
                 showZones={showZones}
+                zoom={zoom}
                 interactionMode={tool === 'DRAW_ZONE' ? 'RECT' : 'POSE'}
                 onDraftChange={(pose) => {
                   if (tool === 'ADD_ENDPOINT') setDraftPose(pose)
@@ -527,7 +612,16 @@ export default function MapStudioV2Page() {
                   if (tool === 'DRAW_ZONE') handleZoneRectChange(rect)
                 }}
                 onEndpointClick={(ep) => {
-                  if (tool === 'VIEW') setHighlightEpId((cur) => (cur === ep.id ? null : ep.id))
+                  if (tool === 'VIEW') {
+                    const found = endpoints.find((x) => x.id === ep.id)
+                    if (found) startEditEndpoint(found)
+                  }
+                }}
+                onZoneClick={(z) => {
+                  if (tool === 'VIEW') {
+                    const found = zones.find((x) => x.id === z.id)
+                    if (found) startEditZone(found)
+                  }
                 }}
               />
             ) : (
