@@ -110,7 +110,7 @@ export default function OperationsV2Page() {
     ])
       .then(([mapList, wfList]) => {
         setMaps(mapList)
-        const active = mapList.find((m) => m.status === 'ACTIVE') ?? mapList[0]
+        const active = mapList.find((m) => m.status.toUpperCase() === 'ACTIVE') ?? mapList[0]
         if (active) setSelectedMapId((cur) => cur || active.id)
         setWorkflows(wfList)
         if (wfList[0]) setWorkflowId((cur) => cur || wfList[0].id)
@@ -292,7 +292,7 @@ export default function OperationsV2Page() {
               >
                 {maps.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} (v{m.version}) {m.status === 'ACTIVE' ? '★' : ''}
+                    {m.name} (v{m.version}) {m.status.toUpperCase() === 'ACTIVE' ? '★' : ''}
                   </option>
                 ))}
               </select>

@@ -87,7 +87,7 @@ export default function MapStudioV2Page() {
     const list = res.data ?? []
     setMaps(list)
     if (!selectedMapId && list[0]) {
-      const active = list.find((m) => m.status === 'ACTIVE') ?? list[0]
+      const active = list.find((m) => m.status.toUpperCase() === 'ACTIVE') ?? list[0]
       setSelectedMapId(active.id)
     }
   }, [selectedMapId])
@@ -264,7 +264,7 @@ export default function MapStudioV2Page() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-white">{m.name} (v{m.version})</span>
-                    {m.status === 'ACTIVE' ? (
+                    {m.status.toUpperCase() === 'ACTIVE' ? (
                       <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">ACTIVE</span>
                     ) : (
                       <button
