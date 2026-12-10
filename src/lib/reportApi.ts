@@ -51,24 +51,102 @@ export interface PatrolReportListItem {
   createdAtUtc: string
 }
 
+export interface PatrolReportPose {
+  x: number
+  y: number
+  theta?: number
+}
+
+export interface PatrolReportSummary {
+  job_id?: string
+  execution_id?: string | null
+  runtime_id?: string
+  map_id?: string | null
+  map_name?: string | null
+  status?: string
+  started_at_utc?: string | null
+  completed_at_utc?: string | null
+  duration_sec?: number
+  planned_endpoints?: number
+  visited_endpoints?: number
+  skipped_endpoints?: number
+  planned_paths?: number
+  covered_paths?: number
+  coverage_percent?: number
+  total_distance_m?: number
+  battery_start_pct?: number | null
+  battery_end_pct?: number | null
+  anomaly_counts?: {
+    fallen_books?: number
+    obstacles_avoided?: number
+    obstacles_blocking?: number
+    leaning_books?: number
+    other_warnings?: number
+  }
+  total_evidence_images?: number
+}
+
+export interface PatrolReportPathItem {
+  path_id?: string | null
+  from_endpoint_id?: string | null
+  from_endpoint_name?: string | null
+  to_endpoint_id?: string | null
+  to_endpoint_name?: string | null
+  status?: string | null
+  duration_sec?: number | null
+  actual_distance_m?: number | null
+  avoided_obstacles_count?: number | null
+  failure_message?: string | null
+  covered_at_utc?: string | null
+}
+
+export interface PatrolReportObservationItem {
+  evidence_id?: string
+  object_key?: string | null
+  upload_status?: string
+  category?: string
+  severity?: string
+  path_id?: string | null
+  nearest_endpoint_name?: string | null
+  robot_pose?: PatrolReportPose | null
+  object_pose?: PatrolReportPose | null
+  object_label?: string | null
+  confidence?: number | null
+  qr_code?: string | null
+  sensor_sources?: string[] | null
+  message?: string | null
+  resolution_status?: 'OPEN' | 'RESOLVED' | 'IGNORED' | string
+  classification_error?: string | null
+  observed_at_utc?: string
+  observed_at?: string
+}
+
+export interface PatrolReportImageItem {
+  evidence_id?: string
+  object_key?: string | null
+  category?: string | null
+  observed_at_utc?: string | null
+  observed_at?: string | null
+}
+
 export interface PatrolReportDetail extends PatrolReportListItem {
   data: {
-    images?: { evidence_id?: string; object_key?: string; category?: string; observed_at?: string }[]
-    observations?: {
-      evidence_id?: string
-      category?: string
-      object_label?: string
-      confidence?: number | null
-      upload_status?: string
-      observed_at?: string
-      classification_error?: string | null
-    }[]
+    schema_version?: string
+    summary?: PatrolReportSummary
+    paths?: PatrolReportPathItem[]
+    images?: PatrolReportImageItem[]
+    observations?: PatrolReportObservationItem[]
+    diagnostics?: {
+      amcl_relocalize_count?: number
+      collision_brake_count?: number
+      failed_uploads_count?: number
+    }
     [key: string]: unknown
   } | null
 }
 
-async function get<T>(path: string): Promise<T> {
-  const response = await authenticatedFetch(`${API_BASE_URL}${path}`)
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await authenticatedFetch(`${API_BASE_URL}${path}`, init)
   const body = await response.text()
   let payload: unknown
   try {
@@ -91,11 +169,24 @@ async function get<T>(path: string): Promise<T> {
 
 export const reportApi = {
   getInventoryReports: (page: number, pageSize = 25) =>
-    get<ReportPage<InventoryReportListItem>>(`/api/reports/inventory?page=${page}&pageSize=${pageSize}`),
+    requestJson<ReportPage<InventoryReportListItem>>(`/api/reports/inventory?page=${page}&pageSize=${pageSize}`),
   getInventoryReport: (reportId: string) =>
-    get<InventoryReportDetail>(`/api/reports/inventory/${encodeURIComponent(reportId)}`),
+    requestJson<InventoryReportDetail>(`/api/reports/inventory/${encodeURIComponent(reportId)}`),
   getPatrolReports: (page: number, pageSize = 25) =>
-    get<ReportPage<PatrolReportListItem>>(`/api/reports/patrol?page=${page}&pageSize=${pageSize}`),
+    requestJson<ReportPage<PatrolReportListItem>>(`/api/reports/patrol?page=${page}&pageSize=${pageSize}`),
   getPatrolReport: (reportId: string) =>
-    get<PatrolReportDetail>(`/api/reports/patrol/${encodeURIComponent(reportId)}`),
+    requestJson<PatrolReportDetail>(`/api/reports/patrol/${encodeURIComponent(reportId)}`),
+  getPatrolEvidenceDownloadUrl: (evidenceId: string, jobId: string) =>
+    requestJson<{ downloadUrl?: string; url?: string }>(
+      `/api/workflow-data/patrol/evidence/${encodeURIComponent(evidenceId)}/download-url?jobId=${encodeURIComponent(jobId)}`,
+    ),
+  resolvePatrolObservation: (reportId: string, evidenceId: string, resolutionStatus: 'OPEN' | 'RESOLVED' | 'IGNORED') =>
+    requestJson<{ reportId: string; evidenceId: string; resolutionStatus: string }>(
+      `/api/reports/patrol/${encodeURIComponent(reportId)}/observations/${encodeURIComponent(evidenceId)}/resolve`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resolutionStatus }),
+      },
+    ),
 }

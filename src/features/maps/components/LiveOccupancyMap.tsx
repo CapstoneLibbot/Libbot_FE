@@ -46,6 +46,14 @@ export type OccupancyZoneBounds = {
   rotationAngle: number
 }
 
+export type OccupancyMarkerOverlay = {
+  id: string
+  x: number
+  y: number
+  label: string
+  color?: string
+}
+
 type LiveOccupancyMapProps = {
   grid: LiveOccupancyGrid | null
   orientVertically?: boolean
@@ -64,6 +72,9 @@ type LiveOccupancyMapProps = {
   endpointPlacementMode?: boolean
   onZoneDraw?: (bounds: OccupancyZoneBounds) => void
   onEndpointPlace?: (placement: OccupancyEndpointPlacement) => void
+  markers?: OccupancyMarkerOverlay[]
+  selectedMarkerId?: string | null
+  onMarkerSelect?: (id: string) => void
 }
 
 type MapViewportSize = {
@@ -91,6 +102,9 @@ export default function LiveOccupancyMap({
   endpointPlacementMode = false,
   onZoneDraw,
   onEndpointPlace,
+  markers = [],
+  selectedMarkerId,
+  onMarkerSelect,
 }: LiveOccupancyMapProps) {
   const frameRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -536,6 +550,54 @@ export default function LiveOccupancyMap({
                     >
                       {endpointLabel}
                     </text>
+                  </g>
+                )
+              })}
+
+              {markers.map((marker) => {
+                const point = toGridPoint(marker.x, marker.y)
+                const isSelected = marker.id === selectedMarkerId
+                const color = marker.color || '#e11d48'
+                return (
+                  <g
+                    key={marker.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={marker.label}
+                    className="pointer-events-auto cursor-pointer"
+                    onClick={() => onMarkerSelect?.(marker.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') onMarkerSelect?.(marker.id)
+                    }}
+                  >
+                    <circle
+                      cx={point.x}
+                      cy={point.y}
+                      r={isSelected ? 4.2 : 2.8}
+                      fill={color}
+                      fillOpacity={isSelected ? 0.28 : 0.16}
+                    />
+                    <circle
+                      cx={point.x}
+                      cy={point.y}
+                      r={isSelected ? 2.1 : 1.5}
+                      fill={color}
+                      stroke="#ffffff"
+                      strokeWidth="0.6"
+                    />
+                    {isSelected && (
+                      <text
+                        x={point.x}
+                        y={point.y < 6 ? point.y + 4.5 : point.y - 3.2}
+                        fill="#111827"
+                        fontSize="1.9"
+                        fontWeight="700"
+                        textAnchor="middle"
+                        pointerEvents="none"
+                      >
+                        {marker.label}
+                      </text>
+                    )}
                   </g>
                 )
               })}

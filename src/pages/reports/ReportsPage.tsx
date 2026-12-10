@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { AlertTriangle, ChevronLeft, ChevronRight, ClipboardList, FileBarChart, RefreshCw, Route } from 'lucide-react'
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, ClipboardList, EyeOff, FileBarChart, Image as ImageIcon, MapPin, Maximize2, RefreshCw, Route, X } from 'lucide-react'
+import { apiClient } from '@/features/maps/api/runtimeApi'
+import LiveOccupancyMap, { type OccupancyMarkerOverlay } from '@/features/maps/components/LiveOccupancyMap'
+import type { LiveOccupancyGrid } from '@/features/maps/types/runtime'
 import { formatProjectDateTime } from '@/lib/dateTime'
 import {
   reportApi,
@@ -8,6 +11,7 @@ import {
   type InventoryReportListItem,
   type PatrolReportDetail,
   type PatrolReportListItem,
+  type PatrolReportObservationItem,
   type ReportPage,
 } from '@/lib/reportApi'
 
@@ -206,51 +210,362 @@ export function InventoryReportView({ report }: { report: InventoryReportDetail 
 }
 
 export function PatrolReportView({ report }: { report: PatrolReportDetail }) {
-  const observations = report.data?.observations ?? []
+  const summary = report.data?.summary
+  const paths = report.data?.paths ?? []
+  const initialObservations = report.data?.observations ?? []
   const images = report.data?.images ?? []
+
+  const [observations, setObservations] = useState<PatrolReportObservationItem[]>(initialObservations)
+  const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
+  const [selectedEvidenceId, setSelectedEvidenceId] = useState<string | null>(null)
+  const [resolvingId, setResolvingId] = useState<string | null>(null)
+  const [mapGrid, setMapGrid] = useState<LiveOccupancyGrid | null>(null)
+
+  useEffect(() => {
+    setObservations(report.data?.observations ?? [])
+  }, [report])
+
+  useEffect(() => {
+    let active = true
+    const candidates = (report.data?.observations ?? []).filter(
+      (obs) => obs.evidence_id && (obs.upload_status === 'UPLOADED' || obs.object_key),
+    )
+    if (candidates.length === 0) return
+
+    Promise.all(
+      candidates.map(async (obs) => {
+        const eid = obs.evidence_id!
+        try {
+          const res = await reportApi.getPatrolEvidenceDownloadUrl(eid, report.jobId)
+          const url = res.downloadUrl ?? res.url
+          return url ? ([eid, url] as const) : null
+        } catch {
+          return null
+        }
+      }),
+    ).then((entries) => {
+      if (!active) return
+      const next: Record<string, string> = {}
+      for (const entry of entries) {
+        if (entry) next[entry[0]] = entry[1]
+      }
+      setImageUrls(next)
+    })
+    return () => { active = false }
+  }, [report.jobId, report.data?.observations])
+
+  useEffect(() => {
+    const mapId = summary?.map_id
+    if (!mapId) {
+      setMapGrid(null)
+      return
+    }
+    let active = true
+    apiClient
+      .get<{
+        width: number
+        height: number
+        data: { format?: string; resolution?: number; origin?: unknown; cells?: unknown; timestamp?: string } | null
+      }>(`/api/maps/${encodeURIComponent(mapId)}`)
+      .then((res) => {
+        if (!active) return
+        const m = res.data
+        const origin = m.data?.origin
+        const cells = m.data?.cells
+        if (
+          m.data?.format === 'occupancy-grid-v1' &&
+          Number.isInteger(m.width) && m.width > 0 &&
+          Number.isInteger(m.height) && m.height > 0 &&
+          typeof m.data.resolution === 'number' && m.data.resolution > 0 &&
+          Array.isArray(origin) && origin.length >= 3 &&
+          Array.isArray(cells) && cells.length === m.width * m.height
+        ) {
+          setMapGrid({
+            timestamp: m.data.timestamp ?? '',
+            width: m.width,
+            height: m.height,
+            resolution: m.data.resolution,
+            originX: Number(origin[0]),
+            originY: Number(origin[1]),
+            originYaw: Number(origin[2]),
+            data: cells as number[],
+          })
+        }
+      })
+      .catch(() => {
+        if (active) setMapGrid(null)
+      })
+    return () => { active = false }
+  }, [summary?.map_id])
+
+  const markers = useMemo<OccupancyMarkerOverlay[]>(() => {
+    const result: OccupancyMarkerOverlay[] = []
+    observations.forEach((obs, index) => {
+      const pose = obs.object_pose ?? obs.robot_pose
+      if (!pose || typeof pose.x !== 'number' || typeof pose.y !== 'number') return
+      const cat = (obs.category ?? 'OBSERVATION').toUpperCase()
+      const color = cat === 'FALLEN_BOOK'
+        ? '#e11d48'
+        : cat === 'OBSTACLE_BLOCKING' || cat === 'OBSTACLE'
+          ? '#dc2626'
+          : cat === 'OBSTACLE_AVOIDED'
+            ? '#d97706'
+            : '#4f46e5'
+      result.push({
+        id: obs.evidence_id || `obs-${index}`,
+        x: pose.x,
+        y: pose.y,
+        label: `${cat}${obs.qr_code ? ` (${obs.qr_code})` : ''}`,
+        color,
+      })
+    })
+    return result
+  }, [observations])
+
+  async function handleResolve(evidenceId: string, nextStatus: 'RESOLVED' | 'IGNORED') {
+    setResolvingId(evidenceId)
+    try {
+      await reportApi.resolvePatrolObservation(report.reportId, evidenceId, nextStatus)
+      setObservations((prev) =>
+        prev.map((obs) => (obs.evidence_id === evidenceId ? { ...obs, resolution_status: nextStatus } : obs)),
+      )
+    } catch {
+      // Keep UI responsive if resolve fails
+    } finally {
+      setResolvingId(null)
+    }
+  }
+
+  const fallenBooks = summary?.anomaly_counts?.fallen_books
+    ?? observations.filter((o) => o.category === 'FALLEN_BOOK').length
+  const avoidedObstacles = summary?.anomaly_counts?.obstacles_avoided
+    ?? observations.filter((o) => o.category === 'OBSTACLE_AVOIDED').length
+  const blockingObstacles = summary?.anomaly_counts?.obstacles_blocking
+    ?? observations.filter((o) => o.category === 'OBSTACLE_BLOCKING' || o.category === 'OBSTACLE').length
+  const coveragePct = typeof summary?.coverage_percent === 'number'
+    ? `${summary.coverage_percent.toFixed(0)}%`
+    : '—'
+  const pathProgress = summary?.planned_paths
+    ? `${summary.covered_paths ?? 0}/${summary.planned_paths}`
+    : `${paths.filter((p) => p.status === 'COVERED').length}/${paths.length || 0}`
+
   return <>
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e6eb] px-5 py-4">
-      <div><h2 className="text-base font-semibold">Chi tiết báo cáo tuần tra</h2><p className="mt-1 font-mono text-[10px] text-[#687386]">Report {report.reportId} · Job {report.jobId}</p></div>
-      <div className="flex items-center gap-3"><StatusBadge status={report.status} /><span className="text-xs text-[#596174]">{formatProjectDateTime(report.createdAtUtc)}</span></div>
+      <div>
+        <h2 className="text-base font-semibold">Chi tiết báo cáo tuần tra</h2>
+        <p className="mt-1 font-mono text-[10px] text-[#687386]">
+          Report {report.reportId} · Job {report.jobId}
+          {summary?.map_name ? ` · ${summary.map_name}` : ''}
+        </p>
+      </div>
+      <div className="flex items-center gap-3">
+        {typeof summary?.battery_start_pct === 'number' && typeof summary?.battery_end_pct === 'number' && (
+          <span className="text-xs text-[#596174]">
+            Pin: {summary.battery_start_pct.toFixed(0)}% → {summary.battery_end_pct.toFixed(0)}%
+          </span>
+        )}
+        <StatusBadge status={report.status} />
+        <span className="text-xs text-[#596174]">{formatProjectDateTime(report.createdAtUtc)}</span>
+      </div>
     </header>
-    <div className="grid gap-3 p-4 sm:grid-cols-2">
-      <Metric label="Quan sát" value={observations.length} />
-      <Metric label="Ảnh bằng chứng" value={images.length} />
+
+    <div className="grid gap-3 p-4 sm:grid-cols-3 lg:grid-cols-6">
+      <Metric label="Độ phủ tuyến" value={coveragePct} tone="green" />
+      <Metric label="Chặng hoàn tất" value={pathProgress} />
+      <Metric label="Quãng đường" value={typeof summary?.total_distance_m === 'number' ? `${summary.total_distance_m.toFixed(1)} m` : '—'} />
+      <Metric label="Thời gian" value={typeof summary?.duration_sec === 'number' ? `${Math.round(summary.duration_sec)}s` : '—'} />
+      <Metric label="Sách rớt" value={fallenBooks} tone={fallenBooks > 0 ? 'red' : undefined} />
+      <Metric label="Vật cản (né / kẹt)" value={`${avoidedObstacles} / ${blockingObstacles}`} tone={blockingObstacles > 0 ? 'red' : undefined} />
     </div>
+
+    {paths.length > 0 && (
+      <div className="border-t border-[#e4e6eb]">
+        <div className="flex items-center justify-between px-5 py-3">
+          <h3 className="text-sm font-semibold">Chi tiết lộ trình theo chặng</h3>
+          <span className={mutedClass}>{paths.length} chặng</span>
+        </div>
+        <div className="overflow-x-auto border-t border-[#edf0f4]">
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="bg-[#fafafd] text-xs uppercase text-[#687386]">
+              <tr>
+                <th className="px-5 py-3 font-medium">Chặng</th>
+                <th className="px-4 py-3 font-medium">Lộ trình</th>
+                <th className="px-4 py-3 font-medium">Trạng thái</th>
+                <th className="px-4 py-3 font-medium">Quãng đường</th>
+                <th className="px-4 py-3 font-medium">Thời gian</th>
+                <th className="px-4 py-3 font-medium">Vật cản né</th>
+                <th className="px-4 py-3 font-medium">Ghi chú</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#edf0f4]">
+              {paths.map((p, index) => (
+                <tr key={p.path_id || index}>
+                  <td className="px-5 py-3 font-mono text-xs">{p.path_id || `P${index + 1}`}</td>
+                  <td className="px-4 py-3">{p.from_endpoint_name || '—'} → {p.to_endpoint_name || '—'}</td>
+                  <td className="px-4 py-3"><StatusBadge status={p.status || 'UNKNOWN'} /></td>
+                  <td className="px-4 py-3">{typeof p.actual_distance_m === 'number' ? `${p.actual_distance_m.toFixed(2)} m` : '—'}</td>
+                  <td className="px-4 py-3">{typeof p.duration_sec === 'number' ? `${Math.round(p.duration_sec)}s` : '—'}</td>
+                  <td className="px-4 py-3">{p.avoided_obstacles_count ?? 0}</td>
+                  <td className="px-4 py-3 text-xs text-[#687386]">{p.failure_message || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    )}
+
+    {mapGrid && markers.length > 0 && (
+      <div className="border-t border-[#e4e6eb] p-4">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+            <MapPin className="h-4 w-4 text-rose-600" />
+            Vị trí sự cố trên bản đồ
+          </h3>
+          <span className={mutedClass}>Click vào quan sát bên dưới để định vị trên bản đồ</span>
+        </div>
+        <div className="h-[320px] w-full overflow-hidden border border-[#e4e6eb] bg-[#f8fafc]">
+          <LiveOccupancyMap
+            grid={mapGrid}
+            markers={markers}
+            selectedMarkerId={selectedEvidenceId}
+            onMarkerSelect={(id) => setSelectedEvidenceId(id)}
+          />
+        </div>
+      </div>
+    )}
+
     <div className="border-t border-[#e4e6eb]">
-      <div className="flex items-center justify-between px-5 py-3"><h3 className="text-sm font-semibold">Các quan sát</h3><span className={mutedClass}>{observations.length} dòng</span></div>
+      <div className="flex items-center justify-between px-5 py-3">
+        <h3 className="text-sm font-semibold">Các quan sát & Ảnh bằng chứng</h3>
+        <span className={mutedClass}>{observations.length} quan sát · {images.length} ảnh</span>
+      </div>
       {observations.length === 0
         ? <p className="px-5 pb-5 text-sm text-[#687386]">Báo cáo này chưa ghi nhận quan sát nào.</p>
         : <div className="overflow-x-auto border-t border-[#edf0f4]">
-          <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="bg-[#fafafd] text-xs uppercase text-[#687386]"><tr><th className="px-5 py-3 font-medium">Loại phát hiện</th><th className="px-4 py-3 font-medium">Mô tả</th><th className="px-4 py-3 font-medium">Độ tin cậy</th><th className="px-4 py-3 font-medium">Trạng thái ảnh</th><th className="px-4 py-3 font-medium">Thời gian</th></tr></thead>
+          <table className="w-full min-w-[920px] text-left text-sm">
+            <thead className="bg-[#fafafd] text-xs uppercase text-[#687386]">
+              <tr>
+                <th className="px-5 py-3 font-medium">Ảnh</th>
+                <th className="px-4 py-3 font-medium">Loại phát hiện</th>
+                <th className="px-4 py-3 font-medium">Mô tả / Mã QR</th>
+                <th className="px-4 py-3 font-medium">Vị trí (x, y)</th>
+                <th className="px-4 py-3 font-medium">Độ tin cậy</th>
+                <th className="px-4 py-3 font-medium">Thời gian</th>
+                <th className="px-4 py-3 font-medium">Xử lý</th>
+              </tr>
+            </thead>
             <tbody className="divide-y divide-[#edf0f4]">
-              {observations.map((item, index) => <tr key={item.evidence_id || `${item.category}-${index}`}>
-                <td className="px-5 py-3"><StatusBadge status={item.category || 'OBSERVATION'} /></td>
-                <td className="px-4 py-3">{item.object_label || item.classification_error || '—'}</td>
-                <td className="px-4 py-3">{typeof item.confidence === 'number' ? `${(item.confidence * 100).toFixed(0)}%` : '—'}</td>
-                <td className="px-4 py-3">{item.upload_status || '—'}</td>
-                <td className="whitespace-nowrap px-4 py-3">{formatProjectDateTime(item.observed_at)}</td>
-              </tr>)}
+              {observations.map((item, index) => {
+                const eid = item.evidence_id || `obs-${index}`
+                const thumbUrl = item.evidence_id ? imageUrls[item.evidence_id] : undefined
+                const pose = item.object_pose ?? item.robot_pose
+                const isSelected = selectedEvidenceId === eid
+                const resStatus = (item.resolution_status || 'OPEN').toUpperCase()
+                return (
+                  <tr
+                    key={eid}
+                    onClick={() => setSelectedEvidenceId(eid)}
+                    className={`cursor-pointer transition-colors ${isSelected ? 'bg-indigo-50/60' : 'hover:bg-[#fafafd]'}`}
+                  >
+                    <td className="px-5 py-3">
+                      {thumbUrl ? (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setLightboxUrl(thumbUrl) }}
+                          className="group relative h-12 w-16 overflow-hidden border border-[#d9dce5] bg-[#f8fafc]"
+                          title="Phóng to ảnh"
+                        >
+                          <img src={thumbUrl} alt={item.category || 'Evidence'} className="h-full w-full object-cover" />
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition-opacity group-hover:opacity-100">
+                            <Maximize2 className="h-3.5 w-3.5 text-white" />
+                          </span>
+                        </button>
+                      ) : (
+                        <div className="flex h-12 w-16 items-center justify-center border border-dashed border-[#d9dce5] bg-[#fafafd] text-[#9aa3b2]">
+                          <ImageIcon className="h-4 w-4" />
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3"><StatusBadge status={item.category || 'OBSERVATION'} /></td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-[#17181c]">{item.message || item.object_label || item.classification_error || '—'}</p>
+                      {item.qr_code && <p className="mt-0.5 font-mono text-xs text-indigo-700">QR: {item.qr_code}</p>}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-[#596174]">
+                      {pose ? `(${pose.x.toFixed(2)}, ${pose.y.toFixed(2)})` : '—'}
+                    </td>
+                    <td className="px-4 py-3">{typeof item.confidence === 'number' ? `${(item.confidence * 100).toFixed(0)}%` : '—'}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-xs">{formatProjectDateTime(item.observed_at_utc || item.observed_at)}</td>
+                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center gap-1.5">
+                        <StatusBadge status={resStatus} />
+                        {item.evidence_id && resStatus === 'OPEN' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={resolvingId === item.evidence_id}
+                              onClick={() => handleResolve(item.evidence_id!, 'RESOLVED')}
+                              className="inline-flex h-7 items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 text-xs font-medium text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                              title="Đánh dấu đã xử lý"
+                            >
+                              <Check className="h-3 w-3" /> Xong
+                            </button>
+                            <button
+                              type="button"
+                              disabled={resolvingId === item.evidence_id}
+                              onClick={() => handleResolve(item.evidence_id!, 'IGNORED')}
+                              className="inline-flex h-7 items-center gap-1 rounded border border-[#d9dce5] bg-white px-2 text-xs font-medium text-[#596174] hover:bg-[#fafafd] disabled:opacity-50"
+                              title="Bỏ qua"
+                            >
+                              <EyeOff className="h-3 w-3" /> Bỏ qua
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>}
     </div>
+
+    {lightboxUrl && (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+        onClick={() => setLightboxUrl(null)}
+      >
+        <div className="relative max-h-[90vh] max-w-4xl" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            className="absolute -right-3 -top-3 flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#17181c] shadow"
+            aria-label="Đóng ảnh"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <img src={lightboxUrl} alt="Patrol evidence" className="max-h-[85vh] rounded border border-white/20 object-contain" />
+        </div>
+      </div>
+    )}
   </>
 }
 
-function Metric({ label, value, tone }: { label: string; value: number; tone?: 'green' | 'red' }) {
+function Metric({ label, value, tone }: { label: string; value: number | string; tone?: 'green' | 'red' }) {
   const valueColor = tone === 'green' ? 'text-emerald-700' : tone === 'red' ? 'text-rose-700' : 'text-[#17181c]'
   return <div className="border border-[#e4e6eb] bg-[#fcfcfd] px-4 py-3"><p className="text-xs text-[#687386]">{label}</p><p className={`mt-1 text-xl font-semibold ${valueColor}`}>{value}</p></div>
 }
 
 function StatusBadge({ status }: { status: string }) {
   const normalized = status.toUpperCase()
-  const className = normalized === 'COMPLETED' || normalized === 'AVAILABLE' || normalized === 'VERIFIED'
+  const className = normalized === 'COMPLETED' || normalized === 'AVAILABLE' || normalized === 'VERIFIED' || normalized === 'COVERED' || normalized === 'RESOLVED'
     ? 'bg-emerald-50 text-emerald-700'
-    : normalized === 'PARTIAL' || normalized === 'MISSING' || normalized === 'UNKNOWN'
+    : normalized === 'PARTIAL' || normalized === 'MISSING' || normalized === 'UNKNOWN' || normalized === 'OBSTACLE_AVOIDED' || normalized === 'OPEN'
       ? 'bg-amber-50 text-amber-800'
-      : normalized === 'MISPLACED' || normalized === 'FAILED' || normalized === 'AMBIGUOUS'
+      : normalized === 'MISPLACED' || normalized === 'FAILED' || normalized === 'AMBIGUOUS' || normalized === 'FALLEN_BOOK' || normalized === 'OBSTACLE_BLOCKING' || normalized === 'SKIPPED'
         ? 'bg-rose-50 text-rose-700'
         : 'bg-slate-100 text-slate-700'
   return <span className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold ${className}`}>
