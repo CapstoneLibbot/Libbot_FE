@@ -14,6 +14,8 @@ import AccountList from '../pages/Account/AccountList'
 import AccountDetail from '../pages/Account/AccountDetail'
 import AccountProfile from '../pages/Account/AccountProfile'
 import DispatchWorkflowPage from '../features/dispatch/DispatchWorkflowPage'
+import OperationsV2Page from '../features/v2/OperationsV2Page'
+import MapStudioV2Page from '../features/v2/MapStudioV2Page'
 import AisleDetail from '../pages/aisles/AisleDetail'
 import AisleList from '../pages/aisles/AisleList'
 import FloorList from '../pages/floors/FloorList'
@@ -179,6 +181,16 @@ function AppRouter() {
           <Route
             path="/dispatch"
             element={<DispatchWorkflowPage />}
+          />
+
+          <Route
+            path="/v2/operations"
+            element={<OperationsV2Page />}
+          />
+
+          <Route
+            path="/v2/maps"
+            element={<MapStudioV2Page />}
           />
 
           <Route

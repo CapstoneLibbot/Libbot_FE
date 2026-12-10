@@ -118,11 +118,11 @@ export async function sendManualVelocity(
     linearY: number
     angularZ: number
   },
-  armLeaseId: string,
+  armLeaseId?: string | null,
 ) {
   await apiClient.post(`/robot-runtimes/${runtimeId}/manual-velocity`, {
     ...velocity,
-    armLeaseId,
+    ...(armLeaseId ? { armLeaseId } : {}),
   })
 }
 
@@ -354,8 +354,29 @@ export async function startNavigationMode(
   })
 }
 
-export async function stopNavigationMode() {
-  await apiClient.delete('/robot-runtimes/real/navigation-mode')
+export async function stopNavigationMode(runtimeId = 'real') {
+  await apiClient.delete(`/robot-runtimes/${encodeURIComponent(runtimeId)}/navigation-mode`)
+}
+
+export async function sendManualStop(runtimeId: string) {
+  await apiClient.post(`/robot-runtimes/${encodeURIComponent(runtimeId)}/manual-stop`, {})
+}
+
+export async function setMappingMode(runtimeId: string, enabled: boolean) {
+  await apiClient.post(`/robot-runtimes/${encodeURIComponent(runtimeId)}/mapping`, null, {
+    params: { enabled },
+  })
+}
+
+export async function setAutonomousMappingMode(runtimeId: string, enabled: boolean) {
+  await apiClient.post(`/robot-runtimes/${encodeURIComponent(runtimeId)}/autonomous-mapping`, null, {
+    params: { enabled },
+  })
+}
+
+export async function setMapActiveStatus(mapId: string, status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE') {
+  const response = await apiClient.patch(`/maps/${encodeURIComponent(mapId)}/status`, { status })
+  return response.data
 }
 
 export type ShelfInspectionBook = {

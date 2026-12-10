@@ -44,6 +44,16 @@ const menuItems = [
     path: '/dispatch',
   },
   {
+    label: 'Vận hành v2',
+    icon: Activity,
+    path: '/v2/operations',
+  },
+  {
+    label: 'Bản đồ & Vùng v2',
+    icon: Map,
+    path: '/v2/maps',
+  },
+  {
     label: 'Workflows',
     icon: Activity,
     path: '/workflows',
