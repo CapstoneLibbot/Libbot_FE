@@ -34,7 +34,8 @@ type Props = {
   path?: PathPoint2D[] | null
   endpoints?: MapOverlayEndpoint[]
   zones?: MapOverlayZone[]
-  zoneDraft?: { minX: number; minY: number; maxX: number; maxY: number } | null
+  zoneDraft?: { minX: number; minY: number; maxX: number; maxY: number; zoneType?: string; name?: string } | null
+  draftColor?: string
   highlightedEndpointId?: string | null
   highlightedZoneId?: string | null
   showAllLabels?: boolean
@@ -55,6 +56,7 @@ export default function OperationsMap2D({
   endpoints,
   zones,
   zoneDraft,
+  draftColor,
   highlightedEndpointId,
   highlightedZoneId,
   showAllLabels = false,
@@ -161,14 +163,13 @@ export default function OperationsMap2D({
     const t = zoneType.toUpperCase()
     if (t === 'KEEP_OUT') return { fill: 'rgba(220, 38, 38, 0.22)', stroke: '#dc2626' }
     if (t === 'SPEED_LIMIT') return { fill: 'rgba(217, 119, 6, 0.22)', stroke: '#d97706' }
-    return { fill: 'rgba(234, 88, 12, 0.22)', stroke: '#ea580c' }
+    return { fill: 'rgba(124, 58, 237, 0.20)', stroke: '#7c3aed' }
   }
 
   const endpointColor = (endpointType: string) => {
     const t = endpointType.toUpperCase()
-    if (t === 'WAIT' || t === 'WAIT POINT') return '#075ed3'
     if (t === 'CHARGER') return '#16a34a'
-    if (t === 'PARK') return '#7c3aed'
+    if (t === 'PARK') return '#075ed3'
     return '#475569'
   }
 
@@ -246,17 +247,38 @@ export default function OperationsMap2D({
         const y = Math.min(p1.y, p2.y)
         const w = Math.max(0.5, Math.abs(p2.x - p1.x))
         const h = Math.max(0.5, Math.abs(p2.y - p1.y))
+        const style = zoneStyle(zoneDraft.zoneType ?? 'KEEP_OUT')
+        const cx = x + w / 2
+        const cy = y + h / 2
+        const textDeg = (-rotationAngle * 180) / Math.PI
         return (
-          <rect
-            x={x}
-            y={y}
-            width={w}
-            height={h}
-            fill="rgba(245, 158, 11, 0.25)"
-            stroke="#d97706"
-            strokeWidth="0.7"
-            strokeDasharray="1.5 0.8"
-          />
+          <g>
+            <rect
+              x={x}
+              y={y}
+              width={w}
+              height={h}
+              fill={style.fill}
+              stroke={style.stroke}
+              strokeWidth="0.75"
+              strokeDasharray="1.5 0.8"
+            />
+            {zoneDraft.name && (
+              <text
+                x={cx}
+                y={cy}
+                textAnchor="middle"
+                dominantBaseline="central"
+                transform={`rotate(${textDeg} ${cx} ${cy})`}
+                fontSize="1.8"
+                fontWeight="700"
+                fill={style.stroke}
+                style={{ paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: '0.45px' }}
+              >
+                {zoneDraft.name}
+              </text>
+            )}
+          </g>
         )
       })()}
       {showEndpoints && endpoints && (() => {
@@ -348,12 +370,15 @@ export default function OperationsMap2D({
       {pathPixels && pathPixels.length > 1 && (
         <polyline points={pathPixels.map((point) => `${point.x},${point.y}`).join(' ')} fill="none" stroke="#22c8f2" strokeWidth="0.8" strokeDasharray="1.5 1" />
       )}
-      {draftPixel && draft && (
-        <g transform={`translate(${draftPixel.x} ${draftPixel.y}) rotate(${(-draft.yaw * 180) / Math.PI})`}>
-          <circle r="2" fill="rgba(250,174,55,.25)" stroke="#faad37" strokeWidth="0.6" />
-          <path d="M 0 0 L 5 0 M 5 0 L 3.5 -1 M 5 0 L 3.5 1" stroke="#faad37" strokeWidth="0.7" fill="none" />
-        </g>
-      )}
+      {draftPixel && draft && (() => {
+        const dc = draftColor || '#faad37'
+        return (
+          <g transform={`translate(${draftPixel.x} ${draftPixel.y}) rotate(${(-draft.yaw * 180) / Math.PI})`}>
+            <circle r="2" fill="rgba(255,255,255,0.75)" stroke={dc} strokeWidth="0.65" />
+            <path d="M 0 0 L 5 0 M 5 0 L 3.5 -1 M 5 0 L 3.5 1" stroke={dc} strokeWidth="0.7" fill="none" />
+          </g>
+        )
+      })()}
       {robotPixel && robot && (
         <g transform={`translate(${robotPixel.x} ${robotPixel.y}) rotate(${(-robot.yaw * 180) / Math.PI})`}>
           <circle r="2.3" fill="#ecfeff" stroke="#0891b2" strokeWidth="0.7" />

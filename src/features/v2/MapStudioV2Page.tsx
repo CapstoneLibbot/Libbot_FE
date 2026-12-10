@@ -67,7 +67,7 @@ export default function MapStudioV2Page() {
 
   const [draftPose, setDraftPose] = useState<Pose2D | null>(null)
   const [epName, setEpName] = useState('')
-  const [epType, setEpType] = useState('WAIT')
+  const [epType, setEpType] = useState<'WAYPOINT' | 'PARK' | 'CHARGER'>('WAYPOINT')
 
   const [zoneForm, setZoneForm] = useState({
     name: '',
@@ -301,11 +301,10 @@ export default function MapStudioV2Page() {
               <div className="space-y-1.5 rounded border border-primary/30 bg-card p-2">
                 <div className="grid grid-cols-2 gap-1.5">
                   <input value={epName} onChange={(e) => setEpName(e.target.value)} placeholder="Tên (VD: WAIT_1)" className="rounded border border-input bg-background px-2 py-1 text-foreground" />
-                  <select value={epType} onChange={(e) => setEpType(e.target.value)} className="rounded border border-input bg-background px-2 py-1 text-foreground">
-                    <option value="WAIT">WAIT</option>
-                    <option value="PARK">PARK</option>
-                    <option value="WAYPOINT">WAYPOINT</option>
-                    <option value="CHARGER">CHARGER</option>
+                  <select value={epType} onChange={(e) => setEpType(e.target.value as 'WAYPOINT' | 'PARK' | 'CHARGER')} className="rounded border border-input bg-background px-2 py-1 text-foreground">
+                    <option value="WAYPOINT">WAYPOINT (Điểm đi)</option>
+                    <option value="PARK">PARK (Điểm đỗ / Chờ)</option>
+                    <option value="CHARGER">CHARGER (Trạm sạc)</option>
                   </select>
                 </div>
                 <button
@@ -329,7 +328,18 @@ export default function MapStudioV2Page() {
                     highlightEpId === ep.id ? 'border-primary bg-primary/10' : 'border-border bg-card'
                   }`}
                 >
-                  <span className="truncate font-medium">{ep.name} · <span className="text-muted-foreground">{ep.endpointType}</span></span>
+                  <span className="flex min-w-0 items-center gap-1.5 truncate font-medium">
+                    <span className="truncate">{ep.name}</span>
+                    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                      ep.endpointType === 'CHARGER'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : ep.endpointType === 'PARK'
+                          ? 'bg-blue-50 text-blue-700'
+                          : 'bg-slate-100 text-slate-700'
+                    }`}>
+                      {ep.endpointType}
+                    </span>
+                  </span>
                   <button
                     type="button"
                     onClick={(e) => {
@@ -403,7 +413,18 @@ export default function MapStudioV2Page() {
                     highlightZoneId === z.id ? 'border-amber-500 bg-amber-50' : 'border-border bg-card'
                   }`}
                 >
-                  <span className="truncate font-medium">{z.name} · <span className="text-muted-foreground">{z.zoneType}</span></span>
+                  <span className="flex min-w-0 items-center gap-1.5 truncate font-medium">
+                    <span className="truncate">{z.name}</span>
+                    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                      z.zoneType === 'KEEP_OUT'
+                        ? 'bg-rose-50 text-rose-700'
+                        : z.zoneType === 'SPEED_LIMIT'
+                          ? 'bg-amber-50 text-amber-700'
+                          : 'bg-violet-50 text-violet-700'
+                    }`}>
+                      {z.zoneType}
+                    </span>
+                  </span>
                   <button
                     type="button"
                     onClick={(e) => {
@@ -489,6 +510,7 @@ export default function MapStudioV2Page() {
                 map={mapMeta}
                 robot={telemetry?.pose}
                 draft={tool === 'ADD_ENDPOINT' ? draftPose : null}
+                draftColor={epType === 'CHARGER' ? '#16a34a' : epType === 'PARK' ? '#075ed3' : '#475569'}
                 endpoints={endpoints}
                 zones={zones}
                 zoneDraft={tool === 'DRAW_ZONE' && hasZoneDraft ? zoneForm : null}
