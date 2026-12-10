@@ -6,11 +6,15 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ChevronDown,
+  ChevronUp,
   Crosshair,
+  ListChecks,
   LoaderCircle,
   Navigation,
   Play,
   Radio,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Square,
@@ -43,7 +47,9 @@ import {
   createJob,
   getDispatchWorkflows,
   getJobExecution,
+  getJobs,
   startJob,
+  type JobListItem,
 } from '../dispatch/api'
 import type { DispatchWorkflow, JobExecution } from '../dispatch/types'
 
@@ -62,6 +68,10 @@ export default function OperationsV2Page() {
 
   const [workflows, setWorkflows] = useState<DispatchWorkflow[]>([])
   const [workflowId, setWorkflowId] = useState('')
+  const [jobs, setJobs] = useState<JobListItem[]>([])
+  const [selectedJobId, setSelectedJobId] = useState('')
+  const [dispatchTab, setDispatchTab] = useState<'JOBS' | 'QUICK'>('JOBS')
+  const [showManualControls, setShowManualControls] = useState(false)
   const [selectedEndpointIds, setSelectedEndpointIds] = useState<string[]>([])
   const [jobId, setJobId] = useState('')
   const [execution, setExecution] = useState<JobExecution | null>(null)
@@ -117,10 +127,25 @@ export default function OperationsV2Page() {
     }
   }, [runtimeId])
 
+  const refreshJobs = useCallback(async () => {
+    try {
+      const res = await getJobs(1, 30)
+      setJobs(res.items)
+      setSelectedJobId((cur) => {
+        if (cur && res.items.some((j) => j.id === cur)) return cur
+        const runnable = res.items.find((j) => ['QUEUED', 'PENDING', 'FAILED', 'CANCELLED'].includes(j.status.toUpperCase()))
+        return runnable?.id ?? res.items[0]?.id ?? ''
+      })
+    } catch {
+      /* ignore transient job list error */
+    }
+  }, [])
+
   useEffect(() => {
     void Promise.all([
       getSavedMaps(),
       getDispatchWorkflows().then((items) => items.filter((w) => w.isActive)),
+      refreshJobs(),
     ])
       .then(([mapList, wfList]) => {
         setMaps(mapList)
@@ -130,7 +155,7 @@ export default function OperationsV2Page() {
         if (wfList[0]) setWorkflowId((cur) => cur || wfList[0].id)
       })
       .catch((err) => setError(apiErrorMessage(err, 'Không tải được dữ liệu bản đồ/quy trình.')))
-  }, [])
+  }, [refreshJobs])
 
   useEffect(() => {
     if (!activeMapId) return
@@ -217,9 +242,51 @@ export default function OperationsV2Page() {
     )
   }
 
+  const ensureRobotReadyForJob = async () => {
+    const list = await getRobotRuntimes()
+    const current = list.find((r) => r.id.toLowerCase() === runtimeId)
+    if (!current?.connected || current.stale) {
+      throw new Error('Robot đang ngoại tuyến hoặc mất tín hiệu.')
+    }
+    const needMapSync = Boolean(
+      activeMapId && (current.telemetry?.activeMapId ?? '').toLowerCase() !== activeMapId.toLowerCase(),
+    )
+    if (!current.telemetry?.navigationReady || needMapSync) {
+      if (!activeMapId) throw new Error('Chưa có bản đồ ACTIVE để khởi chạy Nav2.')
+      setNotice('Đang tự động bật Nav2 và đồng bộ vị trí robot...')
+      await startNavigationMode(activeMapId)
+      for (let i = 0; i < 12; i += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1000))
+        const nextList = await getRobotRuntimes()
+        const next = nextList.find((r) => r.id.toLowerCase() === runtimeId)
+        if (next) setRuntime(next)
+        if (
+          next?.telemetry?.navigationReady &&
+          next.telemetry.localizationState === 'LOCALIZED' &&
+          (!activeMapId || (next.telemetry.activeMapId ?? '').toLowerCase() === activeMapId.toLowerCase())
+        ) {
+          return
+        }
+      }
+      throw new Error('Robot đang hoàn tất định vị Nav2. Vui lòng đợi vài giây rồi bấm Chạy lại.')
+    }
+  }
+
+  const handleRunSelectedJob = () =>
+    runAction('run-job', async () => {
+      const target = jobs.find((j) => j.id === selectedJobId)
+      if (!target) return
+      await ensureRobotReadyForJob()
+      await startJob(target.id, runtimeId)
+      setJobId(target.id)
+      await refreshJobs()
+      setNotice(`Đang chạy nhiệm vụ "${target.name}".`)
+    })
+
   const handleDispatch = () =>
     runAction('dispatch', async () => {
       if (!selectedWorkflow) return
+      await ensureRobotReadyForJob()
       const initialContext: Record<string, unknown> = {}
       if (activeMapId) initialContext.map_id = activeMapId
       if (needsEndpoints && selectedEndpointIds.length > 0) {
@@ -235,6 +302,7 @@ export default function OperationsV2Page() {
       })
       await startJob(created.id, runtimeId)
       setJobId(created.id)
+      await refreshJobs()
       setNotice(`Đã chạy quy trình "${selectedWorkflow.name}".`)
     })
 
@@ -440,82 +508,163 @@ export default function OperationsV2Page() {
         </div>
 
         <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-card p-3 shadow-xs">
-          <section className="rounded-md border border-border bg-secondary p-3">
-            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-primary">Lái tay Mecanum</h2>
-            <div className="grid grid-cols-3 gap-1.5 text-xs text-foreground">
-              <button type="button" onClick={() => handleDrive(0, 0, 0.45)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Xoay trái"><RotateCcw className="h-4 w-4" /></button>
-              <button type="button" onClick={() => handleDrive(0.18, 0, 0)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Tiến"><ArrowUp className="h-4 w-4" /></button>
-              <button type="button" onClick={() => handleDrive(0, 0, -0.45)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Xoay phải"><RotateCw className="h-4 w-4" /></button>
-              <button type="button" onClick={() => handleDrive(0, 0.16, 0)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Ngang trái"><ArrowLeft className="h-4 w-4" /></button>
-              <button type="button" onClick={() => void sendManualStop(runtimeId)} className="flex items-center justify-center rounded bg-destructive p-2 text-destructive-foreground hover:opacity-90" title="Dừng"><Square className="h-4 w-4" /></button>
-              <button type="button" onClick={() => handleDrive(0, -0.16, 0)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Ngang phải"><ArrowRight className="h-4 w-4" /></button>
-              <div />
-              <button type="button" onClick={() => handleDrive(-0.18, 0, 0)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Lùi"><ArrowDown className="h-4 w-4" /></button>
-              <div />
-            </div>
-          </section>
-
           <section className="flex flex-1 flex-col gap-2.5 rounded-md border border-border bg-secondary p-3">
-            <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary">
-              <Activity className="h-3.5 w-3.5" /> Giao việc 1 nút bấm
-            </h2>
-            <select
-              value={workflowId}
-              onChange={(e) => {
-                setWorkflowId(e.target.value)
-                setSelectedEndpointIds([])
-              }}
-              className="rounded-md border border-input bg-card px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary"
-            >
-              {workflows.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary">
+                <Activity className="h-3.5 w-3.5" /> Chạy nhiệm vụ
+              </h2>
+              <button
+                type="button"
+                onClick={() => void refreshJobs()}
+                className="rounded border border-border bg-card p-1 text-muted-foreground hover:text-foreground"
+                title="Tải lại danh sách nhiệm vụ"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+              </button>
+            </div>
 
-            {needsEndpoints && (
-              <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border bg-card p-2 text-xs">
-                <div className="font-medium text-muted-foreground">Chọn điểm tuần tra:</div>
-                {endpoints.map((ep) => {
-                  const checked = selectedEndpointIds.includes(ep.id)
-                  return (
-                    <label key={ep.id} className="flex cursor-pointer items-center gap-2 py-0.5 text-foreground">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) =>
-                          setSelectedEndpointIds((cur) =>
-                            e.target.checked ? [...cur, ep.id] : cur.filter((x) => x !== ep.id),
-                          )
-                        }
-                      />
-                      <span>{ep.name} ({ep.endpointType})</span>
-                    </label>
-                  )
-                })}
-                {!endpoints.length && <span className="text-muted-foreground">Bản đồ chưa có điểm nào.</span>}
+            <div className="grid grid-cols-2 rounded-md border border-border bg-card p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setDispatchTab('JOBS')}
+                className={`flex items-center justify-center gap-1 rounded py-1.5 font-semibold transition ${
+                  dispatchTab === 'JOBS' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <ListChecks className="h-3.5 w-3.5" /> Đã tạo ({jobs.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setDispatchTab('QUICK')}
+                className={`flex items-center justify-center gap-1 rounded py-1.5 font-semibold transition ${
+                  dispatchTab === 'QUICK' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <Play className="h-3.5 w-3.5" /> Chạy nhanh
+              </button>
+            </div>
+
+            {dispatchTab === 'JOBS' ? (
+              <div className="flex flex-1 flex-col gap-2">
+                <div className="max-h-60 space-y-1.5 overflow-y-auto rounded-md border border-border bg-card p-2 text-xs">
+                  {jobs.map((job) => {
+                    const selected = job.id === selectedJobId
+                    const st = job.status.toUpperCase()
+                    const badgeClass =
+                      st === 'COMPLETED'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : st === 'RUNNING'
+                          ? 'bg-blue-50 text-blue-700'
+                          : st === 'FAILED' || st === 'CANCELLED'
+                            ? 'bg-rose-50 text-rose-700'
+                            : 'bg-amber-50 text-amber-700'
+                    return (
+                      <button
+                        key={job.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedJobId(job.id)
+                          if (st === 'RUNNING') setJobId(job.id)
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded border px-2.5 py-2 text-left transition ${
+                          selected ? 'border-primary bg-primary/10' : 'border-border bg-card hover:bg-muted'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-semibold text-foreground">{job.name}</div>
+                          <div className="text-[10px] text-muted-foreground">
+                            {new Date(job.createdAtUtc).toLocaleString('vi-VN')}
+                          </div>
+                        </div>
+                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${badgeClass}`}>
+                          {job.status}
+                        </span>
+                      </button>
+                    )
+                  })}
+                  {!jobs.length && (
+                    <p className="py-4 text-center text-muted-foreground">
+                      Chưa có nhiệm vụ nào. Tạo ở mục Nhiệm vụ hoặc dùng tab Chạy nhanh.
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleRunSelectedJob()}
+                  disabled={!online || !selectedJobId || Boolean(busy)}
+                  className="flex items-center justify-center gap-2 rounded-md bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {busy === 'run-job' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                  {busy === 'run-job' ? 'Đang chuẩn bị & chạy...' : 'Chạy nhiệm vụ đã chọn'}
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-1 flex-col gap-2">
+                <select
+                  value={workflowId}
+                  onChange={(e) => {
+                    setWorkflowId(e.target.value)
+                    setSelectedEndpointIds([])
+                  }}
+                  className="rounded-md border border-input bg-card px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary"
+                >
+                  {workflows.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+
+                {needsEndpoints && (
+                  <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border bg-card p-2 text-xs">
+                    <div className="font-medium text-muted-foreground">Chọn điểm tuần tra:</div>
+                    {endpoints.map((ep) => {
+                      const checked = selectedEndpointIds.includes(ep.id)
+                      return (
+                        <label key={ep.id} className="flex cursor-pointer items-center gap-2 py-0.5 text-foreground">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setSelectedEndpointIds((cur) =>
+                                e.target.checked ? [...cur, ep.id] : cur.filter((x) => x !== ep.id),
+                              )
+                            }
+                          />
+                          <span>{ep.name} ({ep.endpointType})</span>
+                        </label>
+                      )
+                    })}
+                    {!endpoints.length && <span className="text-muted-foreground">Bản đồ chưa có điểm nào.</span>}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void handleDispatch()}
+                  disabled={!online || !selectedWorkflow || Boolean(busy)}
+                  className="flex items-center justify-center gap-2 rounded-md bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {busy === 'dispatch' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                  {busy === 'dispatch' ? 'Đang chuẩn bị & chạy...' : 'Tạo & Chạy ngay'}
+                </button>
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => void handleDispatch()}
-              disabled={!online || !localized || !navReady || !selectedWorkflow || Boolean(busy)}
-              className="flex items-center justify-center gap-2 rounded-md bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-            >
-              {busy === 'dispatch' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-              Chạy ngay trên {runtimeId.toUpperCase()}
-            </button>
-
-            {(!online || !localized || !navReady) && (
-              <p className="text-[11px] text-amber-700">
-                Cần robot Trực tuyến, Nav2 sẵn sàng và Định vị LOCALIZED.
+            {!online && (
+              <p className="text-[11px] text-rose-700">
+                Robot đang ngoại tuyến. Kiểm tra kết nối robot để bắt đầu chạy.
+              </p>
+            )}
+            {online && (!navReady || !localized) && (
+              <p className="text-[11px] text-muted-foreground">
+                Khi bấm Chạy, hệ thống sẽ tự động bật Nav2 & đồng bộ định vị nếu robot chưa sẵn sàng.
               </p>
             )}
 
             {execution && (
-              <div className="mt-2 space-y-1 rounded-md border border-border bg-card p-2.5 text-xs">
+              <div className="mt-1 space-y-1 rounded-md border border-border bg-card p-2.5 text-xs">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Trạng thái:</span>
                   <strong className="text-foreground">{execution.status}</strong>
@@ -527,12 +676,36 @@ export default function OperationsV2Page() {
                 {!['COMPLETED', 'FAILED', 'CANCELLED'].includes(execution.status.toUpperCase()) && (
                   <button
                     type="button"
-                    onClick={() => void cancelJob(jobId)}
+                    onClick={() => void cancelJob(jobId).then(() => refreshJobs())}
                     className="mt-1.5 w-full rounded bg-destructive py-1 text-[11px] font-semibold text-destructive-foreground hover:opacity-90"
                   >
                     Hủy nhiệm vụ
                   </button>
                 )}
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-md border border-border bg-secondary">
+            <button
+              type="button"
+              onClick={() => setShowManualControls((v) => !v)}
+              className="flex w-full items-center justify-between px-3 py-2 text-xs font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+            >
+              <span>Điều khiển thủ công (Mecanum)</span>
+              {showManualControls ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+            {showManualControls && (
+              <div className="grid grid-cols-3 gap-1.5 border-t border-border p-3 text-xs text-foreground">
+                <button type="button" onClick={() => handleDrive(0, 0, 0.45)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Xoay trái"><RotateCcw className="h-4 w-4" /></button>
+                <button type="button" onClick={() => handleDrive(0.18, 0, 0)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Tiến"><ArrowUp className="h-4 w-4" /></button>
+                <button type="button" onClick={() => handleDrive(0, 0, -0.45)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Xoay phải"><RotateCw className="h-4 w-4" /></button>
+                <button type="button" onClick={() => handleDrive(0, 0.16, 0)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Ngang trái"><ArrowLeft className="h-4 w-4" /></button>
+                <button type="button" onClick={() => void sendManualStop(runtimeId)} className="flex items-center justify-center rounded bg-destructive p-2 text-destructive-foreground hover:opacity-90" title="Dừng"><Square className="h-4 w-4" /></button>
+                <button type="button" onClick={() => handleDrive(0, -0.16, 0)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Ngang phải"><ArrowRight className="h-4 w-4" /></button>
+                <div />
+                <button type="button" onClick={() => handleDrive(-0.18, 0, 0)} className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted" title="Lùi"><ArrowDown className="h-4 w-4" /></button>
+                <div />
               </div>
             )}
           </section>
