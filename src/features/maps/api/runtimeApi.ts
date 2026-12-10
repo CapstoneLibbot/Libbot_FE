@@ -374,7 +374,9 @@ export async function setAutonomousMappingMode(runtimeId: string, enabled: boole
   })
 }
 
-export async function setMapActiveStatus(mapId: string, status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE') {
+export type MapStatusValue = 'Inactive' | 'Active' | 'Archived' | 'INACTIVE' | 'ACTIVE' | 'ARCHIVED'
+
+export async function setMapActiveStatus(mapId: string, status: MapStatusValue = 'Active') {
   const response = await apiClient.patch(`/maps/${encodeURIComponent(mapId)}/status`, { status })
   return response.data
 }

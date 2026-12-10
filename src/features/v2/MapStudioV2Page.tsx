@@ -174,7 +174,7 @@ export default function MapStudioV2Page() {
   const handleActivateMap = () =>
     runAction('activate', async () => {
       if (!selectedMapId) return
-      await setMapActiveStatus(selectedMapId, 'ACTIVE')
+      await setMapActiveStatus(selectedMapId, 'Active')
       await loadMaps()
       setNotice('Đã đặt bản đồ ACTIVE và tự động đồng bộ Nav2 xuống robot.')
     })
@@ -471,9 +471,17 @@ export default function MapStudioV2Page() {
           <section className="space-y-2 rounded-md border border-border bg-secondary p-2.5">
             <div className="flex items-center justify-between">
               <span className="font-bold uppercase tracking-wider text-primary">Bản đồ đang chỉnh sửa</span>
-              {isSelectedActive && (
-                <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                  ACTIVE
+              {selectedMap && (
+                <span
+                  className={`rounded border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    isSelectedActive
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : (selectedMap.status ?? '').toUpperCase() === 'ARCHIVED'
+                        ? 'border-slate-200 bg-slate-100 text-slate-600'
+                        : 'border-amber-200 bg-amber-50 text-amber-700'
+                  }`}
+                >
+                  {(selectedMap.status ?? 'Inactive').toUpperCase()}
                 </span>
               )}
             </div>
