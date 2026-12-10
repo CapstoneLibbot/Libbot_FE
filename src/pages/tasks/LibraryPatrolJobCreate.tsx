@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ArrowDown, ArrowLeft, ArrowUp, Check, MapPinned, X } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import { apiClient, getRobotRuntimes, getSavedMapEndpoints, type SavedMapEndpoint } from '@/features/maps/api/runtimeApi'
+import { apiClient, getRobotRuntimes, getSavedMapEndpoints, getSavedMaps, startNavigationMode, type SavedMapEndpoint } from '@/features/maps/api/runtimeApi'
+import type { SavedMap } from '@/features/maps/types/runtime'
 import LiveOccupancyMap from '@/features/maps/components/LiveOccupancyMap'
 import type { LiveOccupancyGrid, RobotRuntime } from '@/features/maps/types/runtime'
 import { apiErrorMessage, createJob, getDispatchWorkflows } from '@/features/dispatch/api'
@@ -63,6 +64,8 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
   const [runtimes, setRuntimes] = useState<RobotRuntime[]>([])
   const [runtimeId, setRuntimeId] = useState('')
   const [map, setMap] = useState<MapDetails | null>(null)
+  const [systemActiveMap, setSystemActiveMap] = useState<SavedMap | null>(null)
+  const [syncingMap, setSyncingMap] = useState(false)
   const [grid, setGrid] = useState<LiveOccupancyGrid | null>(null)
   const [endpoints, setEndpoints] = useState<SavedMapEndpoint[]>([])
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -78,9 +81,10 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
       setLoading(true)
       setError('')
       try {
-        const [allWorkflows, allRuntimes] = await Promise.all([getDispatchWorkflows(), getRobotRuntimes()])
+        const [allWorkflows, allRuntimes, savedMaps] = await Promise.all([getDispatchWorkflows(), getRobotRuntimes(), getSavedMaps()])
         if (!active) return
         setRuntimes(allRuntimes)
+        setSystemActiveMap(savedMaps.find((m) => (m.status ?? '').toUpperCase() === 'ACTIVE') ?? null)
         const patrolVersions = allWorkflows.filter(
           (item) => (item.code ?? item.type).toUpperCase() === 'LIBRARY_PATROL',
         )
@@ -230,10 +234,32 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
               </label>
               <div className="space-y-1.5 text-sm font-medium text-[#3f4654]">
                 Bản đồ hoạt động
-                <div className="flex h-10 items-center border border-[#e1e4eb] bg-[#f8f9fb] px-3 text-sm text-[#596174]">
-                  {map ? `${map.name}${map.floorId ? ` · Tầng ${map.floorId}` : ''}` : 'Chưa có bản đồ hoạt động'}
+                <div className="flex h-10 items-center justify-between gap-2 border border-[#e1e4eb] bg-[#f8f9fb] px-3 text-sm text-[#596174]">
+                  <span className="truncate">{map ? `${map.name}${map.floorId ? ` · Tầng ${map.floorId}` : ''}` : 'Chưa có bản đồ hoạt động'}</span>
+                  {systemActiveMap && activeMapId !== systemActiveMap.id && selectedRuntime?.connected && (
+                    <button
+                      type="button"
+                      disabled={syncingMap}
+                      onClick={() => {
+                        setSyncingMap(true)
+                        void startNavigationMode(runtimeId, systemActiveMap.id)
+                          .then(() => getRobotRuntimes())
+                          .then((next) => setRuntimes(next))
+                          .catch((cause) => setError(apiErrorMessage(cause, 'Không thể đồng bộ bản đồ xuống robot.')))
+                          .finally(() => setSyncingMap(false))
+                      }}
+                      className="shrink-0 rounded bg-amber-600 px-2 py-1 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      {syncingMap ? 'Đang đồng bộ...' : `Chuyển sang ${systemActiveMap.name}`}
+                    </button>
+                  )}
                 </div>
                 <span className="block truncate text-xs font-normal text-[#89909d]">{activeMapId ?? 'Robot cần báo bản đồ đang hoạt động.'}</span>
+                {systemActiveMap && activeMapId && activeMapId !== systemActiveMap.id && (
+                  <p className="text-xs text-amber-700">
+                    Robot đang chạy map cũ ({map?.name ?? activeMapId}); bản đồ ACTIVE của hệ thống là <strong>{systemActiveMap.name}</strong>.
+                  </p>
+                )}
               </div>
               <label className="space-y-1.5 text-sm font-medium text-[#3f4654] sm:col-span-2">
                 Tên nhiệm vụ tuần tra

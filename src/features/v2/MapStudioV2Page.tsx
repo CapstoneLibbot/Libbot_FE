@@ -497,14 +497,14 @@ export default function MapStudioV2Page() {
                   </option>
                 ))}
               </select>
-              {!isSelectedActive && selectedMapId && (
+              {(!isSelectedActive || (online && telemetry?.activeMapId !== selectedMapId)) && selectedMapId && (
                 <button
                   type="button"
                   onClick={() => void handleActivateMap()}
                   disabled={Boolean(busy)}
                   className="shrink-0 rounded bg-primary px-2.5 py-1.5 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
-                  <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" /> Đặt Active
+                  <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" /> {isSelectedActive ? 'Đồng bộ Robot' : 'Đặt Active'}
                 </button>
               )}
             </div>

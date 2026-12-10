@@ -305,7 +305,7 @@ export default function OperationsV2Page() {
                   </option>
                 ))}
               </select>
-              {!runtime?.navigationActive && runtimeId === 'real' && (
+              {runtimeId === 'real' && (!runtime?.navigationActive || telemetry?.activeMapId !== selectedMapId) && (
                 <button
                   type="button"
                   onClick={() => void handleStartNav2()}
@@ -313,7 +313,7 @@ export default function OperationsV2Page() {
                   className="flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   {busy === 'nav2' ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Navigation className="h-3.5 w-3.5" />}
-                  Khởi chạy Nav2
+                  {runtime?.navigationActive ? 'Đồng bộ robot sang map này' : 'Khởi chạy Nav2'}
                 </button>
               )}
             </div>

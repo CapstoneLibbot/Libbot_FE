@@ -3,8 +3,8 @@ import { ArrowLeft, Check, QrCode } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import { apiErrorMessage, createJob, getDispatchWorkflows } from '@/features/dispatch/api'
 import type { DispatchWorkflow } from '@/features/dispatch/types'
-import { apiClient, getRobotRuntimes } from '@/features/maps/api/runtimeApi'
-import type { RobotRuntime } from '@/features/maps/types/runtime'
+import { apiClient, getRobotRuntimes, getSavedMaps, startNavigationMode } from '@/features/maps/api/runtimeApi'
+import type { RobotRuntime, SavedMap } from '@/features/maps/types/runtime'
 import { listInventoryShelvesOnMap, shelfApi, type InventoryShelfOnMapRecord } from '@/lib/shelfApi'
 
 type MapDetails = { id: string; name: string; floorId: string | null; status: string }
@@ -46,6 +46,8 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
   const [runtimes, setRuntimes] = useState<RobotRuntime[]>([])
   const [runtimeId, setRuntimeId] = useState('')
   const [map, setMap] = useState<MapDetails | null>(null)
+  const [systemActiveMap, setSystemActiveMap] = useState<SavedMap | null>(null)
+  const [syncingMap, setSyncingMap] = useState(false)
   const [shelfOptions, setShelfOptions] = useState<InventoryShelfOption[]>([])
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [name, setName] = useState('Kiểm kê kệ sách')
@@ -61,9 +63,10 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
       setLoading(true)
       setError('')
       try {
-        const [allWorkflows, allRuntimes] = await Promise.all([getDispatchWorkflows(), getRobotRuntimes()])
+        const [allWorkflows, allRuntimes, savedMaps] = await Promise.all([getDispatchWorkflows(), getRobotRuntimes(), getSavedMaps()])
         if (!active) return
         setRuntimes(allRuntimes)
+        setSystemActiveMap(savedMaps.find((m) => (m.status ?? '').toUpperCase() === 'ACTIVE') ?? null)
         const inventoryWorkflows = allWorkflows.filter(
           (item) => item.isActive && (item.code ?? item.type).toUpperCase() === 'BOOKSHELF_INVENTORY',
         )
@@ -227,9 +230,31 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
               </label>
               <div className="space-y-1.5 text-sm font-medium text-[#3f4654]">
                 Active map
-                <div className="flex h-10 items-center border border-[#e1e4eb] bg-[#f8f9fb] px-3 text-sm text-[#596174]">
-                  {map ? `${map.name}${map.floorId ? ` · Tầng ${map.floorId}` : ''}` : 'Chưa có bản đồ hoạt động'}
+                <div className="flex h-10 items-center justify-between gap-2 border border-[#e1e4eb] bg-[#f8f9fb] px-3 text-sm text-[#596174]">
+                  <span className="truncate">{map ? `${map.name}${map.floorId ? ` · Tầng ${map.floorId}` : ''}` : 'Chưa có bản đồ hoạt động'}</span>
+                  {systemActiveMap && activeMapId !== systemActiveMap.id && selectedRuntime?.connected && (
+                    <button
+                      type="button"
+                      disabled={syncingMap}
+                      onClick={() => {
+                        setSyncingMap(true)
+                        void startNavigationMode(runtimeId, systemActiveMap.id)
+                          .then(() => getRobotRuntimes())
+                          .then((next) => setRuntimes(next))
+                          .catch((cause) => setError(apiErrorMessage(cause, 'Không thể đồng bộ bản đồ xuống robot.')))
+                          .finally(() => setSyncingMap(false))
+                      }}
+                      className="shrink-0 rounded bg-amber-600 px-2 py-1 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      {syncingMap ? 'Đang đồng bộ...' : `Chuyển sang ${systemActiveMap.name}`}
+                    </button>
+                  )}
                 </div>
+                {systemActiveMap && activeMapId && activeMapId !== systemActiveMap.id && (
+                  <p className="text-xs text-amber-700">
+                    Robot đang chạy map cũ ({map?.name ?? activeMapId}); bản đồ ACTIVE của hệ thống là <strong>{systemActiveMap.name}</strong>.
+                  </p>
+                )}
               </div>
               <label className="space-y-1.5 text-sm font-medium text-[#3f4654] sm:col-span-2">
                 Tên nhiệm vụ
