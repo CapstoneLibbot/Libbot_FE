@@ -40,9 +40,10 @@ type Props = {
   showAllLabels?: boolean
   showEndpoints?: boolean
   showZones?: boolean
-  interactionMode?: 'POSE' | 'POINT'
+  interactionMode?: 'POSE' | 'POINT' | 'RECT'
   onDraftChange?: (pose: Pose2D) => void
   onPointPick?: (point: { x: number; y: number }) => void
+  onRectChange?: (rect: { minX: number; minY: number; maxX: number; maxY: number }) => void
   onEndpointClick?: (ep: MapOverlayEndpoint) => void
 }
 
@@ -62,9 +63,12 @@ export default function OperationsMap2D({
   interactionMode = 'POSE',
   onDraftChange,
   onPointPick,
+  onRectChange,
   onEndpointClick,
 }: Props) {
   const [hoveredEpId, setHoveredEpId] = useState<string | null>(null)
+  const rectStart = useRef<{ x: number; y: number } | null>(null)
+  const rectClickCorner1 = useRef<{ x: number; y: number } | null>(null)
   const dragStart = useRef<Omit<Pose2D, 'yaw'> | null>(null)
   const rotationAngle = map.verticalRotation ?? 0
   const rotationCosine = Math.abs(Math.cos(rotationAngle))
@@ -87,11 +91,30 @@ export default function OperationsMap2D({
     return pixelToMap(pixelX, pixelY, map)
   }
 
+  const toRect = (a: { x: number; y: number }, b: { x: number; y: number }) => ({
+    minX: Number(Math.min(a.x, b.x).toFixed(2)),
+    minY: Number(Math.min(a.y, b.y).toFixed(2)),
+    maxX: Number(Math.max(a.x, b.x).toFixed(2)),
+    maxY: Number(Math.max(a.y, b.y).toFixed(2)),
+  })
+
   const pointerDown = (event: PointerEvent<SVGSVGElement>) => {
     const point = eventPoint(event)
     if (!point) return
     if (interactionMode === 'POINT') {
       onPointPick?.(point)
+      return
+    }
+    if (interactionMode === 'RECT') {
+      event.currentTarget.setPointerCapture(event.pointerId)
+      if (rectClickCorner1.current) {
+        onRectChange?.(toRect(rectClickCorner1.current, point))
+        rectClickCorner1.current = null
+        rectStart.current = null
+        return
+      }
+      rectStart.current = point
+      onRectChange?.(toRect(point, point))
       return
     }
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -100,15 +123,38 @@ export default function OperationsMap2D({
   }
 
   const pointerMove = (event: PointerEvent<SVGSVGElement>) => {
-    if (interactionMode === 'POINT' || !dragStart.current) return
     const point = eventPoint(event)
     if (!point) return
+    if (interactionMode === 'RECT') {
+      if (rectStart.current) {
+        onRectChange?.(toRect(rectStart.current, point))
+      } else if (rectClickCorner1.current) {
+        onRectChange?.(toRect(rectClickCorner1.current, point))
+      }
+      return
+    }
+    if (interactionMode === 'POINT' || !dragStart.current) return
     const dx = point.x - dragStart.current.x
     const dy = point.y - dragStart.current.y
     const yaw = Math.hypot(dx, dy) > map.resolution
       ? Math.atan2(dy, dx)
       : robot?.yaw ?? 0
     onDraftChange?.({ ...dragStart.current, yaw })
+  }
+
+  const pointerUp = (event: PointerEvent<SVGSVGElement>) => {
+    dragStart.current = null
+    if (interactionMode === 'RECT' && rectStart.current) {
+      const point = eventPoint(event)
+      if (point && Math.hypot(point.x - rectStart.current.x, point.y - rectStart.current.y) < 0.12) {
+        // Short click: keep corner 1 and let user move & click corner 2.
+        rectClickCorner1.current = rectStart.current
+      } else {
+        if (point) onRectChange?.(toRect(rectStart.current, point))
+        rectClickCorner1.current = null
+      }
+      rectStart.current = null
+    }
   }
 
   const zoneStyle = (zoneType: string) => {
@@ -137,8 +183,8 @@ export default function OperationsMap2D({
       preserveAspectRatio="xMidYMid meet"
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}
-      onPointerUp={() => { dragStart.current = null }}
-      onPointerCancel={() => { dragStart.current = null }}
+      onPointerUp={pointerUp}
+      onPointerCancel={() => { dragStart.current = null; rectStart.current = null }}
       role="application"
       aria-label="Bản đồ điều hướng robot"
     >

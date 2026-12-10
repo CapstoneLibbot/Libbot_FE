@@ -69,7 +69,6 @@ export default function MapStudioV2Page() {
   const [epName, setEpName] = useState('')
   const [epType, setEpType] = useState('WAIT')
 
-  const [zoneCorner1, setZoneCorner1] = useState<{ x: number; y: number } | null>(null)
   const [zoneForm, setZoneForm] = useState({
     name: '',
     zoneType: 'KEEP_OUT',
@@ -128,7 +127,6 @@ export default function MapStudioV2Page() {
   useEffect(() => {
     if (!selectedMapId) return
     setDraftPose(null)
-    setZoneCorner1(null)
     setHasZoneDraft(false)
     setHighlightEpId(null)
     setHighlightZoneId(null)
@@ -186,46 +184,33 @@ export default function MapStudioV2Page() {
       setNotice('Đã thêm Điểm (Endpoint) lên bản đồ.')
     })
 
-  const handleZonePointPick = (pt: { x: number; y: number }) => {
-    if (!zoneCorner1) {
-      setZoneCorner1(pt)
-      setZoneForm((cur) => ({
-        ...cur,
-        minX: Number(pt.x.toFixed(2)),
-        minY: Number(pt.y.toFixed(2)),
-        maxX: Number((pt.x + 0.4).toFixed(2)),
-        maxY: Number((pt.y + 0.4).toFixed(2)),
-      }))
-      setHasZoneDraft(true)
-      setNotice('Đã chọn góc thứ 1. Click tiếp góc đối diện trên bản đồ để hoàn thành khung Zone.')
-    } else {
-      const minX = Number(Math.min(zoneCorner1.x, pt.x).toFixed(2))
-      const minY = Number(Math.min(zoneCorner1.y, pt.y).toFixed(2))
-      const maxX = Number(Math.max(zoneCorner1.x, pt.x).toFixed(2))
-      const maxY = Number(Math.max(zoneCorner1.y, pt.y).toFixed(2))
-      setZoneForm((cur) => ({ ...cur, minX, minY, maxX, maxY }))
-      setZoneCorner1(null)
-      setHasZoneDraft(true)
-      setNotice('Đã vẽ xong khung Zone. Nhập tên rồi bấm "Lưu Zone & Đồng bộ Robot".')
-    }
+  const handleZoneRectChange = (rect: { minX: number; minY: number; maxX: number; maxY: number }) => {
+    setZoneForm((cur) => ({ ...cur, ...rect }))
+    setHasZoneDraft(true)
   }
 
   const handleAddZone = () =>
     runAction('add-zone', async () => {
       if (!selectedMapId || !zoneForm.name.trim()) throw new Error('Nhập tên Zone.')
+      const minX = Math.min(Number(zoneForm.minX), Number(zoneForm.maxX))
+      const maxX = Math.max(Number(zoneForm.minX), Number(zoneForm.maxX))
+      const minY = Math.min(Number(zoneForm.minY), Number(zoneForm.maxY))
+      const maxY = Math.max(Number(zoneForm.minY), Number(zoneForm.maxY))
+      if (maxX - minX < 0.05 || maxY - minY < 0.05) {
+        throw new Error('Kéo hoặc chọn 2 góc rộng hơn (tối thiểu 0.05m mỗi cạnh).')
+      }
       await apiClient.post('/zones', {
         mapId: selectedMapId,
         name: zoneForm.name.trim(),
         zoneType: zoneForm.zoneType,
         maxSpeed: zoneForm.zoneType === 'SPEED_LIMIT' ? Number(zoneForm.maxSpeed) : 0,
-        minX: Number(zoneForm.minX),
-        minY: Number(zoneForm.minY),
-        maxX: Number(zoneForm.maxX),
-        maxY: Number(zoneForm.maxY),
+        minX,
+        minY,
+        maxX,
+        maxY,
         isActive: true,
       })
       setZoneForm((cur) => ({ ...cur, name: '' }))
-      setZoneCorner1(null)
       setHasZoneDraft(false)
       await loadMapArtifacts(selectedMapId)
       setNotice('Đã lưu Zone và tự động đồng bộ xuống robot.')
@@ -304,7 +289,6 @@ export default function MapStudioV2Page() {
                 type="button"
                 onClick={() => {
                   setTool('ADD_ENDPOINT')
-                  setZoneCorner1(null)
                   setHasZoneDraft(false)
                 }}
                 className="rounded border border-primary/40 bg-card px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/5"
@@ -373,7 +357,6 @@ export default function MapStudioV2Page() {
                 onClick={() => {
                   setTool('DRAW_ZONE')
                   setDraftPose(null)
-                  setZoneCorner1(null)
                 }}
                 className="rounded border border-amber-400 bg-card px-2 py-0.5 text-[11px] font-semibold text-amber-700 hover:bg-amber-50"
               >
@@ -471,7 +454,6 @@ export default function MapStudioV2Page() {
                 type="button"
                 onClick={() => {
                   setTool('VIEW')
-                  setZoneCorner1(null)
                   setHasZoneDraft(false)
                 }}
                 className={`rounded-md px-2.5 py-1 font-medium ${tool === 'VIEW' ? 'bg-primary text-primary-foreground' : 'border border-border bg-secondary text-secondary-foreground'}`}
@@ -482,7 +464,6 @@ export default function MapStudioV2Page() {
                 type="button"
                 onClick={() => {
                   setTool('ADD_ENDPOINT')
-                  setZoneCorner1(null)
                   setHasZoneDraft(false)
                 }}
                 className={`rounded-md px-2.5 py-1 font-medium ${tool === 'ADD_ENDPOINT' ? 'bg-primary text-primary-foreground' : 'border border-border bg-secondary text-secondary-foreground'}`}
@@ -516,12 +497,12 @@ export default function MapStudioV2Page() {
                 showAllLabels={showAllLabels}
                 showEndpoints={showEndpoints}
                 showZones={showZones}
-                interactionMode={tool === 'DRAW_ZONE' ? 'POINT' : 'POSE'}
+                interactionMode={tool === 'DRAW_ZONE' ? 'RECT' : 'POSE'}
                 onDraftChange={(pose) => {
                   if (tool === 'ADD_ENDPOINT') setDraftPose(pose)
                 }}
-                onPointPick={(pt) => {
-                  if (tool === 'DRAW_ZONE') handleZonePointPick(pt)
+                onRectChange={(rect) => {
+                  if (tool === 'DRAW_ZONE') handleZoneRectChange(rect)
                 }}
                 onEndpointClick={(ep) => {
                   if (tool === 'VIEW') setHighlightEpId((cur) => (cur === ep.id ? null : ep.id))
