@@ -99,7 +99,7 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
           patrol = (await apiClient.post<DispatchWorkflow>(`/workflows/${encodeURIComponent(created.id)}/activate`)).data
         }
         setWorkflow(patrol)
-        const preferred = allRuntimes.find((runtime) => runtime.kind === 'SIM' && runtime.connected && runtime.telemetry?.activeMapId)
+        const preferred = allRuntimes.find((runtime) => runtime.kind === 'REAL' && runtime.connected && runtime.telemetry?.activeMapId)
           ?? allRuntimes.find((runtime) => runtime.connected && runtime.telemetry?.activeMapId)
           ?? allRuntimes[0]
         if (preferred) setRuntimeId(preferred.id)

@@ -77,7 +77,7 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
         const inventoryWorkflow = inventoryWorkflows[0]
           ?? (await apiClient.post<DispatchWorkflow>('/workflows/templates/bookshelf-inventory/create', {})).data
         setWorkflow(inventoryWorkflow)
-        const preferred = allRuntimes.find((runtime) => runtime.kind === 'SIM' && runtime.connected && runtime.telemetry?.activeMapId)
+        const preferred = allRuntimes.find((runtime) => runtime.kind === 'REAL' && runtime.connected && runtime.telemetry?.activeMapId)
           ?? allRuntimes.find((runtime) => runtime.connected && runtime.telemetry?.activeMapId)
           ?? allRuntimes[0]
         if (preferred) setRuntimeId(preferred.id)

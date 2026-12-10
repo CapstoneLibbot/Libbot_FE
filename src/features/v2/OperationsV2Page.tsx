@@ -52,6 +52,7 @@ type MapListItem = { id: string; name: string; version: string | number; status?
 
 export default function OperationsV2Page() {
   const [runtimeId, setRuntimeId] = useState<RuntimeId>('real')
+  const [availableRuntimeIds, setAvailableRuntimeIds] = useState<RuntimeId[]>(['real'])
   const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
   const [maps, setMaps] = useState<MapListItem[]>([])
   const [selectedMapId, setSelectedMapId] = useState('')
@@ -87,6 +88,8 @@ export default function OperationsV2Page() {
   const refreshRuntime = useCallback(async () => {
     try {
       const list = await getRobotRuntimes()
+      const ids = list.map((r) => r.id.toLowerCase()).filter((id): id is RuntimeId => id === 'real' || id === 'sim')
+      if (ids.length > 0) setAvailableRuntimeIds(ids)
       setRuntime(list.find((r) => r.id.toLowerCase() === runtimeId) ?? null)
     } catch {
       /* ignore transient poll failure */
@@ -240,20 +243,26 @@ export default function OperationsV2Page() {
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2.5 shadow-xs">
         <div className="flex items-center gap-3">
           <span className="text-base font-bold tracking-tight text-foreground">Vận hành v2</span>
-          <div className="flex rounded-md border border-border bg-muted p-0.5 text-xs">
-            {(['real', 'sim'] as const).map((id) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setRuntimeId(id)}
-                className={`rounded px-2.5 py-1 font-semibold transition ${
-                  runtimeId === id ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {id.toUpperCase()}
-              </button>
-            ))}
-          </div>
+          {availableRuntimeIds.length > 1 ? (
+            <div className="flex rounded-md border border-border bg-muted p-0.5 text-xs">
+              {availableRuntimeIds.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setRuntimeId(id)}
+                  className={`rounded px-2.5 py-1 font-semibold transition ${
+                    runtimeId === id ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {id.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="rounded border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
+              REAL
+            </span>
+          )}
           <span
             className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
               online ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
