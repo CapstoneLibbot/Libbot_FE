@@ -218,7 +218,15 @@ export default function MapStudioV2Page() {
     () => zones.filter((z) => !deletedZoneIds.includes(z.id)),
     [zones, deletedZoneIds],
   )
-  const pendingCount = dirtyEpIds.length + dirtyZoneIds.length + deletedEpIds.length + deletedZoneIds.length
+  const hasPendingEpForm = tool === 'ADD_ENDPOINT' && Boolean(draftPose && epName.trim())
+  const hasPendingZoneForm = tool === 'DRAW_ZONE' && hasZoneDraft && Boolean(zoneForm.name.trim())
+  const pendingCount =
+    dirtyEpIds.length +
+    dirtyZoneIds.length +
+    deletedEpIds.length +
+    deletedZoneIds.length +
+    (hasPendingEpForm ? 1 : 0) +
+    (hasPendingZoneForm ? 1 : 0)
 
   const handleSaveEndpoint = () => {
     if (!selectedMapId || !draftPose || !epName.trim()) {
@@ -374,11 +382,59 @@ export default function MapStudioV2Page() {
           await apiClient.put(`/zones/${id}`, payload)
         }
       }
+      if (hasPendingEpForm && draftPose) {
+        const payload = {
+          mapId: selectedMapId,
+          name: epName.trim(),
+          endpointType: epType,
+          positionX: draftPose.x,
+          positionY: draftPose.y,
+          theta: draftPose.yaw,
+          isActive: true,
+        }
+        if (editingEpId && !editingEpId.startsWith('draft-ep-')) {
+          await apiClient.put(`/endpoints/${editingEpId}`, payload)
+        } else {
+          await apiClient.post('/endpoints', payload)
+        }
+        setEpName('')
+        setEditingEpId(null)
+        setDraftPose(null)
+      }
+      if (hasPendingZoneForm) {
+        const minX = Math.min(Number(zoneForm.minX), Number(zoneForm.maxX))
+        const maxX = Math.max(Number(zoneForm.minX), Number(zoneForm.maxX))
+        const minY = Math.min(Number(zoneForm.minY), Number(zoneForm.maxY))
+        const maxY = Math.max(Number(zoneForm.minY), Number(zoneForm.maxY))
+        if (maxX - minX < 0.05 || maxY - minY < 0.05) {
+          throw new Error('Vùng đang vẽ quá nhỏ (tối thiểu 0.05m mỗi cạnh).')
+        }
+        const payload = {
+          mapId: selectedMapId,
+          name: zoneForm.name.trim(),
+          zoneType: zoneForm.zoneType,
+          maxSpeed: zoneForm.zoneType === 'SPEED_LIMIT' ? Number(zoneForm.maxSpeed) : 0,
+          minX,
+          minY,
+          maxX,
+          maxY,
+          isActive: true,
+        }
+        if (editingZoneId && !editingZoneId.startsWith('draft-zone-')) {
+          await apiClient.put(`/zones/${editingZoneId}`, payload)
+        } else {
+          await apiClient.post('/zones', payload)
+        }
+        setZoneForm((cur) => ({ ...cur, name: '' }))
+        setEditingZoneId(null)
+        setHasZoneDraft(false)
+      }
       setDeletedEpIds([])
       setDeletedZoneIds([])
       setDirtyEpIds([])
       setDirtyZoneIds([])
       setConfirmDeleteKey(null)
+      setTool('VIEW')
       await loadMapArtifacts(selectedMapId)
       setNotice('Đã lưu toàn bộ Điểm & Vùng và đồng bộ xuống robot!')
     })
@@ -509,7 +565,7 @@ export default function MapStudioV2Page() {
                 >
                   <Plus className="mr-1 inline h-3.5 w-3.5" />
                   {draftPose
-                    ? `${editingEpId ? 'Cập nhật Điểm' : 'Lưu Điểm'} (${draftPose.x.toFixed(2)}, ${draftPose.y.toFixed(2)})`
+                    ? `${editingEpId ? 'Cập nhật Điểm (nháp)' : 'Thêm Điểm vào nháp'} (${draftPose.x.toFixed(2)}, ${draftPose.y.toFixed(2)})`
                     : 'Click lên bản đồ bên phải để chọn'}
                 </button>
               </div>
@@ -608,7 +664,7 @@ export default function MapStudioV2Page() {
                   />
                 )}
                 <button type="button" onClick={() => void handleAddZone()} disabled={Boolean(busy)} className="w-full rounded bg-amber-600 py-1.5 font-semibold text-white hover:bg-amber-700">
-                  <Plus className="mr-1 inline h-3.5 w-3.5" /> {editingZoneId ? 'Cập nhật Zone & Đồng bộ' : 'Lưu Zone & Đồng bộ Robot'}
+                  <Plus className="mr-1 inline h-3.5 w-3.5" /> {editingZoneId ? 'Cập nhật Vùng (nháp)' : 'Thêm Vùng vào nháp'}
                 </button>
               </div>
             )}
