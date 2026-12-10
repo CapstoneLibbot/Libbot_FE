@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: Deploy the published SHA image to the Azure VM
+        description: Deploy the published SHA image to the VM
         required: true
         default: false
         type: boolean
@@ -49,8 +49,8 @@ jobs:
     env:
       IMAGE_NAME: ghcr.io/capstonelibbot/libbot-fe
       IMAGE_TAG: ghcr.io/capstonelibbot/libbot-fe:${{ github.sha }}
-      VITE_API_BASE_URL: http://20.239.60.50:5205/api
-      VITE_SIGNALR_URL: http://20.239.60.50:5205/robotHub
+      VITE_API_BASE_URL: http://103.72.96.219:5205/api
+      VITE_SIGNALR_URL: http://103.72.96.219:5205/robotHub
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -93,35 +93,39 @@ jobs:
 
       - name: Configure SSH
         env:
-          AZURE_SSH_KEY: ${{ secrets.AZURE_SSH_KEY }}
-          AZURE_KNOWN_HOSTS: ${{ secrets.AZURE_KNOWN_HOSTS }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$AZURE_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          printf '%s\n' "$AZURE_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/vm_deploy
+          chmod 600 ~/.ssh/vm_deploy
+          printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Install deployment script on Azure VM
+      - name: Install deployment script on VM
         env:
-          AZURE_HOST: ${{ secrets.AZURE_HOST }}
-          AZURE_USER: ${{ secrets.AZURE_USER }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_PORT: ${{ secrets.VM_SSH_PORT }}
         run: |
-          test -n "$AZURE_HOST"
-          test -n "$AZURE_USER"
-          ssh "$AZURE_USER@$AZURE_HOST" \
-            "sudo install -d -o '$AZURE_USER' -g '$AZURE_USER' /var/www/libot-fe"
-          scp scripts/deploy-azure.sh "$AZURE_USER@$AZURE_HOST:/var/www/libot-fe/deploy-azure.sh"
-          ssh "$AZURE_USER@$AZURE_HOST" 'chmod 750 /var/www/libot-fe/deploy-azure.sh'
+          test -n "$VM_HOST"
+          test -n "$VM_USER"
+          SSH_PORT="${VM_SSH_PORT:-24700}"
+          ssh -i ~/.ssh/vm_deploy -p "$SSH_PORT" "$VM_USER@$VM_HOST" \
+            "sudo install -d -o '$VM_USER' -g '$VM_USER' /var/www/libot-fe"
+          scp -i ~/.ssh/vm_deploy -P "$SSH_PORT" scripts/deploy-azure.sh "$VM_USER@$VM_HOST:/var/www/libot-fe/deploy-azure.sh"
+          ssh -i ~/.ssh/vm_deploy -p "$SSH_PORT" "$VM_USER@$VM_HOST" 'chmod 750 /var/www/libot-fe/deploy-azure.sh'
 
-      - name: Log in to GHCR on Azure VM when package is private
+      - name: Log in to GHCR on VM when package is private
         env:
-          AZURE_HOST: ${{ secrets.AZURE_HOST }}
-          AZURE_USER: ${{ secrets.AZURE_USER }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_PORT: ${{ secrets.VM_SSH_PORT }}
           GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
         run: |
+          SSH_PORT="${VM_SSH_PORT:-24700}"
           if [ -n "$GHCR_READ_TOKEN" ]; then
-            printf '%s' "$GHCR_READ_TOKEN" | ssh "$AZURE_USER@$AZURE_HOST" \
+            printf '%s' "$GHCR_READ_TOKEN" | ssh -i ~/.ssh/vm_deploy -p "$SSH_PORT" "$VM_USER@$VM_HOST" \
               'docker login ghcr.io --username capstonelibbot --password-stdin'
           else
             echo "GHCR_READ_TOKEN is not set; assuming the package is public or the VM is already authenticated."
@@ -129,9 +133,11 @@ jobs:
 
       - name: Deploy exact image built by this run
         env:
-          AZURE_HOST: ${{ secrets.AZURE_HOST }}
-          AZURE_USER: ${{ secrets.AZURE_USER }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_PORT: ${{ secrets.VM_SSH_PORT }}
         run: |
-          ssh "$AZURE_USER@$AZURE_HOST" \
+          SSH_PORT="${VM_SSH_PORT:-24700}"
+          ssh -i ~/.ssh/vm_deploy -p "$SSH_PORT" "$VM_USER@$VM_HOST" \
             "/var/www/libot-fe/deploy-azure.sh '${{ env.IMAGE_TAG }}' 80"
 
