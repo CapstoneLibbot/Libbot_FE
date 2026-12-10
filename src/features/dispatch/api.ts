@@ -20,11 +20,13 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
 
 export type JobListItem = {
   id: string
-  name: string
+  workflowName?: string
+  name?: string
   status: string
   priority: string
   runtimeId?: string | null
-  createdAtUtc: string
+  createdAt?: string
+  createdAtUtc?: string
 }
 
 export async function getJobs(page = 1, pageSize = 30): Promise<{ items: JobListItem[]; totalCount: number }> {

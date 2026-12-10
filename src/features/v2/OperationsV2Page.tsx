@@ -280,7 +280,7 @@ export default function OperationsV2Page() {
       await startJob(target.id, runtimeId)
       setJobId(target.id)
       await refreshJobs()
-      setNotice(`Đang chạy nhiệm vụ "${target.name}".`)
+      setNotice(`Đang chạy nhiệm vụ "${target.workflowName ?? target.name ?? target.id}".`)
     })
 
   const handleDispatch = () =>
@@ -571,9 +571,14 @@ export default function OperationsV2Page() {
                         }`}
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="truncate font-semibold text-foreground">{job.name}</div>
+                          <div className="truncate font-semibold text-foreground">{job.workflowName ?? job.name ?? 'Nhiệm vụ'}</div>
                           <div className="text-[10px] text-muted-foreground">
-                            {new Date(job.createdAtUtc).toLocaleString('vi-VN')}
+                            {(() => {
+                              const raw = job.createdAt ?? job.createdAtUtc
+                              if (!raw) return '—'
+                              const d = new Date(raw)
+                              return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('vi-VN')
+                            })()}
                           </div>
                         </div>
                         <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${badgeClass}`}>
