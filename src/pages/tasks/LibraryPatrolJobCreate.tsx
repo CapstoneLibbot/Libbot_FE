@@ -114,7 +114,17 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
   }, [])
 
   const selectedRuntime = runtimes.find((runtime) => runtime.id === runtimeId) ?? null
-  const activeMapId = selectedRuntime?.telemetry?.activeMapId ?? null
+  const robotActiveMapId = selectedRuntime?.telemetry?.activeMapId ?? null
+  const activeMapId = robotActiveMapId ?? systemActiveMap?.id ?? null
+
+  useEffect(() => {
+    if (!runtimeId || !systemActiveMap) return
+    if (robotActiveMapId === systemActiveMap.id) return
+    const timer = window.setInterval(() => {
+      void getRobotRuntimes().then(setRuntimes).catch(() => {})
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [runtimeId, robotActiveMapId, systemActiveMap])
   const activeEndpoints = useMemo(() => endpoints.filter((endpoint) => endpoint.isActive), [endpoints])
   const selectedEndpoints = selectedIds
     .map((id) => activeEndpoints.find((endpoint) => endpoint.id === id))
@@ -236,7 +246,7 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
                 Bản đồ hoạt động
                 <div className="flex h-10 items-center justify-between gap-2 border border-[#e1e4eb] bg-[#f8f9fb] px-3 text-sm text-[#596174]">
                   <span className="truncate">{map ? `${map.name}${map.floorId ? ` · Tầng ${map.floorId}` : ''}` : 'Chưa có bản đồ hoạt động'}</span>
-                  {systemActiveMap && activeMapId !== systemActiveMap.id && selectedRuntime?.connected && (
+                  {systemActiveMap && robotActiveMapId !== systemActiveMap.id && selectedRuntime?.connected && (
                     <button
                       type="button"
                       disabled={syncingMap}
@@ -255,9 +265,12 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
                   )}
                 </div>
                 <span className="block truncate text-xs font-normal text-[#89909d]">{activeMapId ?? 'Robot cần báo bản đồ đang hoạt động.'}</span>
-                {systemActiveMap && activeMapId && activeMapId !== systemActiveMap.id && (
+                {systemActiveMap && robotActiveMapId !== systemActiveMap.id && (
                   <p className="text-xs text-amber-700">
-                    Robot đang chạy map cũ ({map?.name ?? activeMapId}); bản đồ ACTIVE của hệ thống là <strong>{systemActiveMap.name}</strong>.
+                    {robotActiveMapId
+                      ? `Robot đang chạy map khác; bản đồ ACTIVE của hệ thống là `
+                      : `Robot đang khởi động Nav2; bản đồ ACTIVE của hệ thống là `}
+                    <strong>{systemActiveMap.name}</strong>.
                   </p>
                 )}
               </div>
