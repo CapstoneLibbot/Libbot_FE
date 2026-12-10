@@ -80,18 +80,18 @@ export function WorkflowStepPalette({
   return (
     <section
       aria-label="Danh sách bước có thể kéo thả"
-      className="flex h-full flex-col overflow-hidden rounded-lg border border-[#d9dce5] bg-white shadow-xs"
+      className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-[#d9dce5] bg-white shadow-xs"
     >
       <div className="border-b border-[#e4e5ea] bg-[#faf9fc] px-4 py-3.5">
         <h2 className="text-xs font-bold uppercase tracking-wider text-[#475569]">
-          Thư viện bước (Steps)
+          Danh sách bước
         </h2>
         <p className="mt-1 text-[11px] text-[#64748b]">
           Kéo thả vào sơ đồ hoặc bấm + để thêm bước.
         </p>
       </div>
 
-      <div className="flex-1 space-y-2 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
         {items.map((item) => {
           const Icon = item.Icon
           return (

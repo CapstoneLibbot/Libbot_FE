@@ -1,4 +1,5 @@
 import type { WorkflowRecord, WorkflowStepRecord, WorkflowTaskRecord, WorkflowWrite } from '@/lib/workflowApi'
+import { WorkflowStatus } from '@/types/workflow'
 
 export type StepTransitions = {
   on_success?: string
@@ -271,7 +272,7 @@ export function applyStepUpdateToWorkflow(
       const config = { ...asObject(step.configuration) }
       const nextName = updates.name !== undefined ? updates.name : step.name
       const nextDescription = updates.description !== undefined ? updates.description : step.description
-      config.name = nextName
+      delete config.name
 
       if (updates.paramsPatch) {
         if (config.params && typeof config.params === 'object' && !Array.isArray(config.params)) {
@@ -293,6 +294,98 @@ export function applyStepUpdateToWorkflow(
   return {
     ...workflow,
     tasks: nextTasks,
+  }
+}
+
+export function applyStepDetailUpdateToWorkflow(
+  workflow: WorkflowRecord,
+  targetNodeKey: string,
+  updates: {
+    name?: string
+    description?: string
+    paramsPatch?: Record<string, unknown>
+  },
+): WorkflowRecord {
+  const nextTasks = workflow.tasks.map((task) => ({
+    ...task,
+    steps: task.steps.map((step) => {
+      if (`${task.id}:${step.id}` !== targetNodeKey) return step
+
+      const configuration = { ...asObject(step.configuration) }
+      const paramsAreNested =
+        configuration.params && typeof configuration.params === 'object' && !Array.isArray(configuration.params)
+      const params = paramsAreNested ? { ...asObject(configuration.params) } : configuration
+      const allowedParam =
+        step.type.trim().toUpperCase() === 'MOVE'
+          ? 'speed_mode'
+          : step.type.trim().toUpperCase() === 'WAIT'
+            ? 'time'
+            : step.type.trim().toUpperCase() === 'NOTIFY'
+              ? 'content'
+              : undefined
+
+      if (allowedParam && updates.paramsPatch && allowedParam in updates.paramsPatch) {
+        params[allowedParam] = updates.paramsPatch[allowedParam]
+      }
+
+      if (paramsAreNested) configuration.params = params
+      if (step.type.trim().toUpperCase() === 'WAIT' && allowedParam === 'time') {
+        delete params.wait_for
+        delete params.seconds
+        delete params.timeout_sec
+        delete configuration.wait_for
+        delete configuration.seconds
+        delete configuration.timeout_sec
+      }
+      delete configuration.name
+
+      return {
+        ...step,
+        name: updates.name ?? step.name,
+        description: updates.description ?? step.description,
+        configuration,
+      }
+    }),
+  }))
+
+  return { ...workflow, tasks: nextTasks }
+}
+
+export function updateStepDetailSequenceInWorkflow(
+  workflow: WorkflowRecord,
+  targetNodeKey: string,
+  sequence: number,
+): WorkflowRecord {
+  if (!Number.isInteger(sequence) || sequence < 1) return workflow
+  const targetNode = extractStudioNodes(workflow).nodes.find((node) => node.key === targetNodeKey)
+  if (!targetNode || targetNode.stepSequence === sequence) return workflow
+
+  const swapNode = extractStudioNodes(workflow).nodes.find(
+    (node) => node.taskId === targetNode.taskId && node.stepSequence === sequence,
+  )
+  if (!swapNode) return workflow
+
+  return {
+    ...workflow,
+    tasks: workflow.tasks.map((task) => ({
+      ...task,
+      steps: task.steps.map((step) => {
+        const key = `${task.id}:${step.id}`
+        const nextSequence =
+          key === targetNodeKey
+            ? sequence
+            : key === swapNode.key
+              ? targetNode.stepSequence
+              : step.sequence
+        if (nextSequence === step.sequence) return step
+
+        return {
+          ...step,
+          sequence: nextSequence,
+          configuration: { ...asObject(step.configuration), sequence: nextSequence },
+        }
+      }),
+    })),
   }
 }
 
@@ -391,53 +484,85 @@ export function updateStepNumberInWorkflow(
   }
 }
 
-export function toWorkflowWritePayload(workflow: WorkflowRecord): WorkflowWrite {
+export function toWorkflowWritePayload(
+  workflow: WorkflowRecord,
+  options: { preserveStepConfiguration?: boolean } = {},
+): WorkflowWrite {
+  const steps = workflow.tasks
+    .flatMap((task) => task.steps)
+    .slice()
+    .sort((a, b) => a.sequence - b.sequence)
+    .map((step) => {
+      const configuration: Record<string, unknown> = {
+        ...asObject(step.configuration),
+        sequence: step.sequence,
+      }
+      delete configuration.name
+      if (!options.preserveStepConfiguration) {
+        delete configuration.id
+        if (configuration.transitions) {
+          configuration.transitions = serializeTransitionValues(configuration.transitions)
+        }
+        if (configuration.params && typeof configuration.params === 'object' && !Array.isArray(configuration.params)) {
+          const params = { ...asObject(configuration.params) }
+          if (params.transitions) params.transitions = serializeTransitionValues(params.transitions)
+          if (step.type.trim().toUpperCase() === 'WAIT') {
+            params.time =
+              typeof params.time === 'number'
+                ? params.time
+                : typeof params.seconds === 'number'
+                  ? params.seconds
+                  : 3
+            delete params.wait_for
+            delete params.seconds
+            delete params.timeout_sec
+          }
+          if (step.type.trim().toUpperCase() === 'NOTIFY') {
+            params.channel = 'SPEAKER_TTS'
+            delete params.message_type
+          }
+          configuration.params = params
+          if (step.type.trim().toUpperCase() === 'WAIT') {
+            delete configuration.wait_for
+            delete configuration.seconds
+            delete configuration.timeout_sec
+          }
+        } else if (step.type.trim().toUpperCase() === 'WAIT') {
+          configuration.time =
+            typeof configuration.time === 'number'
+              ? configuration.time
+              : typeof configuration.seconds === 'number'
+                ? configuration.seconds
+                : 3
+          delete configuration.wait_for
+          delete configuration.seconds
+          delete configuration.timeout_sec
+        } else if (step.type.trim().toUpperCase() === 'NOTIFY') {
+          configuration.channel = 'SPEAKER_TTS'
+          delete configuration.message_type
+        }
+      }
+
+      return {
+        sequence: step.sequence,
+        type: step.type as WorkflowWrite['steps'][number]['type'],
+        name: step.name,
+        description: step.description ?? undefined,
+        configuration,
+      }
+    })
+
   return {
     name: workflow.name,
     description: workflow.description ?? '',
     type: workflow.type,
-    isActive: workflow.isActive,
-    tasks: workflow.tasks
-      .slice()
-      .sort((a, b) => a.sequence - b.sequence)
-      .map((task) => ({
-        sequence: task.sequence,
-        name: task.name,
-        description: task.description ?? '',
-        steps: task.steps
-          .slice()
-          .sort((a, b) => a.sequence - b.sequence)
-          .map((step) => {
-            const configuration: Record<string, unknown> = {
-              ...asObject(step.configuration),
-              sequence: step.sequence,
-            }
-            delete configuration.id
-            if (configuration.transitions) {
-              configuration.transitions = serializeTransitionValues(configuration.transitions)
-            }
-            if (configuration.params && typeof configuration.params === 'object' && !Array.isArray(configuration.params)) {
-              const params = { ...asObject(configuration.params) }
-              if (params.transitions) params.transitions = serializeTransitionValues(params.transitions)
-              if (step.type.trim().toUpperCase() === 'NOTIFY') {
-                params.channel = 'SPEAKER_TTS'
-                delete params.message_type
-              }
-              configuration.params = params
-            } else if (step.type.trim().toUpperCase() === 'NOTIFY') {
-              configuration.channel = 'SPEAKER_TTS'
-              delete configuration.message_type
-            }
-
-            return {
-              sequence: step.sequence,
-              type: step.type as WorkflowWrite['tasks'][number]['steps'][number]['type'],
-              name: step.name,
-              description: step.description ?? undefined,
-              configuration,
-            }
-          }),
-      })),
+    status:
+      workflow.status === WorkflowStatus.Inactive
+        ? WorkflowStatus.Inactive
+        : workflow.isActive
+          ? WorkflowStatus.Active
+          : WorkflowStatus.Draft,
+    steps,
   }
 }
 
@@ -457,72 +582,54 @@ export function parseWorkflowDefinition(
   const name = requireString(definition.name, 'name')
   const description = requireString(definition.description, 'description')
   const type = requireString(definition.type, 'type')
-  if (typeof definition.isActive !== 'boolean') {
-    throw new Error('isActive phải là boolean.')
+  if (
+    typeof definition.status !== 'number' ||
+    !Object.values(WorkflowStatus).includes(definition.status as WorkflowStatus)
+  ) {
+    throw new Error('status phải là 1 (Draft), 2 (Active) hoặc 3 (Inactive).')
   }
-  if (!Array.isArray(definition.tasks) || definition.tasks.length === 0) {
-    throw new Error('tasks phải là một mảng có ít nhất một task.')
+  if (!Array.isArray(definition.steps) || definition.steps.length === 0) {
+    throw new Error('steps phải là một mảng có ít nhất một bước.')
   }
 
-  const taskSequences = new Set<number>()
   let endStepCount = 0
-  const tasks: WorkflowTaskRecord[] = definition.tasks.map((taskValue, taskIndex) => {
-    const task = requireRecord(taskValue, `tasks[${taskIndex}]`)
-    const taskSequence = requireSequence(task.sequence, `tasks[${taskIndex}].sequence`)
-    if (taskSequences.has(taskSequence)) {
-      throw new Error(`Số thứ tự task ${taskSequence} bị trùng.`)
+  const stepSequences = new Set<number>()
+  const existingTask = currentWorkflow.tasks[0]
+  const existingSteps = currentWorkflow.tasks
+    .flatMap((task) => task.steps)
+    .slice()
+    .sort((a, b) => a.sequence - b.sequence)
+  const steps: WorkflowStepRecord[] = definition.steps.map((stepValue, stepIndex) => {
+    const stepPath = `steps[${stepIndex}]`
+    const step = requireRecord(stepValue, stepPath)
+    const sequence = requireSequence(step.sequence, `${stepPath}.sequence`)
+    if (stepSequences.has(sequence)) {
+      throw new Error(`Số thứ tự bước ${sequence} bị trùng.`)
     }
-    taskSequences.add(taskSequence)
+    stepSequences.add(sequence)
 
-    const taskName = requireString(task.name, `tasks[${taskIndex}].name`)
-    const taskDescription = requireString(task.description, `tasks[${taskIndex}].description`)
-    if (!Array.isArray(task.steps)) {
-      throw new Error(`tasks[${taskIndex}].steps phải là một mảng.`)
+    const stepType = requireString(step.type, `${stepPath}.type`)
+    if (!stepType.trim()) throw new Error(`${stepPath}.type không được để trống.`)
+    if (stepType.trim().toUpperCase() === 'END') endStepCount += 1
+    const stepName = requireString(step.name, `${stepPath}.name`)
+    if (step.description !== undefined && step.description !== null && typeof step.description !== 'string') {
+      throw new Error(`${stepPath}.description phải là chuỗi hoặc null.`)
     }
 
-    const existingTask = currentWorkflow.tasks.find((item) => item.sequence === taskSequence)
-      ?? currentWorkflow.tasks[taskIndex]
-    const existingSteps = existingTask?.steps.slice().sort((a, b) => a.sequence - b.sequence) ?? []
-    const stepSequences = new Set<number>()
-    const steps: WorkflowStepRecord[] = task.steps.map((stepValue, stepIndex) => {
-      const stepPath = `tasks[${taskIndex}].steps[${stepIndex}]`
-      const step = requireRecord(stepValue, stepPath)
-      const sequence = requireSequence(step.sequence, `${stepPath}.sequence`)
-      if (stepSequences.has(sequence)) {
-        throw new Error(`Số thứ tự bước ${sequence} bị trùng trong task ${taskSequence}.`)
-      }
-      stepSequences.add(sequence)
-
-      const stepType = requireString(step.type, `${stepPath}.type`)
-      if (!stepType.trim()) throw new Error(`${stepPath}.type không được để trống.`)
-      if (stepType.trim().toUpperCase() === 'END') endStepCount += 1
-      const stepName = requireString(step.name, `${stepPath}.name`)
-      if (step.description !== undefined && step.description !== null && typeof step.description !== 'string') {
-        throw new Error(`${stepPath}.description phải là chuỗi hoặc null.`)
-      }
-
-      const configuration: Record<string, unknown> = {
-        ...requireRecord(step.configuration, `${stepPath}.configuration`),
-        sequence,
-      }
-      delete configuration.id
-
-      return {
-        id: existingSteps[stepIndex]?.id ?? crypto.randomUUID(),
-        sequence,
-        type: stepType,
-        name: stepName,
-        description: typeof step.description === 'string' ? step.description : null,
-        configuration,
-      }
-    })
+    const configuration: Record<string, unknown> = {
+      ...requireRecord(step.configuration, `${stepPath}.configuration`),
+      sequence,
+    }
+    delete configuration.id
+    delete configuration.name
 
     return {
-      id: existingTask?.id ?? crypto.randomUUID(),
-      sequence: taskSequence,
-      name: taskName,
-      description: taskDescription,
-      steps,
+      id: existingSteps[stepIndex]?.id ?? createLocalUuid(),
+      sequence,
+      type: stepType,
+      name: stepName,
+      description: typeof step.description === 'string' ? step.description : null,
+      configuration,
     }
   })
 
@@ -535,8 +642,15 @@ export function parseWorkflowDefinition(
     name,
     description,
     type,
-    isActive: definition.isActive,
-    tasks,
+    isActive: definition.status === WorkflowStatus.Active,
+    status: definition.status as WorkflowStatus,
+    tasks: [{
+      id: existingTask?.id ?? createLocalUuid(),
+      sequence: 1,
+      name: existingTask?.name ?? 'WORKFLOW_STEPS',
+      description: existingTask?.description ?? '',
+      steps,
+    }],
   }
 }
 
@@ -566,9 +680,7 @@ function defaultStepParams(stepType: string): Record<string, unknown> {
       }
     case 'WAIT':
       return {
-        wait_for: 'DURATION',
-        seconds: 3,
-        timeout_sec: 3,
+        time: 3,
       }
     case 'NOTIFY':
       return {
@@ -671,7 +783,6 @@ export function createEmptyGeneralWorkflow(): WorkflowRecord {
             configuration: {
               sequence: 1,
               type: 'MOVE',
-              name: 'Di chuyển tới điểm',
               params: defaultStepParams('MOVE'),
               output_mapping: {},
               transitions: { on_success: '2' },
@@ -687,7 +798,6 @@ export function createEmptyGeneralWorkflow(): WorkflowRecord {
             configuration: {
               sequence: 2,
               type: 'END',
-              name: 'Kết thúc quy trình',
               params: defaultStepParams('END'),
               output_mapping: {},
               transitions: {},
@@ -726,7 +836,6 @@ export function addStepToWorkflow(
     configuration: {
       sequence: existingSteps.length + 1,
       type: stepType,
-      name: stepTitle,
       params: defaultStepParams(stepType),
       output_mapping: {},
       transitions: {},

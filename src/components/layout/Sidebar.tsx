@@ -44,7 +44,7 @@ const menuItems = [
     path: '/dispatch',
   },
   {
-    label: 'Workflows',
+    label: 'Quy trình',
     icon: Activity,
     path: '/workflows',
   },

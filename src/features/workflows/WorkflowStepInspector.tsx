@@ -1,5 +1,15 @@
 import { useState } from 'react'
-import { ArrowRight, ChevronDown, Lock, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
+import {
+  ArrowRight,
+  ChevronDown,
+  Lock,
+  Pencil,
+  Save,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react'
 import type { EndpointRecord } from '@/lib/shelfApi'
 import { SystemWorkflowCode } from '@/types/workflow'
 import { EndpointCombobox } from './EndpointCombobox'
@@ -14,6 +24,12 @@ type WorkflowStepInspectorProps = {
   allStepIds?: string[]
   onChangeStepNumber?: (stepNumber: number) => void
   allowMoveTargetModeSelection?: boolean
+  stepEditOnly?: boolean
+  isEditing?: boolean
+  isSaving?: boolean
+  onStartEdit?: () => void
+  onCancelEdit?: () => void
+  onSaveEdit?: () => void
   onChangeNode: (updates: {
     name?: string
     description?: string
@@ -55,6 +71,12 @@ export function WorkflowStepInspector({
   allStepIds = [],
   onChangeStepNumber,
   allowMoveTargetModeSelection = false,
+  stepEditOnly = false,
+  isEditing = false,
+  isSaving = false,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
   onChangeNode,
   onChangeTransitions,
   onRemoveNode,
@@ -66,7 +88,7 @@ export function WorkflowStepInspector({
     return (
       <section
         aria-label="Chi tiết tham số bước"
-        className="flex h-full min-h-[300px] items-center justify-center rounded-lg border border-[#d9dce5] bg-white p-6 text-center text-sm text-[#687386]"
+        className="flex h-full min-h-0 items-center justify-center rounded-lg border border-[#d9dce5] bg-white p-6 text-center text-sm text-[#687386]"
       >
         Chọn một bước trên sơ đồ bên trái để xem và chỉnh sửa tham số.
       </section>
@@ -87,10 +109,227 @@ export function WorkflowStepInspector({
     onChangeNode({ paramsPatch: { content: next } })
   }
 
+  if (stepEditOnly) {
+    const configField =
+      node.type === 'MOVE'
+        ? 'speed_mode'
+        : node.type === 'WAIT'
+          ? 'time'
+          : node.type === 'NOTIFY'
+            ? 'content'
+            : null
+    const configValue = configField ? p[configField] : undefined
+
+    return (
+      <section
+        aria-label="Chi tiết tham số bước"
+        className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-[#d9dce5] bg-white shadow-xs"
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-[#e4e5ea] bg-[#faf9fc] px-5 py-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
+                <SlidersHorizontal className="h-3 w-3" />
+                Bước {currentStepNumber}
+              </span>
+              <span className="rounded-md bg-[#eef0f6] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#475569]">
+                {node.type}
+              </span>
+            </div>
+            <h3 className="mt-2 text-base font-semibold text-[#17181c]">{node.name}</h3>
+          </div>
+          {!isEditing && onStartEdit && (
+            <button
+              type="button"
+              onClick={onStartEdit}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#d7d9e2] bg-white px-3 py-2 text-xs font-semibold text-[#334155] transition hover:border-primary hover:text-primary"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Chỉnh sửa
+            </button>
+          )}
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+          <div className="space-y-3.5">
+            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
+              Thông tin bước
+            </h4>
+            <div>
+              <label htmlFor="step-name-input" className={labelClassName}>Tên bước</label>
+              {isEditing ? (
+                <input
+                  id="step-name-input"
+                  type="text"
+                  value={node.name}
+                  onChange={(event) => onChangeNode({ name: event.target.value })}
+                  className={`${inputClassName} mt-1.5`}
+                />
+              ) : (
+                <p className="mt-1.5 min-h-9 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-sm text-[#334155]">
+                  {node.name || '—'}
+                </p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="step-desc-input" className={labelClassName}>Mô tả</label>
+              {isEditing ? (
+                <textarea
+                  id="step-desc-input"
+                  rows={3}
+                  value={node.description}
+                  onChange={(event) => onChangeNode({ description: event.target.value })}
+                  className="mt-1.5 w-full resize-y rounded-md border border-[#d7d9e2] bg-white p-3 text-sm text-[#17181c] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+                />
+              ) : (
+                <p className="mt-1.5 min-h-9 whitespace-pre-wrap rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-sm text-[#334155]">
+                  {node.description || '—'}
+                </p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="step-number" className={labelClassName}>Thứ tự thực hiện</label>
+              {isEditing && onChangeStepNumber ? (
+                <div className="relative mt-1.5">
+                  <select
+                    id="step-number"
+                    value={currentStepNumber}
+                    onChange={(event) => onChangeStepNumber(Number(event.target.value))}
+                    className={selectClassName}
+                  >
+                    {availableStepNumbers.map((number) => (
+                      <option key={number} value={number}>{number}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
+                </div>
+              ) : (
+                <p className="mt-1.5 min-h-9 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-sm text-[#334155]">
+                  {currentStepNumber}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="border-t border-[#eceef4] pt-4">
+            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
+              Tham số được phép chỉnh sửa
+            </h4>
+            {configField === 'speed_mode' && (
+              <div className="mt-3">
+                <label htmlFor="move-speed" className={labelClassName}>Chế độ tốc độ</label>
+                {isEditing ? (
+                  <div className="relative mt-1.5">
+                    <select
+                      id="move-speed"
+                      value={typeof configValue === 'string' ? configValue : 'NORMAL'}
+                      onChange={(event) => onChangeNode({ paramsPatch: { speed_mode: event.target.value } })}
+                      className={selectClassName}
+                    >
+                      <option value="SLOW_GUIDE">Dẫn đường chậm an toàn</option>
+                      <option value="NORMAL">Tốc độ tiêu chuẩn</option>
+                      <option value="PATROL">Tốc độ tuần tra</option>
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
+                  </div>
+                ) : (
+                  <p className="mt-1.5 min-h-9 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-sm text-[#334155]">
+                    {typeof configValue === 'string' ? configValue : '—'}
+                  </p>
+                )}
+              </div>
+            )}
+            {configField === 'time' && (
+              <div className="mt-3">
+                <label htmlFor="wait-time" className={labelClassName}>Thời gian chờ (giây)</label>
+                {isEditing ? (
+                  <input
+                    id="wait-time"
+                    type="number"
+                    min={1}
+                    max={600}
+                    value={typeof configValue === 'number' ? configValue : 3}
+                    onChange={(event) => onChangeNode({
+                      paramsPatch: { time: Math.max(1, Number(event.target.value) || 1) },
+                    })}
+                    className={`${inputClassName} mt-1.5`}
+                  />
+                ) : (
+                  <p className="mt-1.5 min-h-9 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-sm text-[#334155]">
+                    {typeof configValue === 'number' ? `${configValue} giây` : '—'}
+                  </p>
+                )}
+              </div>
+            )}
+            {configField === 'content' && (
+              <div className="mt-3">
+                <label htmlFor="notify-content" className={labelClassName}>Nội dung thông báo</label>
+                {isEditing ? (
+                  <textarea
+                    id="notify-content"
+                    rows={4}
+                    value={typeof configValue === 'string' ? configValue : ''}
+                    onChange={(event) => onChangeNode({ paramsPatch: { content: event.target.value } })}
+                    className="mt-1.5 w-full resize-y rounded-md border border-[#d7d9e2] bg-white p-3 text-sm leading-relaxed text-[#17181c] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+                  />
+                ) : (
+                  <p className="mt-1.5 min-h-9 whitespace-pre-wrap rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-sm text-[#334155]">
+                    {typeof configValue === 'string' && configValue ? configValue : '—'}
+                  </p>
+                )}
+              </div>
+            )}
+            {!configField && (
+              <p className="mt-3 text-xs text-[#64748b]">
+                Step type này không có tham số configuration cho phép chỉnh sửa.
+              </p>
+            )}
+          </div>
+
+          {!isEditing && onRemoveNode && (
+            <div className="border-t border-[#eceef4] pt-4">
+              <button
+                type="button"
+                onClick={onRemoveNode}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-xs font-semibold text-[#b91c1c] transition hover:bg-[#fee2e2]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Xóa bước này khỏi quy trình
+              </button>
+            </div>
+          )}
+
+          {isEditing && (
+            <div className="flex justify-end gap-2 border-t border-[#eceef4] pt-4">
+              <button
+                type="button"
+                onClick={onCancelEdit}
+                disabled={isSaving}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#d7d9e2] bg-white px-3 py-2 text-xs font-semibold text-[#475569] transition hover:bg-[#f8fafc] disabled:opacity-50"
+              >
+                <X className="h-3.5 w-3.5" />
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={onSaveEdit}
+                disabled={isSaving}
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {isSaving ? 'Đang lưu...' : 'Lưu thay đổi'}
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+    )
+  }
+
   return (
     <section
       aria-label="Chi tiết tham số bước"
-      className="flex h-full flex-col overflow-hidden rounded-lg border border-[#d9dce5] bg-white shadow-xs"
+      className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-[#d9dce5] bg-white shadow-xs"
     >
       <div className="border-b border-[#e4e5ea] bg-[#faf9fc] px-5 py-4">
         <div className="flex items-center justify-between gap-2">
@@ -113,7 +352,7 @@ export function WorkflowStepInspector({
         <h3 className="mt-2 text-base font-semibold text-[#17181c]">{node.name}</h3>
       </div>
 
-      <div className="flex-1 space-y-5 overflow-y-auto p-5">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
         <div className="space-y-3.5">
           <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
             Thông tin bước
@@ -426,18 +665,24 @@ export function WorkflowStepInspector({
           {node.type === 'WAIT' && (
             <div className="mt-3 space-y-3">
               <div>
-                <label htmlFor="wait-seconds" className={labelClassName}>
+                <label htmlFor="wait-time" className={labelClassName}>
                   Thời gian chờ (giây)
                 </label>
                 <input
-                  id="wait-seconds"
+                  id="wait-time"
                   type="number"
                   min={1}
                   max={600}
-                  value={typeof p.seconds === 'number' ? p.seconds : 2}
+                  value={
+                    typeof p.time === 'number'
+                      ? p.time
+                      : typeof p.seconds === 'number'
+                        ? p.seconds
+                        : 3
+                  }
                   onChange={(e) => {
                     const sec = Math.max(1, Number(e.target.value) || 1)
-                    onChangeNode({ paramsPatch: { seconds: sec, timeout_sec: sec } })
+                    onChangeNode({ paramsPatch: { time: sec } })
                   }}
                   className={`${inputClassName} mt-1.5`}
                 />

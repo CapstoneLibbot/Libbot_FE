@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyStepDetailUpdateToWorkflow,
   addStepToWorkflow,
   createEmptyGeneralWorkflow,
   extractStudioNodes,
   parseWorkflowDefinition,
   toWorkflowWritePayload,
+  updateStepDetailSequenceInWorkflow,
   updateStepNumberInWorkflow,
   updateStepTransitionsInWorkflow,
 } from './workflowGraphModel'
@@ -32,11 +34,105 @@ describe('updateStepNumberInWorkflow', () => {
     expect(endNode?.transitions.on_error).toBe('2')
 
     const payload = toWorkflowWritePayload(updated)
-    expect(payload.tasks[0].steps.map((step) => step.sequence)).toEqual([1, 2])
-    expect(payload.tasks[0].steps.every((step) => !('id' in step))).toBe(true)
-    expect(payload.tasks[0].steps.map((step) => step.configuration.sequence)).toEqual([1, 2])
+    expect(payload.steps.map((step) => step.sequence)).toEqual([1, 2])
+    expect(payload.steps.every((step) => !('id' in step))).toBe(true)
+    expect(payload.steps.map((step) => step.configuration.sequence)).toEqual([1, 2])
+    expect(payload).not.toHaveProperty('tasks')
     expect(JSON.stringify(payload)).not.toContain('"S1"')
     expect(JSON.stringify(payload)).not.toContain('"S2"')
+    expect(payload.status).toBe(2)
+  })
+
+  describe('workflow detail step editing', () => {
+    it('updates only the selected step fields and its allowed MOVE parameter', () => {
+      const workflow = createEmptyGeneralWorkflow()
+      const node = extractStudioNodes(workflow).nodes.find((item) => item.type === 'MOVE')
+      expect(node).toBeDefined()
+      if (!node) return
+
+      const originalConfiguration = workflow.tasks[0].steps[0].configuration
+      if (!originalConfiguration) return
+      const updated = applyStepDetailUpdateToWorkflow(workflow, node.key, {
+        name: 'Updated move',
+        description: 'Updated description',
+        paramsPatch: {
+          speed_mode: 'PATROL',
+          target: { x: 9, y: 9, theta: 1 },
+          time: 99,
+        },
+      })
+      const step = updated.tasks[0].steps[0]
+      const configuration = step.configuration
+      expect(configuration).not.toBeNull()
+      if (!configuration) return
+      const params = configuration.params as Record<string, unknown>
+
+      expect(step.name).toBe('Updated move')
+      expect(step.description).toBe('Updated description')
+      expect(params.speed_mode).toBe('PATROL')
+      expect(params.target).toBe('${target}')
+      expect(params.time).toBeUndefined()
+      expect(configuration).toMatchObject({
+        sequence: originalConfiguration.sequence,
+        transitions: originalConfiguration.transitions,
+        policy: originalConfiguration.policy,
+      })
+    })
+
+    it('swaps only the selected sequence fields and mirrors them in configuration', () => {
+      const workflow = addStepToWorkflow(createEmptyGeneralWorkflow(), 'WAIT').workflow
+      const nodes = extractStudioNodes(workflow).nodes
+      const moveNode = nodes.find((node) => node.type === 'MOVE')
+      const waitNode = nodes.find((node) => node.type === 'WAIT')
+      expect(moveNode).toBeDefined()
+      expect(waitNode).toBeDefined()
+      if (!moveNode || !waitNode) return
+
+      const before = workflow.tasks[0].steps.map((step) => ({
+        id: step.id,
+        configuration: step.configuration,
+      }))
+      const updated = updateStepDetailSequenceInWorkflow(workflow, moveNode.key, waitNode.stepSequence)
+      const updatedById = new Map(updated.tasks[0].steps.map((step) => [step.id, step]))
+
+      expect(updatedById.get(moveNode.key.split(':')[1])?.sequence).toBe(waitNode.stepSequence)
+      expect(updatedById.get(waitNode.key.split(':')[1])?.sequence).toBe(moveNode.stepSequence)
+      for (const previous of before) {
+        const current = updatedById.get(previous.id)
+        expect(current?.configuration).toEqual({
+          ...previous.configuration,
+          sequence: current?.sequence,
+        })
+      }
+    })
+
+    it('preserves uneditable configuration when serializing detail edits', () => {
+      let workflow = addStepToWorkflow(createEmptyGeneralWorkflow(), 'NOTIFY').workflow
+      const notifyStep = workflow.tasks[0].steps.find((step) => step.type === 'NOTIFY')
+      expect(notifyStep).toBeDefined()
+      if (!notifyStep) return
+
+      notifyStep.configuration = {
+        ...notifyStep.configuration,
+        name: notifyStep.name,
+        custom_policy: { enabled: true },
+        params: { channel: 'CUSTOM', content: 'Before', message_type: 'KEEP' },
+      }
+      const node = extractStudioNodes(workflow).nodes.find((item) => item.type === 'NOTIFY')
+      expect(node).toBeDefined()
+      if (!node) return
+
+      const updated = applyStepDetailUpdateToWorkflow(workflow, node.key, {
+        paramsPatch: { content: 'After', channel: 'MUTATED' },
+      })
+      const payload = toWorkflowWritePayload(updated, { preserveStepConfiguration: true })
+      const serialized = payload.steps.find((step) => step.type === 'NOTIFY')
+      const params = serialized?.configuration.params as Record<string, unknown>
+
+      expect(params).toEqual({ channel: 'CUSTOM', content: 'After', message_type: 'KEEP' })
+      expect(serialized?.configuration.custom_policy).toEqual({ enabled: true })
+      expect(serialized?.configuration).not.toHaveProperty('name')
+    })
   })
 
   describe('parseWorkflowDefinition', () => {
@@ -44,7 +140,7 @@ describe('updateStepNumberInWorkflow', () => {
       const workflow = createEmptyGeneralWorkflow()
       const definition = toWorkflowWritePayload(workflow)
       definition.name = 'Edited from JSON'
-      definition.tasks[0].steps[0].configuration.params = {
+      definition.steps[0].configuration.params = {
         target: { x: 4, y: 5, theta: 0 },
         speed_mode: 'FAST',
       }
@@ -62,9 +158,31 @@ describe('updateStepNumberInWorkflow', () => {
       expect(() => parseWorkflowDefinition('{', workflow)).toThrow('JSON không hợp lệ')
 
       const definition = toWorkflowWritePayload(workflow)
-      definition.tasks[0].steps = definition.tasks[0].steps.filter((step) => step.type !== 'END')
+      definition.steps = definition.steps.filter((step) => step.type !== 'END')
       expect(() => parseWorkflowDefinition(JSON.stringify(definition), workflow)).toThrow('bước Kết thúc')
     })
+  })
+
+  it('uses status and serializes Wait time and step names outside configuration', () => {
+    let workflow = addStepToWorkflow(createEmptyGeneralWorkflow(), 'WAIT').workflow
+    const waitStep = workflow.tasks[0].steps.find((step) => step.type === 'WAIT')
+    expect(waitStep).toBeDefined()
+    if (!waitStep) return
+
+    waitStep.configuration = {
+      ...waitStep.configuration,
+      name: waitStep.name,
+      params: { wait_for: 'DURATION', seconds: 8, timeout_sec: 8 },
+    }
+
+    const payload = toWorkflowWritePayload({ ...workflow, isActive: false })
+    const serializedWait = payload.steps.find((step) => step.type === 'WAIT')
+    const params = serializedWait?.configuration.params as Record<string, unknown>
+
+    expect(payload.status).toBe(1)
+    expect(serializedWait?.name).toBe(waitStep.name)
+    expect(serializedWait?.configuration).not.toHaveProperty('name')
+    expect(params).toEqual({ time: 8 })
   })
 
   it('rebuilds the success path from consecutive sequences after a swap', () => {
@@ -102,7 +220,7 @@ describe('updateStepNumberInWorkflow', () => {
 
   it('writes notifications to the robot speaker without a message type', () => {
     const workflow = addStepToWorkflow(createEmptyGeneralWorkflow(), 'NOTIFY').workflow
-    const notifyStep = toWorkflowWritePayload(workflow).tasks[0].steps.find(
+    const notifyStep = toWorkflowWritePayload(workflow).steps.find(
       (step) => step.type === 'NOTIFY',
     )
     const params = notifyStep?.configuration.params as Record<string, unknown>

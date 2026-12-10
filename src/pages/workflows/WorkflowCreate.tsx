@@ -149,9 +149,9 @@ function WorkflowCreate() {
   }
 
   return (
-    <div className="min-h-full bg-[#f9f7fd] p-5 sm:p-8">
-      <div className="w-full space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="h-full min-h-0 overflow-hidden bg-[#f9f7fd] p-5 sm:p-8">
+      <div className="flex h-full min-h-0 w-full flex-col gap-4">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => navigate('/workflows')}
@@ -173,7 +173,7 @@ function WorkflowCreate() {
                 }`}
               >
                 <GitFork className="h-3.5 w-3.5" />
-                Studio kéo thả
+                Sơ đồ kéo thả
               </button>
               <button
                 type="button"
@@ -185,7 +185,7 @@ function WorkflowCreate() {
                 }`}
               >
                 <Code2 className="h-3.5 w-3.5" />
-                JSON Definition
+                Mã Json
               </button>
             </div>
 
@@ -201,7 +201,7 @@ function WorkflowCreate() {
           </div>
         </div>
 
-        <section className="rounded-lg border border-[#d9dce5] bg-white p-5">
+        <section className="shrink-0 rounded-lg border border-[#d9dce5] bg-white p-5">
           <div className="flex flex-wrap items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10">
               <Activity className="h-5 w-5 text-primary" />
@@ -216,7 +216,7 @@ function WorkflowCreate() {
                   type="text"
                   value={workflow.name}
                   onChange={(e) => setWorkflow((curr) => ({ ...curr, name: e.target.value }))}
-                  placeholder="Ví dụ: Đi tới kệ A và chụp ảnh"
+                  placeholder="Ví dụ: Đi tới kệ A và thông báo"
                   className="mt-1 h-9 w-full rounded-md border border-[#d7d9e2] bg-white px-3 text-sm text-[#17181c] outline-none focus:border-primary"
                 />
               </div>
@@ -255,69 +255,76 @@ function WorkflowCreate() {
         </section>
 
         {error && (
-          <div className="rounded-md border border-[#f5c2c7] bg-[#f8d7da] px-4 py-3 text-sm text-[#842029]">
+          <div className="shrink-0 rounded-md border border-[#f5c2c7] bg-[#f8d7da] px-4 py-3 text-sm text-[#842029]">
             {error}
           </div>
         )}
 
         {viewMode === 'studio' ? (
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[260px_minmax(0,1fr)_380px]">
-            <WorkflowStepPalette
-              allowedStepTypes={['MOVE', 'WAIT', 'NOTIFY']}
-              onAddStep={(type) => handleAddOrDropStep(type)}
-            />
-            <WorkflowStateGraph
-              nodes={studio.nodes}
-              edges={studio.edges}
-              selectedKey={selectedNode?.key ?? null}
-              onSelectNode={setSelectedNodeKey}
-              showStepNumbers
-              editable
-              preventEndRemoval
-              onDropStep={handleAddOrDropStep}
-              onMoveStep={handleMoveStep}
-              onRemoveStep={handleRemoveStep}
-            />
-            <WorkflowStepInspector
-              workflowType={workflow.type}
-              isStructureLocked={false}
-              node={selectedNode}
-              endpoints={endpoints}
-              allStepIds={allStepIds}
-              onChangeStepNumber={handleChangeStepNumber}
-              allowMoveTargetModeSelection
-              onChangeNode={handleChangeNode}
-              onChangeTransitions={handleChangeTransitions}
-              onRemoveNode={
-                selectedNode && selectedNode.type !== 'END' && studio.nodes.length > 1
-                  ? () => handleRemoveStep(selectedNode.key)
-                  : undefined
-              }
-            />
+          <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-4 overflow-y-auto xl:grid-cols-[260px_minmax(0,1fr)_380px] xl:grid-rows-1 xl:overflow-hidden">
+            <div className="min-h-[400px] min-w-0 overflow-hidden xl:min-h-0">
+              <WorkflowStepPalette
+                allowedStepTypes={['MOVE', 'WAIT', 'NOTIFY']}
+                onAddStep={(type) => handleAddOrDropStep(type)}
+              />
+            </div>
+            <div className="min-h-[400px] min-w-0 overflow-hidden xl:min-h-0">
+              <WorkflowStateGraph
+                nodes={studio.nodes}
+                edges={studio.edges}
+                selectedKey={selectedNode?.key ?? null}
+                onSelectNode={setSelectedNodeKey}
+                showStepNumbers
+                fillContainer
+                editable
+                preventEndRemoval
+                onDropStep={handleAddOrDropStep}
+                onMoveStep={handleMoveStep}
+                onRemoveStep={handleRemoveStep}
+              />
+            </div>
+            <div className="min-h-[400px] min-w-0 overflow-hidden xl:min-h-0">
+              <WorkflowStepInspector
+                workflowType={workflow.type}
+                isStructureLocked={false}
+                node={selectedNode}
+                endpoints={endpoints}
+                allStepIds={allStepIds}
+                onChangeStepNumber={handleChangeStepNumber}
+                allowMoveTargetModeSelection
+                onChangeNode={handleChangeNode}
+                onChangeTransitions={handleChangeTransitions}
+                onRemoveNode={
+                  selectedNode && selectedNode.type !== 'END' && studio.nodes.length > 1
+                    ? () => handleRemoveStep(selectedNode.key)
+                    : undefined
+                }
+              />
+            </div>
           </div>
         ) : (
-          <div className="space-y-3 rounded-lg border border-[#d9dce5] bg-[#0f172a] p-4">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden rounded-lg border border-[#d9dce5] bg-[#0f172a] p-4">
             {jsonError && (
               <div
                 role="alert"
-                className="rounded-md border border-[#f5c2c7] bg-[#f8d7da] px-4 py-3 text-sm text-[#842029]"
+                className="shrink-0 rounded-md border border-[#f5c2c7] bg-[#f8d7da] px-4 py-3 text-sm text-[#842029]"
               >
                 <p className="font-semibold">JSON có vấn đề, hãy chỉnh sửa trước.</p>
                 <p className="mt-1">{jsonError}</p>
               </div>
             )}
-            <div className="flex overflow-hidden rounded-md border border-[#334155] focus-within:border-primary">
+            <div className="flex min-h-0 flex-1 overflow-hidden rounded-md border border-[#334155] focus-within:border-primary">
               <div
                 ref={jsonLineNumbersRef}
                 aria-hidden="true"
-                className="h-[600px] w-12 shrink-0 overflow-hidden border-r border-[#334155] bg-[#111c2f] px-2 py-3 text-right font-mono text-xs leading-6 text-[#64748b]"
+                className="h-full w-12 shrink-0 overflow-hidden border-r border-[#334155] bg-[#111c2f] px-2 py-3 text-right font-mono text-xs leading-6 text-[#64748b]"
               >
                 {jsonDraft.split('\n').map((_, index) => (
                   <div key={index}>{index + 1}</div>
                 ))}
               </div>
               <textarea
-                aria-label="JSON Definition"
+                aria-label="Mã Json"
                 spellCheck={false}
                 wrap="off"
                 value={jsonDraft}
@@ -342,7 +349,7 @@ function WorkflowCreate() {
                     }
                   }
                 }}
-                className="h-[600px] min-w-0 flex-1 overflow-auto whitespace-pre bg-[#0f172a] px-3 py-3 font-mono text-xs leading-6 text-[#e2e8f0] outline-none"
+                className="h-full min-h-0 min-w-0 flex-1 overflow-auto whitespace-pre bg-[#0f172a] px-3 py-3 font-mono text-xs leading-6 text-[#e2e8f0] outline-none"
               />
             </div>
           </div>

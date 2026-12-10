@@ -5,25 +5,25 @@ import {
   Check,
   Code2,
   GitFork,
-  Lock,
+  Pencil,
   Save,
+  X,
 } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router'
 import { apiErrorMessage } from '@/features/dispatch/api'
 import {
   addStepToWorkflow,
-  applyStepUpdateToWorkflow,
+  applyStepDetailUpdateToWorkflow,
   extractStudioNodes,
   moveStepInWorkflow,
+  parseWorkflowDefinition,
   removeStepFromWorkflow,
   toWorkflowWritePayload,
-  updateStepTransitionsInWorkflow,
-  type StepTransitions,
+  updateStepDetailSequenceInWorkflow,
 } from '@/features/workflows/workflowGraphModel'
 import { WorkflowStateGraph } from '@/features/workflows/WorkflowStateGraph'
 import { WorkflowStepInspector } from '@/features/workflows/WorkflowStepInspector'
 import { WorkflowStepPalette } from '@/features/workflows/WorkflowStepPalette'
-import { shelfApi, type EndpointRecord } from '@/lib/shelfApi'
 import {
   getWorkflowFromApi,
   getWorkflowMetadataFromApi,
@@ -31,17 +31,31 @@ import {
   type WorkflowMetadata,
   type WorkflowRecord,
 } from '@/lib/workflowApi'
-import { getWorkflowTypeLabel } from '@/types/workflow'
+import { getWorkflowTypeLabel, WorkflowStatus } from '@/types/workflow'
+
+function formatWorkflowDate(value?: string | null): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('vi-VN')
+}
 
 function WorkflowDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [workflow, setWorkflow] = useState<WorkflowRecord | null>(null)
   const [metadata, setMetadata] = useState<WorkflowMetadata | null>(null)
-  const [endpoints, setEndpoints] = useState<EndpointRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [dirty, setDirty] = useState(false)
+  const [stepDraft, setStepDraft] = useState<WorkflowRecord | null>(null)
+  const [workflowInfoDraft, setWorkflowInfoDraft] = useState<{
+    name: string
+    description: string
+    status: WorkflowStatus
+  } | null>(null)
+  const [jsonEditing, setJsonEditing] = useState(false)
+  const [jsonDraft, setJsonDraft] = useState('')
+  const [jsonOriginal, setJsonOriginal] = useState('')
+  const [jsonError, setJsonError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saveNotice, setSaveNotice] = useState<string | null>(null)
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(null)
@@ -55,15 +69,15 @@ function WorkflowDetail() {
     setLoading(true)
     setError(null)
     try {
-      const [wf, meta, eps] = await Promise.all([
+      const [wf, meta] = await Promise.all([
         getWorkflowFromApi(id),
         getWorkflowMetadataFromApi().catch(() => null),
-        shelfApi.listEndpoints().catch(() => []),
       ])
       setWorkflow(wf)
       setMetadata(meta)
-      setEndpoints(Array.isArray(eps) ? eps.filter((e) => e.isActive) : [])
-      setDirty(false)
+      setStepDraft(null)
+      setWorkflowInfoDraft(null)
+      setJsonEditing(false)
       const { nodes } = extractStudioNodes(wf)
       setSelectedNodeKey((prev) =>
         prev && nodes.some((n) => n.key === prev) ? prev : (nodes[0]?.key ?? null),
@@ -88,6 +102,14 @@ function WorkflowDetail() {
     () => studio.nodes.find((n) => n.key === selectedNodeKey) ?? studio.nodes[0] ?? null,
     [studio.nodes, selectedNodeKey],
   )
+  const draftStudio = useMemo(
+    () => (stepDraft ? extractStudioNodes(stepDraft) : studio),
+    [stepDraft, studio],
+  )
+  const inspectorNode = useMemo(
+    () => draftStudio.nodes.find((node) => node.key === selectedNodeKey) ?? selectedNode,
+    [draftStudio.nodes, selectedNode, selectedNodeKey],
+  )
 
   const typeMeta = useMemo(() => {
     if (!workflow) return null
@@ -102,68 +124,185 @@ function WorkflowDetail() {
   const typeLabel = workflow
     ? getWorkflowTypeLabel(workflow.type, workflow.code)
     : typeMeta?.label ?? ''
+  const isGeneralWorkflow = workflow?.type.trim().toUpperCase() === 'GENERAL'
+  const isAnyEditing = Boolean(stepDraft || workflowInfoDraft || jsonEditing)
+  const workflowStatusLabel = workflow?.status === WorkflowStatus.Draft
+    ? 'Bản nháp'
+    : workflow?.status === WorkflowStatus.Inactive
+      ? 'Ngừng hoạt động'
+      : workflow?.isActive
+        ? 'Đang hoạt động'
+        : 'Bản nháp'
+  const workflowIsActive = workflow?.status === WorkflowStatus.Active || (!workflow?.status && workflow?.isActive === true)
+  const showStepPalette = isGeneralWorkflow && !isAnyEditing && !saving
+
+  const persistWorkflowUpdate = async (
+    nextWorkflow: WorkflowRecord,
+    successMessage: string,
+  ): Promise<WorkflowRecord | null> => {
+    if (!id || saving) return null
+    setSaving(true)
+    setError(null)
+    setSaveNotice(null)
+    try {
+      const updated = await updateWorkflowInApi(
+        id,
+        toWorkflowWritePayload(nextWorkflow, { preserveStepConfiguration: true }),
+      )
+      setWorkflow(updated)
+      setSaveNotice(successMessage)
+      return updated
+    } catch (cause) {
+      setError(apiErrorMessage(cause, 'Không thể lưu thay đổi quy trình.'))
+      return null
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const handleChangeNode = (updates: {
     name?: string
     description?: string
     paramsPatch?: Record<string, unknown>
   }) => {
-    if (!workflow || !selectedNode) return
-    setWorkflow(applyStepUpdateToWorkflow(workflow, selectedNode.key, updates))
-    setDirty(true)
-    setSaveNotice(null)
+    if (!stepDraft || !inspectorNode || saving) return
+    setStepDraft((current) =>
+      current
+        ? applyStepDetailUpdateToWorkflow(current, inspectorNode.key, updates)
+        : current,
+    )
   }
 
-  const handleAddOrDropStep = (stepType: string, insertIndex?: number) => {
-    if (!workflow || isStructureLocked) return
+  const handleChangeStepNumber = (sequence: number) => {
+    if (!stepDraft || !inspectorNode || saving) return
+    setStepDraft((current) =>
+      current
+        ? updateStepDetailSequenceInWorkflow(current, inspectorNode.key, sequence)
+        : current,
+    )
+  }
+
+  const handleCancelStepEdit = () => {
+    setStepDraft(null)
+    setError(null)
+  }
+
+  const handleSaveStep = async () => {
+    if (!stepDraft) return
+    const updated = await persistWorkflowUpdate(stepDraft, 'Đã lưu thay đổi bước thành công.')
+    if (!updated) return
+    setStepDraft(null)
+    const { nodes } = extractStudioNodes(updated)
+    setSelectedNodeKey((current) =>
+      current && nodes.some((node) => node.key === current) ? current : nodes[0]?.key ?? null,
+    )
+  }
+
+  const handleSaveWorkflowInfo = async () => {
+    if (!workflow || !workflowInfoDraft) return
+    if (!workflowInfoDraft.name.trim()) {
+      setError('Vui lòng nhập tên quy trình.')
+      return
+    }
+    const updated = await persistWorkflowUpdate({
+      ...workflow,
+      name: workflowInfoDraft.name.trim(),
+      description: workflowInfoDraft.description.trim(),
+      status: workflowInfoDraft.status,
+      isActive: workflowInfoDraft.status === WorkflowStatus.Active,
+    }, 'Đã lưu thông tin quy trình.')
+    if (updated) setWorkflowInfoDraft(null)
+  }
+
+  const handleStartJsonEdit = () => {
+    if (!workflow) return
+    const source = JSON.stringify(
+      toWorkflowWritePayload(workflow, { preserveStepConfiguration: true }),
+      null,
+      2,
+    )
+    setJsonDraft(source)
+    setJsonOriginal(source)
+    setJsonError(null)
+    setJsonEditing(true)
+  }
+
+  const handleCancelJsonEdit = () => {
+    setJsonDraft('')
+    setJsonOriginal('')
+    setJsonError(null)
+    setJsonEditing(false)
+  }
+
+  const handleSaveJsonEdit = async () => {
+    if (!workflow || !id || saving) return
+    let updatedWorkflow: WorkflowRecord
+    try {
+      updatedWorkflow = parseWorkflowDefinition(jsonDraft, workflow)
+      if (updatedWorkflow.type.trim().toUpperCase() !== workflow.type.trim().toUpperCase()) {
+        throw new Error('Không thể thay đổi loại quy trình trong chế độ sửa mã JSON.')
+      }
+    } catch (cause) {
+      setJsonError(cause instanceof Error ? cause.message : 'Không thể đọc JSON quy trình.')
+      return
+    }
+
+    const updated = await persistWorkflowUpdate(updatedWorkflow, 'Đã lưu mã JSON quy trình.')
+    if (updated) {
+      handleCancelJsonEdit()
+      const { nodes } = extractStudioNodes(updated)
+      setSelectedNodeKey((current) =>
+        current && nodes.some((node) => node.key === current) ? current : nodes[0]?.key ?? null,
+      )
+    }
+  }
+
+  const persistStructureChange = async (
+    nextWorkflow: WorkflowRecord,
+    preferredSequence: number,
+    preferredType?: string,
+    successMessage = 'Đã cập nhật cấu trúc quy trình.',
+  ) => {
+    if (!isGeneralWorkflow || isAnyEditing || saving) return
+    const updated = await persistWorkflowUpdate(nextWorkflow, successMessage)
+    if (!updated) return
+    const { nodes } = extractStudioNodes(updated)
+    const preferred = nodes.find(
+      (node) =>
+        node.stepSequence === preferredSequence &&
+        (!preferredType || node.type === preferredType),
+    )
+    setSelectedNodeKey(preferred?.key ?? nodes[0]?.key ?? null)
+  }
+
+  const handleAddStep = (stepType: string, insertIndex?: number) => {
+    if (!workflow) return
     const result = addStepToWorkflow(workflow, stepType, insertIndex)
-    setWorkflow(result.workflow)
-    setSelectedNodeKey(result.newNodeKey)
-    setDirty(true)
-    setSaveNotice(null)
+    const newNode = extractStudioNodes(result.workflow).nodes.find(
+      (node) => node.key === result.newNodeKey,
+    )
+    if (newNode) {
+      void persistStructureChange(result.workflow, newNode.stepSequence, newNode.type, 'Đã thêm bước vào quy trình.')
+    }
   }
 
   const handleMoveStep = (key: string, direction: 'up' | 'down') => {
-    if (!workflow || isStructureLocked) return
+    if (!workflow) return
     const result = moveStepInWorkflow(workflow, key, direction)
-    setWorkflow(result.workflow)
-    setSelectedNodeKey(result.nextSelectedKey)
-    setDirty(true)
-    setSaveNotice(null)
+    const moved = extractStudioNodes(result.workflow).nodes.find(
+      (node) => node.key === result.nextSelectedKey,
+    )
+    if (moved) {
+      void persistStructureChange(result.workflow, moved.stepSequence, moved.type, 'Đã cập nhật thứ tự bước.')
+    }
   }
 
   const handleRemoveStep = (key: string) => {
-    if (!workflow || isStructureLocked) return
+    if (!workflow) return
+    const removed = studio.nodes.find((node) => node.key === key)
+    if (!removed || studio.nodes.length <= 1) return
     const next = removeStepFromWorkflow(workflow, key)
-    setWorkflow(next)
-    const { nodes } = extractStudioNodes(next)
-    setSelectedNodeKey(nodes[0]?.key ?? null)
-    setDirty(true)
-    setSaveNotice(null)
-  }
-
-  const handleChangeTransitions = (patch: Partial<StepTransitions>) => {
-    if (!workflow || !selectedNode || isStructureLocked) return
-    setWorkflow(updateStepTransitionsInWorkflow(workflow, selectedNode.key, patch))
-    setDirty(true)
-    setSaveNotice(null)
-  }
-
-  const handleSave = async () => {
-    if (!workflow || !id || saving) return
-    setSaving(true)
-    setError(null)
-    setSaveNotice(null)
-    try {
-      const updated = await updateWorkflowInApi(id, toWorkflowWritePayload(workflow))
-      setWorkflow(updated)
-      setDirty(false)
-      setSaveNotice('Đã lưu cấu hình quy trình thành công.')
-    } catch (cause) {
-      setError(apiErrorMessage(cause, 'Không thể lưu thay đổi quy trình.'))
-    } finally {
-      setSaving(false)
-    }
+    void persistStructureChange(next, Math.max(1, removed.stepSequence - 1), undefined, 'Đã xóa bước khỏi quy trình.')
   }
 
   if (loading) {
@@ -200,9 +339,9 @@ function WorkflowDetail() {
   }
 
   return (
-    <div className="min-h-full bg-[#f9f7fd] p-5 sm:p-8">
-      <div className="w-full space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="h-full min-h-0 overflow-hidden bg-[#f9f7fd] p-5 sm:p-8">
+      <div className="flex h-full min-h-0 w-full flex-col gap-4">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => navigate('/workflows')}
@@ -217,150 +356,323 @@ function WorkflowDetail() {
               <button
                 type="button"
                 onClick={() => setViewMode('studio')}
+                disabled={isAnyEditing}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition ${
                   viewMode === 'studio'
                     ? 'bg-primary text-white'
                     : 'text-[#596174] hover:bg-[#f5f4f8]'
-                }`}
+                } disabled:cursor-not-allowed disabled:opacity-50`}
               >
                 <GitFork className="h-3.5 w-3.5" />
-                Sơ đồ & Tham số
+                Sơ đồ kéo thả
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('json')}
+                disabled={isAnyEditing}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition ${
                   viewMode === 'json'
                     ? 'bg-primary text-white'
                     : 'text-[#596174] hover:bg-[#f5f4f8]'
-                }`}
+                } disabled:cursor-not-allowed disabled:opacity-50`}
               >
                 <Code2 className="h-3.5 w-3.5" />
-                JSON Definition
+                Mã Json
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => void handleSave()}
-              disabled={!dirty || saving}
-              className="inline-flex h-9 items-center gap-2 bg-primary px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Save className="h-3.5 w-3.5" />
-              {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
-            </button>
           </div>
         </div>
 
-        <section className="border border-[#d9dce5] bg-white p-5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex min-w-0 items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10">
-                <Activity className="h-5 w-5 text-primary" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#eef0f6] px-2.5 py-0.5 text-xs font-semibold text-[#3f4654]">
-                    {typeLabel}
-                  </span>
-                  {isStructureLocked && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#fff4df] px-2.5 py-0.5 text-xs font-medium text-[#946200]">
-                      <Lock className="h-3 w-3" />
-                      Luồng hệ thống — Chỉ chỉnh sửa tham số
-                    </span>
-                  )}
-                </div>
-                <h1 className="mt-1.5 break-words text-xl font-bold text-[#17181c]">
-                  {workflow.name}
-                </h1>
-                {workflow.description && (
-                  <p className="mt-1 text-sm text-[#596174]">{workflow.description}</p>
+        <section className="shrink-0 border border-[#d9dce5] bg-white p-5">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10">
+              <Activity className="h-5 w-5 text-primary" />
+            </div>
+            <div className="grid min-w-0 flex-1 grid-cols-1 gap-x-5 gap-y-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+              <div className="md:col-start-1 md:row-start-1">
+                {workflowInfoDraft ? (
+                  <>
+                    <label htmlFor="workflow-name" className="block text-xs font-medium text-[#475569]">
+                      Tên quy trình
+                    </label>
+                    <input
+                      id="workflow-name"
+                      value={workflowInfoDraft.name}
+                      onChange={(event) => setWorkflowInfoDraft((current) =>
+                        current ? { ...current, name: event.target.value } : current,
+                      )}
+                      className="mt-1 h-9 w-full rounded-md border border-[#d7d9e2] px-3 text-base font-semibold text-[#17181c] outline-none focus:border-primary"
+                    />
+                  </>
+                ) : (
+                  <h1 className="break-words text-xl font-bold text-[#17181c]">
+                    {workflow.name}
+                  </h1>
                 )}
               </div>
-            </div>
 
-            <span
-              className={`inline-flex min-w-[110px] justify-center rounded-full px-3 py-1 text-xs font-semibold ${
-                workflow.isActive
-                  ? 'bg-[#e8f5ed] text-[#237a45]'
-                  : 'bg-[#f0eff2] text-[#626776]'
-              }`}
-            >
-              {workflow.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động'}
-            </span>
+              <div className="flex flex-col items-center text-center md:col-start-2 md:row-start-1">
+                <span className="text-xs font-medium text-[#64748b]">Loại quy trình</span>
+                <span className="mt-1 font-semibold text-[#334155]">
+                  {typeLabel} ({workflow.type})
+                </span>
+              </div>
+
+              <div className="flex items-center justify-start gap-2 md:col-start-3 md:row-start-1 md:justify-end">
+                {workflowInfoDraft ? (
+                  <div>
+                    <label htmlFor="workflow-status" className="sr-only">Trạng thái</label>
+                    <select
+                      id="workflow-status"
+                      value={workflowInfoDraft.status}
+                      onChange={(event) => setWorkflowInfoDraft((current) =>
+                        current
+                          ? { ...current, status: Number(event.target.value) as WorkflowStatus }
+                          : current,
+                      )}
+                      className="h-9 rounded-md border border-[#d7d9e2] bg-white px-3 text-sm text-[#17181c] outline-none focus:border-primary"
+                    >
+                      <option value={WorkflowStatus.Draft}>Bản nháp</option>
+                      <option value={WorkflowStatus.Active}>Đang hoạt động</option>
+                      <option value={WorkflowStatus.Inactive}>Ngừng hoạt động</option>
+                    </select>
+                  </div>
+                ) : (
+                  <span
+                    className={`inline-flex min-w-[110px] justify-center rounded-full px-3 py-1 text-xs font-semibold ${
+                      workflowIsActive
+                        ? 'bg-[#e8f5ed] text-[#237a45]'
+                        : workflow.status === WorkflowStatus.Draft
+                          ? 'bg-[#fff4df] text-[#946200]'
+                          : 'bg-[#f0eff2] text-[#626776]'
+                    }`}
+                  >
+                    {workflowStatusLabel}
+                  </span>
+                )}
+                {!workflowInfoDraft && (
+                  <button
+                    type="button"
+                    aria-label="Chỉnh sửa thông tin quy trình"
+                    title="Chỉnh sửa thông tin quy trình"
+                    disabled={isAnyEditing || saving}
+                    onClick={() => {
+                      setError(null)
+                      setSaveNotice(null)
+                      setWorkflowInfoDraft({
+                        name: workflow.name,
+                        description: workflow.description ?? '',
+                        status:
+                          workflow.status ??
+                          (workflow.isActive ? WorkflowStatus.Active : WorkflowStatus.Draft),
+                      })
+                    }}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#d7d9e2] bg-white text-[#475569] transition hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="md:col-span-2 md:col-start-1 md:row-start-2">
+                {workflowInfoDraft ? (
+                  <>
+                    <label htmlFor="workflow-description" className="block text-xs font-medium text-[#475569]">
+                      Mô tả
+                    </label>
+                    <textarea
+                      id="workflow-description"
+                      rows={2}
+                      value={workflowInfoDraft.description}
+                      onChange={(event) => setWorkflowInfoDraft((current) =>
+                        current ? { ...current, description: event.target.value } : current,
+                      )}
+                      className="mt-1 w-full resize-y rounded-md border border-[#d7d9e2] p-2 text-sm text-[#17181c] outline-none focus:border-primary"
+                    />
+                  </>
+                ) : (
+                  <p className="text-sm text-[#596174]">
+                    {workflow.description || 'Chưa có mô tả'}
+                  </p>
+                )}
+              </div>
+
+              <div className="text-left md:col-start-3 md:row-start-2 md:self-end md:text-right">
+                <span className="block text-xs font-medium text-[#64748b]">Ngày tạo</span>
+                <span className="mt-1 block text-xs font-semibold text-[#334155]">
+                  {formatWorkflowDate(workflow.createdAt)}
+                </span>
+              </div>
+            </div>
           </div>
+          {workflowInfoDraft && (
+            <div className="mt-4 flex justify-end gap-2 border-t border-[#eceef4] pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setWorkflowInfoDraft(null)
+                  setError(null)
+                }}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#d7d9e2] bg-white px-3 py-2 text-xs font-semibold text-[#475569] disabled:opacity-50"
+              >
+                <X className="h-3.5 w-3.5" />
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveWorkflowInfo()}
+                disabled={saving || (
+                  workflowInfoDraft.name === workflow.name &&
+                  workflowInfoDraft.description === (workflow.description ?? '') &&
+                  workflowInfoDraft.status === (
+                    workflow.status ??
+                    (workflow.isActive ? WorkflowStatus.Active : WorkflowStatus.Draft)
+                  )
+                )}
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {saving ? 'Đang lưu...' : 'Lưu thông tin'}
+              </button>
+            </div>
+          )}
         </section>
 
         {error && (
-          <div className="border border-[#f5c2c7] bg-[#f8d7da] px-4 py-3 text-sm text-[#842029]">
+          <div className="shrink-0 border border-[#f5c2c7] bg-[#f8d7da] px-4 py-3 text-sm text-[#842029]">
             {error}
           </div>
         )}
 
         {saveNotice && (
-          <div className="flex items-center gap-2 border border-[#badbcc] bg-[#d1e7dd] px-4 py-3 text-sm text-[#0f5132]">
+          <div className="flex shrink-0 items-center gap-2 border border-[#badbcc] bg-[#d1e7dd] px-4 py-3 text-sm text-[#0f5132]">
             <Check className="h-4 w-4 shrink-0" />
             {saveNotice}
           </div>
         )}
 
         {viewMode === 'studio' ? (
-          isStructureLocked ? (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <div className="min-w-0 lg:col-span-2">
-                <WorkflowStateGraph
-                  nodes={studio.nodes}
-                  edges={studio.edges}
-                  selectedKey={selectedNode?.key ?? null}
-                  onSelectNode={setSelectedNodeKey}
+          <div className={`grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-4 overflow-y-auto xl:grid-rows-1 xl:overflow-hidden ${
+            showStepPalette
+              ? 'xl:grid-cols-[260px_minmax(0,1fr)_380px]'
+              : 'xl:grid-cols-[minmax(0,1fr)_380px]'
+          }`}>
+            {showStepPalette && (
+              <div className="min-h-[400px] min-w-0 overflow-hidden xl:min-h-0">
+                <WorkflowStepPalette
+                  allowedStepTypes={['MOVE', 'WAIT', 'NOTIFY']}
+                  onAddStep={handleAddStep}
                 />
               </div>
-              <div className="min-w-0 lg:col-span-1">
-                <WorkflowStepInspector
-                  workflowType={workflow.code ?? workflow.type}
-                  isStructureLocked={isStructureLocked}
-                  node={selectedNode}
-                  onChangeNode={handleChangeNode}
-                />
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[260px_minmax(0,1fr)_380px]">
-              <WorkflowStepPalette
-                allowedStepTypes={metadata?.customAllowedStepTypes}
-                onAddStep={(type) => handleAddOrDropStep(type)}
-              />
+            )}
+            <div className="min-h-[400px] min-w-0 overflow-hidden xl:min-h-0">
               <WorkflowStateGraph
                 nodes={studio.nodes}
                 edges={studio.edges}
                 selectedKey={selectedNode?.key ?? null}
-                onSelectNode={setSelectedNodeKey}
-                editable
-                onDropStep={handleAddOrDropStep}
-                onMoveStep={handleMoveStep}
-                onRemoveStep={handleRemoveStep}
+                onSelectNode={(key) => {
+                  if (!isAnyEditing) setSelectedNodeKey(key)
+                }}
+                editable={isGeneralWorkflow && !isAnyEditing && !saving}
+                showStepNumbers={isGeneralWorkflow}
+                fillContainer
+                onDropStep={isGeneralWorkflow ? handleAddStep : undefined}
+                onMoveStep={isGeneralWorkflow ? handleMoveStep : undefined}
+                onRemoveStep={isGeneralWorkflow ? handleRemoveStep : undefined}
               />
+            </div>
+            <div className="min-h-[400px] min-w-0 overflow-hidden xl:min-h-0">
               <WorkflowStepInspector
                 workflowType={workflow.code ?? workflow.type}
-                isStructureLocked={false}
-                node={selectedNode}
-                endpoints={endpoints}
-                allStepIds={studio.nodes.map((n) => n.stepId)}
+                isStructureLocked={isStructureLocked}
+                node={inspectorNode}
+                allStepIds={draftStudio.nodes.map((node) => node.stepId)}
+                stepEditOnly
+                isEditing={Boolean(stepDraft)}
+                isSaving={saving}
+                onStartEdit={
+                  !isAnyEditing
+                    ? () => {
+                        setError(null)
+                        setSaveNotice(null)
+                        setStepDraft(workflow)
+                      }
+                    : undefined
+                }
+                onCancelEdit={handleCancelStepEdit}
+                onSaveEdit={() => void handleSaveStep()}
+                onChangeStepNumber={handleChangeStepNumber}
                 onChangeNode={handleChangeNode}
-                onChangeTransitions={handleChangeTransitions}
                 onRemoveNode={
-                  selectedNode && studio.nodes.length > 1
-                    ? () => handleRemoveStep(selectedNode.key)
+                  isGeneralWorkflow && !isAnyEditing && studio.nodes.length > 1 && inspectorNode
+                    ? () => handleRemoveStep(inspectorNode.key)
                     : undefined
                 }
               />
             </div>
-          )
+          </div>
         ) : (
-          <div className="border border-[#d9dce5] bg-[#0f172a] p-4">
-            <pre className="max-h-[600px] overflow-auto font-mono text-xs leading-6 text-[#e2e8f0]">
-              {JSON.stringify(toWorkflowWritePayload(workflow), null, 2)}
-            </pre>
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden border border-[#d9dce5] bg-[#0f172a] p-4">
+            {!jsonEditing && isGeneralWorkflow && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleStartJsonEdit}
+                  className="inline-flex h-9 items-center gap-2 rounded-md border border-[#475569] bg-[#1e293b] px-3 text-xs font-semibold text-[#e2e8f0] transition hover:border-primary hover:text-white"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Chỉnh sửa mã JSON
+                </button>
+              </div>
+            )}
+            {jsonError && (
+              <div role="alert" className="shrink-0 rounded-md border border-[#f5c2c7] bg-[#f8d7da] px-4 py-3 text-sm text-[#842029]">
+                {jsonError}
+              </div>
+            )}
+            {jsonEditing ? (
+              <>
+                <textarea
+                  aria-label="Mã Json quy trình"
+                  spellCheck={false}
+                  value={jsonDraft}
+                  onChange={(event) => {
+                    setJsonDraft(event.target.value)
+                    setJsonError(null)
+                  }}
+                  className="min-h-0 w-full flex-1 resize-none overflow-auto bg-[#0f172a] p-3 font-mono text-xs leading-6 text-[#e2e8f0] outline-none"
+                />
+                <div className="flex shrink-0 justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCancelJsonEdit}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#475569] bg-[#1e293b] px-3 py-2 text-xs font-semibold text-[#e2e8f0] disabled:opacity-50"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveJsonEdit()}
+                    disabled={saving || jsonDraft === jsonOriginal}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {saving ? 'Đang lưu...' : 'Lưu thông tin'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <pre className="min-h-0 flex-1 overflow-auto font-mono text-xs leading-6 text-[#e2e8f0]">
+                {JSON.stringify(
+                  toWorkflowWritePayload(workflow, { preserveStepConfiguration: true }),
+                  null,
+                  2,
+                )}
+              </pre>
+            )}
           </div>
         )}
       </div>
