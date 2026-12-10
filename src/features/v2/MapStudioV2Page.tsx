@@ -61,6 +61,9 @@ export default function MapStudioV2Page() {
   const [tool, setTool] = useState<ToolMode>('VIEW')
   const [highlightEpId, setHighlightEpId] = useState<string | null>(null)
   const [highlightZoneId, setHighlightZoneId] = useState<string | null>(null)
+  const [showAllLabels, setShowAllLabels] = useState(false)
+  const [showEndpoints, setShowEndpoints] = useState(true)
+  const [showZones, setShowZones] = useState(true)
 
   const [draftPose, setDraftPose] = useState<Pose2D | null>(null)
   const [epName, setEpName] = useState('')
@@ -441,7 +444,29 @@ export default function MapStudioV2Page() {
             <span className="font-semibold text-foreground">
               {selectedMap ? `${selectedMap.name} (v${selectedMap.version})` : 'Chưa chọn bản đồ'}
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowEndpoints((v) => !v)}
+                className={`rounded-md px-2 py-1 font-medium ${showEndpoints ? 'border border-primary/40 bg-primary/10 text-primary' : 'border border-border bg-secondary text-muted-foreground'}`}
+              >
+                Điểm
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowZones((v) => !v)}
+                className={`rounded-md px-2 py-1 font-medium ${showZones ? 'border border-amber-400 bg-amber-50 text-amber-700' : 'border border-border bg-secondary text-muted-foreground'}`}
+              >
+                Vùng
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAllLabels((v) => !v)}
+                className={`rounded-md px-2 py-1 font-medium ${showAllLabels ? 'border border-primary bg-primary/10 text-primary' : 'border border-border bg-secondary text-secondary-foreground'}`}
+              >
+                {showAllLabels ? 'Ẩn bớt tên' : 'Hiện tất cả tên'}
+              </button>
+              <span className="mx-1 h-4 w-px bg-border" />
               <button
                 type="button"
                 onClick={() => {
@@ -488,12 +513,18 @@ export default function MapStudioV2Page() {
                 zoneDraft={tool === 'DRAW_ZONE' && hasZoneDraft ? zoneForm : null}
                 highlightedEndpointId={highlightEpId}
                 highlightedZoneId={highlightZoneId}
+                showAllLabels={showAllLabels}
+                showEndpoints={showEndpoints}
+                showZones={showZones}
                 interactionMode={tool === 'DRAW_ZONE' ? 'POINT' : 'POSE'}
                 onDraftChange={(pose) => {
                   if (tool === 'ADD_ENDPOINT') setDraftPose(pose)
                 }}
                 onPointPick={(pt) => {
                   if (tool === 'DRAW_ZONE') handleZonePointPick(pt)
+                }}
+                onEndpointClick={(ep) => {
+                  if (tool === 'VIEW') setHighlightEpId((cur) => (cur === ep.id ? null : ep.id))
                 }}
               />
             ) : (

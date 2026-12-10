@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent } from 'react'
+import { useRef, useState, type PointerEvent } from 'react'
 
 import type {
   OccupancyMapMetadata,
@@ -37,9 +37,13 @@ type Props = {
   zoneDraft?: { minX: number; minY: number; maxX: number; maxY: number } | null
   highlightedEndpointId?: string | null
   highlightedZoneId?: string | null
+  showAllLabels?: boolean
+  showEndpoints?: boolean
+  showZones?: boolean
   interactionMode?: 'POSE' | 'POINT'
   onDraftChange?: (pose: Pose2D) => void
   onPointPick?: (point: { x: number; y: number }) => void
+  onEndpointClick?: (ep: MapOverlayEndpoint) => void
 }
 
 export default function OperationsMap2D({
@@ -52,10 +56,15 @@ export default function OperationsMap2D({
   zoneDraft,
   highlightedEndpointId,
   highlightedZoneId,
+  showAllLabels = false,
+  showEndpoints = true,
+  showZones = true,
   interactionMode = 'POSE',
   onDraftChange,
   onPointPick,
+  onEndpointClick,
 }: Props) {
+  const [hoveredEpId, setHoveredEpId] = useState<string | null>(null)
   const dragStart = useRef<Omit<Pose2D, 'yaw'> | null>(null)
   const rotationAngle = map.verticalRotation ?? 0
   const rotationCosine = Math.abs(Math.cos(rotationAngle))
@@ -144,7 +153,7 @@ export default function OperationsMap2D({
           ))}
         </>
       )}
-      {zones?.map((z) => {
+      {showZones && zones?.map((z) => {
         const p1 = mapToPixel(z.minX, z.minY, map)
         const p2 = mapToPixel(z.maxX, z.maxY, map)
         const x = Math.min(p1.x, p2.x)
@@ -153,6 +162,9 @@ export default function OperationsMap2D({
         const h = Math.max(0.5, Math.abs(p2.y - p1.y))
         const style = zoneStyle(z.zoneType)
         const active = highlightedZoneId === z.id
+        const cx = x + w / 2
+        const cy = y + h / 2
+        const textDeg = (-rotationAngle * 180) / Math.PI
         return (
           <g key={z.id}>
             <rect
@@ -165,7 +177,17 @@ export default function OperationsMap2D({
               strokeWidth={active ? '0.9' : '0.45'}
               strokeDasharray={active ? undefined : '1.4 0.8'}
             />
-            <text x={x + 0.8} y={y + 2.8} fontSize="2.4" fontWeight="600" fill={style.stroke}>
+            <text
+              x={cx}
+              y={cy}
+              textAnchor="middle"
+              dominantBaseline="central"
+              transform={`rotate(${textDeg} ${cx} ${cy})`}
+              fontSize="1.8"
+              fontWeight="700"
+              fill={style.stroke}
+              style={{ paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: '0.45px' }}
+            >
               {z.name}
             </text>
           </g>
@@ -191,22 +213,92 @@ export default function OperationsMap2D({
           />
         )
       })()}
-      {endpoints?.map((ep) => {
-        const pt = mapToPixel(ep.positionX, ep.positionY, map)
-        const color = endpointColor(ep.endpointType)
-        const active = highlightedEndpointId === ep.id
-        return (
-          <g key={ep.id} transform={`translate(${pt.x} ${pt.y})`}>
-            <g transform={`rotate(${(-ep.theta * 180) / Math.PI})`}>
-              <circle r={active ? '2.1' : '1.5'} fill="#ffffff" stroke={color} strokeWidth={active ? '0.75' : '0.55'} />
-              <path d="M 0 0 L 2.8 0" stroke={color} strokeWidth="0.55" />
+      {showEndpoints && endpoints && (() => {
+        const textDeg = (-rotationAngle * 180) / Math.PI
+        const placedBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = []
+        const offsets = [
+          { dx: 0, dy: -2.4 },
+          { dx: 0, dy: 3.1 },
+          { dx: 3.2, dy: 0 },
+          { dx: -3.2, dy: 0 },
+        ]
+        return endpoints.map((ep, idx) => {
+          const pt = mapToPixel(ep.positionX, ep.positionY, map)
+          const color = endpointColor(ep.endpointType)
+          const active = highlightedEndpointId === ep.id
+          const hovered = hoveredEpId === ep.id
+          const isPrimary = ['WAIT', 'WAIT POINT', 'CHARGER', 'PARK'].includes(ep.endpointType.toUpperCase())
+          const wantsLabel = active || hovered || isPrimary || showAllLabels
+
+          let labelOffset = offsets[idx % offsets.length]
+          let renderLabel = wantsLabel
+          if (wantsLabel && !active && !hovered) {
+            const estW = Math.max(6, ep.name.length * 1.05)
+            const estH = 2.6
+            let chosen: { dx: number; dy: number } | null = null
+            for (const cand of offsets) {
+              const bx = pt.x + cand.dx
+              const by = pt.y + cand.dy
+              const box = { x1: bx - estW / 2, y1: by - estH / 2, x2: bx + estW / 2, y2: by + estH / 2 }
+              const overlaps = placedBoxes.some(
+                (p) => !(box.x2 < p.x1 || box.x1 > p.x2 || box.y2 < p.y1 || box.y1 > p.y2),
+              )
+              if (!overlaps) {
+                chosen = cand
+                placedBoxes.push(box)
+                break
+              }
+            }
+            if (chosen) {
+              labelOffset = chosen
+            } else if (!isPrimary) {
+              renderLabel = false
+            }
+          }
+
+          return (
+            <g
+              key={ep.id}
+              transform={`translate(${pt.x} ${pt.y})`}
+              className="cursor-pointer"
+              onMouseEnter={() => setHoveredEpId(ep.id)}
+              onMouseLeave={() => setHoveredEpId((cur) => (cur === ep.id ? null : cur))}
+              onClick={(e) => {
+                if (interactionMode === 'POSE' && onEndpointClick) {
+                  e.stopPropagation()
+                  onEndpointClick(ep)
+                }
+              }}
+            >
+              <g transform={`rotate(${(-ep.theta * 180) / Math.PI})`}>
+                <circle
+                  r={active || hovered ? '1.9' : isPrimary ? '1.45' : '1.15'}
+                  fill={active || hovered ? color : '#ffffff'}
+                  stroke={color}
+                  strokeWidth={active || hovered ? '0.65' : '0.45'}
+                />
+                <path d="M 0 0 L 2.3 0" stroke={active || hovered ? '#ffffff' : color} strokeWidth="0.45" />
+              </g>
+              {renderLabel && (
+                <g transform={`rotate(${textDeg})`}>
+                  <text
+                    x={labelOffset.dx}
+                    y={labelOffset.dy}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={active || hovered ? '2.0' : '1.65'}
+                    fontWeight="700"
+                    fill={color}
+                    style={{ paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: '0.45px' }}
+                  >
+                    {ep.name}
+                  </text>
+                </g>
+              )}
             </g>
-            <text x="2.2" y="0.8" fontSize="2.3" fontWeight="600" fill={color}>
-              {ep.name}
-            </text>
-          </g>
-        )
-      })}
+          )
+        })
+      })()}
       {pathPixels && pathPixels.length > 1 && (
         <polyline points={pathPixels.map((point) => `${point.x},${point.y}`).join(' ')} fill="none" stroke="#22c8f2" strokeWidth="0.8" strokeDasharray="1.5 1" />
       )}
