@@ -187,9 +187,15 @@ function BookshelfInventoryJobCreate({ onBack }: { onBack: () => void }) {
     setSubmitting(true)
     try {
       const latestRuntimes = await getRobotRuntimes()
-      const latestRuntime = latestRuntimes.find((item) => item.id === runtimeId)
-      if (!latestRuntime?.connected || latestRuntime.stale || latestRuntime.telemetry?.activeMapId !== activeMapId) {
-        throw new Error('Robot ngoại tuyến, telemetry đã cũ hoặc bản đồ hoạt động đã thay đổi. Hãy tải lại trang rồi thử lại.')
+      const latestRuntime = latestRuntimes.find((item) => item.id.toLowerCase() === runtimeId.toLowerCase())
+      if (!latestRuntime?.connected) {
+        throw new Error('Robot đang ngoại tuyến. Hãy kiểm tra kết nối robot rồi thử lại.')
+      }
+      if (latestRuntime.stale) {
+        throw new Error('Telemetry của robot vừa bị gián đoạn tạm thời. Hãy đợi vài giây rồi thử lại.')
+      }
+      if ((latestRuntime.telemetry?.activeMapId ?? '').toLowerCase() !== activeMapId.toLowerCase()) {
+        throw new Error('Robot đang chạy bản đồ khác với bản đồ của nhiệm vụ. Hãy bấm nút chuyển/đồng bộ bản đồ ở trên rồi thử lại.')
       }
       const job = await createJob({
         workflowId: workflow.id,
