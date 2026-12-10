@@ -14,12 +14,13 @@ import {
   RotateCcw,
   RotateCw,
   Square,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react'
 
 import OperationsMap2D from '../maps/components/OperationsMap2D'
 import {
   cancelNavigationGoal,
-  getLatestSavedRobotMap,
   getRobotRuntimes,
   getSavedMapEndpoints,
   getSavedMapZones,
@@ -66,6 +67,10 @@ export default function OperationsV2Page() {
 
   const [mapMode, setMapMode] = useState<'GOAL' | 'INITIAL_POSE'>('GOAL')
   const [draft, setDraft] = useState<Pose2D | null>(null)
+  const [showEndpoints, setShowEndpoints] = useState(true)
+  const [showZones, setShowZones] = useState(true)
+  const [showAllLabels, setShowAllLabels] = useState(false)
+  const [zoom, setZoom] = useState(1)
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -74,7 +79,10 @@ export default function OperationsV2Page() {
   const online = Boolean(runtime?.connected && !runtime.stale)
   const localized = telemetry?.localizationState === 'LOCALIZED'
   const navReady = Boolean(telemetry?.navigationReady)
-  const activeMapId = telemetry?.activeMapId || selectedMapId
+  const activeMapId =
+    selectedMapId ||
+    (telemetry?.activeMapId && maps.some((m) => m.id === telemetry.activeMapId) ? telemetry.activeMapId : '') ||
+    ''
 
   const refreshRuntime = useCallback(async () => {
     try {
@@ -127,16 +135,12 @@ export default function OperationsV2Page() {
     void Promise.all([
       getSavedRobotMapDetails(activeMapId)
         .then((d) => occupancyGridToMapMetadata(d.grid))
-        .catch(() =>
-          getLatestSavedRobotMap()
-            .then((latest) => (latest ? getSavedRobotMapDetails(latest.id).then((d) => occupancyGridToMapMetadata(d.grid)) : null))
-            .catch(() => null),
-        ),
+        .catch(() => null),
       getSavedMapEndpoints(activeMapId).catch(() => []),
       getSavedMapZones(activeMapId).catch(() => []),
     ]).then(([meta, eps, zs]) => {
       if (!alive) return
-      if (meta) setMapMeta(meta)
+      setMapMeta(meta)
       setEndpoints(eps)
       setZones(zs)
     })
@@ -314,7 +318,53 @@ export default function OperationsV2Page() {
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setShowEndpoints((v) => !v)}
+                className={`rounded-md px-2 py-1 font-medium ${showEndpoints ? 'border border-primary/40 bg-primary/10 text-primary' : 'border border-border bg-secondary text-muted-foreground'}`}
+              >
+                Điểm ({endpoints.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowZones((v) => !v)}
+                className={`rounded-md px-2 py-1 font-medium ${showZones ? 'border border-amber-400 bg-amber-50 text-amber-700' : 'border border-border bg-secondary text-muted-foreground'}`}
+              >
+                Vùng ({zones.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAllLabels((v) => !v)}
+                className={`rounded-md px-2 py-1 font-medium ${showAllLabels ? 'border border-primary bg-primary/10 text-primary' : 'border border-border bg-secondary text-secondary-foreground'}`}
+              >
+                {showAllLabels ? 'Ẩn bớt tên' : 'Hiện tất cả tên'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
+                className="rounded-md border border-border bg-secondary px-1.5 py-1 text-secondary-foreground hover:bg-muted"
+                title="Thu nhỏ"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                className="rounded-md border border-border bg-secondary px-2 py-1 font-medium text-secondary-foreground hover:bg-muted"
+                title="Reset zoom"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(4, Number((z + 0.5).toFixed(1))))}
+                className="rounded-md border border-border bg-secondary px-1.5 py-1 text-secondary-foreground hover:bg-muted"
+                title="Phóng to"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+              <span className="mx-0.5 h-4 w-px bg-border" />
               <button
                 type="button"
                 onClick={() => {
@@ -358,8 +408,18 @@ export default function OperationsV2Page() {
                 path={telemetry?.plannedPath}
                 endpoints={endpoints}
                 zones={zones}
+                showEndpoints={showEndpoints}
+                showZones={showZones}
+                showAllLabels={showAllLabels}
+                zoom={zoom}
                 onDraftChange={(pose) => {
                   if (online) setDraft(pose)
+                }}
+                onEndpointClick={(ep) => {
+                  if (online && mapMode === 'GOAL') {
+                    setDraft({ x: ep.positionX, y: ep.positionY, yaw: ep.theta })
+                    setNotice(`Đã chọn điểm đích "${ep.name}" — bấm Xác nhận để robot di chuyển.`)
+                  }
                 }}
               />
             ) : (
