@@ -53,6 +53,22 @@ export async function cancelJob(jobId: string): Promise<{ status?: string } | un
   return (await apiClient.post<{ status?: string }>(`/jobs/${encodeURIComponent(jobId)}/cancel`)).data
 }
 
+export interface ResetStuckJobsResult {
+  cancelledCount: number
+  cancelledJobIds: string[]
+  robotReset: Record<string, string>
+}
+
+export async function resetStuckJobs(
+  executionMode?: 'real' | 'sim',
+): Promise<ResetStuckJobsResult> {
+  return (
+    await apiClient.post<ResetStuckJobsResult>('/jobs/reset', null, {
+      params: executionMode ? { execution_mode: executionMode } : undefined,
+    })
+  ).data
+}
+
 export async function submitJobEvent(
   jobId: string,
   eventType: string,
