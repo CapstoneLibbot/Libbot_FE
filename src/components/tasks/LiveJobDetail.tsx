@@ -193,7 +193,11 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
       try {
         const jobResponse = await apiGet<BackendJob>(`/api/jobs/${jobId}`)
         if (!active) return
-        setJob(jobResponse)
+        const normalizedJob: BackendJob = {
+          ...jobResponse,
+          runtimeId: jobResponse.runtimeId ?? jobResponse.execution_mode ?? null,
+        }
+        setJob(normalizedJob)
         const requests = await Promise.allSettled([
           jobResponse.workflowId
             ? apiGet<BackendWorkflow>(`/api/workflows/${jobResponse.workflowId}`)
@@ -449,7 +453,10 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
     setRunPending(true)
     setActionError(null)
     try {
-      await apiPost(`/api/jobs/${jobId}/start`, { runtimeId: job?.runtimeId ?? 'sim', armLeaseId })
+      await apiPost(`/api/jobs/${jobId}/start`, {
+        execution_mode: job?.runtimeId ?? job?.execution_mode ?? 'sim',
+        armLeaseId,
+      })
       setExecutionPollVersion((version) => version + 1)
     } catch (requestError) {
       setActionError(requestError instanceof Error ? requestError.message : 'Không thể khởi chạy nhiệm vụ.')

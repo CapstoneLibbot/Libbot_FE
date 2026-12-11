@@ -17,6 +17,7 @@ export type BackendJob = {
   robotId: string | null
   robotName: string | null
   runtimeId: string | null
+  execution_mode?: string | null
 }
 
 export type BackendJobListItem = Pick<BackendJob, 'id' | 'workflowName' | 'status' | 'priority' | 'createdAt'>
@@ -59,6 +60,7 @@ export type JobExecutionState = {
   jobId?: string
   executionId?: string | null
   runtimeId?: string | null
+  execution_mode?: string | null
   status: string
   currentStep?: string | null
   currentStepName?: string | null

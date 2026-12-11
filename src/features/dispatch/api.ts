@@ -23,7 +23,15 @@ export async function getDispatchWorkflows(): Promise<DispatchWorkflow[]> {
 }
 
 export async function createJob(input: CreateJobInput): Promise<Job> {
-  return (await apiClient.post<Job>('/jobs', input)).data
+  const { runtimeId, ...rest } = input
+  const data = (await apiClient.post<Job & { execution_mode?: CreateJobInput['runtimeId'] }>('/jobs', {
+    ...rest,
+    execution_mode: runtimeId,
+  })).data
+  return {
+    ...data,
+    runtimeId: data.runtimeId ?? data.execution_mode ?? runtimeId,
+  }
 }
 
 export async function startJob(
@@ -32,7 +40,7 @@ export async function startJob(
   armLeaseId?: string | null,
 ): Promise<void> {
   await apiClient.post(`/jobs/${encodeURIComponent(jobId)}/start`, {
-    runtimeId,
+    execution_mode: runtimeId,
     armLeaseId,
   })
 }
