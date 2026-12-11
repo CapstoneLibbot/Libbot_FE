@@ -138,7 +138,7 @@ if [[ "$current_nginx_sha" != "$desired_nginx_sha" ]]; then
     systemctl reload nginx
 fi
 
-curl --fail --silent --show-error -H 'Host: 103.72.96.219' http://127.0.0.1/ >/dev/null
+curl --fail --silent --show-error -H 'Host: 103.72.96.219' http://127.0.0.1/health >/dev/null
 curl --fail --silent --show-error -H 'Host: 103.72.96.219' http://127.0.0.1/api/health >/dev/null
 
 DEPLOY_SUCCEEDED=1
