@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename)
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
-  const configuredApiBaseUrl = env.VITE_API_BASE_URL || 'http://127.0.0.1:5205/api'
+  const configuredApiBaseUrl = env.VITE_API_BASE_URL || '/api'
   const proxyTarget = /^https?:\/\//i.test(configuredApiBaseUrl)
     ? new URL(configuredApiBaseUrl).origin
     : 'http://127.0.0.1:5205'
