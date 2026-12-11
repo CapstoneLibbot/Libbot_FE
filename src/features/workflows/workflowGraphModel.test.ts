@@ -179,6 +179,7 @@ describe('updateStepNumberInWorkflow', () => {
     const serializedWait = payload.steps.find((step) => step.type === 'WAIT')
     const params = serializedWait?.configuration.params as Record<string, unknown>
 
+    expect(payload.code).toBe(payload.type)
     expect(payload.status).toBe(1)
     expect(serializedWait?.name).toBe(waitStep.name)
     expect(serializedWait?.configuration).not.toHaveProperty('name')

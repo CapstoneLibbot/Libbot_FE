@@ -18,8 +18,28 @@ export const apiClient = axios.create({
 
 attachAuthInterceptors(apiClient)
 
+export type RobotBatteryConfig = {
+  id: string
+  accountId: string
+  robotId: string
+  batteryThreshold: number
+  isActive: boolean
+}
+
 export async function getRobotRuntimes(): Promise<RobotRuntime[]> {
   return (await apiClient.get<RobotRuntime[]>('/robot-runtimes')).data
+}
+
+export async function createRobotBatteryConfig(
+  accountId: string,
+  robotId: string,
+  batteryThreshold: number,
+): Promise<RobotBatteryConfig> {
+  return (await apiClient.post<RobotBatteryConfig>('/robot-battery-configs', {
+    accountId,
+    robotId,
+    batteryThreshold,
+  })).data
 }
 
 export async function getLatestRobotMapGrid(): Promise<LiveOccupancyGrid | null> {

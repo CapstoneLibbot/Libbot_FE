@@ -1,16 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, ArrowLeft, Check, Circle, Clock3, Play, Radio, Send, XCircle } from 'lucide-react'
+import { Activity, ArrowLeft, Check, Circle, Send, XCircle } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import MapViewer from '@/components/map/MapViewer'
-import SdfScene3D from '@/components/map/SdfScene3D'
 import { apiGet, apiPost, type BackendJob, type BackendWorkflow, type BackendWorkflowStep, type JobExecutionState, type RobotRuntime } from '@/lib/jobApi'
 import { inventoryApi, type InventoryScanResult } from '@/lib/inventoryApi'
-import { formatProjectDateTime, formatProjectTime } from '@/lib/dateTime'
+import { formatProjectDateTime } from '@/lib/dateTime'
 import LiveOccupancyMap from '@/features/maps/components/LiveOccupancyMap'
 import RealtimeCamera from '@/features/maps/components/RealtimeCamera'
 import {
-  armRuntime,
-  disarmRuntime,
   getSavedMapEndpoints,
   getSavedMaps,
   getSavedMapZones,
@@ -123,10 +120,6 @@ function PatrolEvidenceThumbnail({ jobId, evidence }: { jobId: string; evidence:
   </figure>
 }
 
-function formatTime(value?: string | null) {
-  return value ? formatProjectTime(value) : 'Waiting for robot'
-}
-
 function progressForStep(stepIds: string[], events: StepEvent[]): StepProgress {
   let progress: StepProgress = 'pending'
   for (const event of events) {
@@ -156,7 +149,6 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const [workflow, setWorkflow] = useState<BackendWorkflow | null>(null)
   const [execution, setExecution] = useState<JobExecutionState | null>(null)
   const [events, setEvents] = useState<StepEvent[]>([])
-  const [executionPollVersion, setExecutionPollVersion] = useState(0)
   const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
   const [libraryMap, setLibraryMap] = useState<SavedRobotMapDetails | null>(null)
   const [libraryMapEndpoints, setLibraryMapEndpoints] = useState<SavedMapEndpoint[]>([])
@@ -167,12 +159,6 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const [spawnPose, setSpawnPose] = useState<RobotPose | null>(null)
   const [simulationBookTarget, setSimulationBookTarget] = useState<SimulationBookTarget | null>(null)
   const [roomLabels, setRoomLabels] = useState<{ label: string; x: number; y: number }[]>([])
-  const [mapViewMode, setMapViewMode] = useState<'2d' | 'gazebo3d'>('gazebo3d')
-  const [simulationSpeed, setSimulationSpeed] = useState(1)
-  const [speedPending, setSpeedPending] = useState(false)
-  const [runPending, setRunPending] = useState(false)
-  const [armPending, setArmPending] = useState(false)
-  const [armLeaseId, setArmLeaseId] = useState<string | null>(null)
   const [waitInput, setWaitInput] = useState('')
   const [waitChoices, setWaitChoices] = useState<WaitChoice[]>([])
   const [waitChoicesLoading, setWaitChoicesLoading] = useState(false)
@@ -224,7 +210,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
       active = false
       if (nextPoll !== undefined) window.clearTimeout(nextPoll)
     }
-  }, [jobId, executionPollVersion])
+  }, [jobId])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -365,20 +351,6 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
     return () => { active = false }
   }, [execution?.expectedEventType, execution?.status, job?.runtimeId])
 
-  useEffect(() => {
-    if (job?.runtimeId !== 'sim') {
-      setSimulationSpeed(1)
-      return
-    }
-    let active = true
-    apiGet<{ multiplier: number }>('/api/robot-runtimes/sim/simulation-speed')
-      .then((result) => { if (active) setSimulationSpeed(result.multiplier) })
-      .catch((requestError: unknown) => {
-        if (active) setActionError(requestError instanceof Error ? requestError.message : 'Không thể đọc tốc độ mô phỏng Gazebo.')
-      })
-    return () => { active = false }
-  }, [job?.runtimeId])
-
   const orderedSteps = useMemo(() => {
     const taskSteps = (workflow?.tasks ?? [])
       .slice()
@@ -392,22 +364,14 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
     || step.name.toLowerCase() === String(execution?.currentStepName ?? '').toLowerCase(),
   )
   const status = normalizeStatus(execution?.status ?? job?.status)
-  const jobIsComplete = status === 'SUCCEEDED' || status === 'COMPLETED'
-  const jobHasFailed = status === 'FAILED' || status === 'CANCELLED'
   const jobInProgress = status === 'ACCEPTED' || status === 'RUNNING' || status === 'WAITING' || status === 'CANCEL_REQUESTED'
-  const isSimulation = (job?.runtimeId ?? 'sim').toLowerCase() === 'sim'
   const liveRobotPose = runtime?.telemetry?.pose ?? null
   const robotPose = liveRobotPose ?? spawnPose
-  const canRun = isSimulation
-    ? !jobInProgress
-    : ['QUEUED', 'PENDING', 'FAILED', 'CANCELLED'].includes(status)
   const expectedEventType = execution?.expectedEventType?.trim().toUpperCase() ?? ''
   const waitKey = `${execution?.executionId ?? ''}:${execution?.currentStep ?? ''}:${expectedEventType}`
   const waitAlreadySubmitted = submittedWaitKey === waitKey
-  const poseForMap = isLibraryMapWorkflow ? liveRobotPose : robotPose
   const isAiScanning = isBookshelfInventory && jobInProgress && currentStep?.type.toUpperCase() === 'SCAN'
   const isPatrolCapturing = isLibraryPatrol && jobInProgress && currentStep?.type.toUpperCase() === 'MOVE'
-  const latestInventoryScan = inventoryScans[inventoryScans.length - 1] ?? null
   const patrolResults = events.map((event) => asRecord(event.result)).filter((result): result is Record<string, unknown> => result !== null)
   const patrolCaptureAttempts = patrolResults
     .filter((result) => String(result.action ?? '').toUpperCase() === 'CAPTURE_PATROL_ENDPOINT')
@@ -440,64 +404,6 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
     .map((result) => asRecord(result.data))
     .find((result) => result !== null) ?? null
   const inventoryReportDetails = asRecord(inventoryReport?.details)
-
-  const runJob = async () => {
-    if (!isSimulation && !armLeaseId) {
-      setActionError('Hãy cấp quyền điều khiển cho robot thật trước khi bắt đầu nhiệm vụ.')
-      return
-    }
-    setRunPending(true)
-    setActionError(null)
-    try {
-      await apiPost(`/api/jobs/${jobId}/start`, { runtimeId: job?.runtimeId ?? 'sim', armLeaseId })
-      setExecutionPollVersion((version) => version + 1)
-    } catch (requestError) {
-      setActionError(requestError instanceof Error ? requestError.message : 'Không thể khởi chạy nhiệm vụ.')
-    } finally {
-      setRunPending(false)
-    }
-  }
-
-  const armPhysicalRobot = async () => {
-    const runtimeId = job?.runtimeId || 'real'
-    setArmPending(true)
-    setActionError(null)
-    try {
-      const lease = await armRuntime(runtimeId)
-      setArmLeaseId(lease.leaseId)
-    } catch (requestError) {
-      setActionError(requestError instanceof Error ? requestError.message : 'Không thể cấp quyền điều khiển robot.')
-    } finally {
-      setArmPending(false)
-    }
-  }
-
-  const disarmPhysicalRobot = async () => {
-    const runtimeId = job?.runtimeId || 'real'
-    setArmPending(true)
-    setActionError(null)
-    try {
-      await disarmRuntime(runtimeId)
-      setArmLeaseId(null)
-    } catch (requestError) {
-      setActionError(requestError instanceof Error ? requestError.message : 'Không thể thu hồi quyền điều khiển robot.')
-    } finally {
-      setArmPending(false)
-    }
-  }
-
-  const changeSimulationSpeed = async (multiplier: number) => {
-    setSpeedPending(true)
-    setActionError(null)
-    try {
-      await apiPost('/api/robot-runtimes/sim/simulation-speed', { multiplier })
-      setSimulationSpeed(multiplier)
-    } catch (requestError) {
-      setActionError(requestError instanceof Error ? requestError.message : 'Không thể đổi tốc độ mô phỏng Gazebo.')
-    } finally {
-      setSpeedPending(false)
-    }
-  }
 
   const submitWaitEvent = async (value: string) => {
     const selected = value.trim()
@@ -562,123 +468,27 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   }
 
   return (
-    <div className="flex min-h-screen flex-col overflow-hidden bg-[#0c0d10] text-white xl:h-screen">
-      <header className="flex min-h-14 shrink-0 items-center justify-between gap-4 border-b border-white/10 bg-[#121318] px-4 py-2">
+    <div className="flex min-h-screen flex-col overflow-hidden bg-[#f3f8ff] text-[#172033] xl:h-screen">
+      <header className="flex min-h-16 shrink-0 items-center border-b border-[#dbeafe] bg-white px-5 py-3 shadow-sm">
         <div className="flex min-w-0 items-center gap-3">
-          <button type="button" onClick={() => navigate(-1)} aria-label="Quay lại" title="Quay lại" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/55 hover:bg-white/10 hover:text-white"><ArrowLeft className="h-4 w-4" /></button>
+          <button type="button" onClick={() => navigate(-1)} aria-label="Quay lại" title="Quay lại" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#dbeafe] bg-[#f8fbff] text-[#2563eb] transition hover:bg-[#eff6ff]"><ArrowLeft className="h-4 w-4" /></button>
           <div className="min-w-0">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-white/40">Trình theo dõi quy trình robot</p>
-            <h1 className="truncate text-sm font-semibold">{job?.workflowName ?? 'Đang tải nhiệm vụ…'}</h1>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#64748b]">Chi tiết nhiệm vụ</p>
+            <h1 className="truncate text-base font-semibold text-[#172033]">{job?.workflowName ?? 'Đang tải nhiệm vụ…'}</h1>
           </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {canRun && !isSimulation && !armLeaseId && (
-            <button type="button" onClick={() => void armPhysicalRobot()} disabled={armPending || !runtime?.connected || runtime.stale} className="rounded-md border border-amber-300/30 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-400/15 disabled:cursor-not-allowed disabled:opacity-50">
-              {armPending ? 'Đang cấp quyền…' : 'Cấp quyền điều khiển'}
-            </button>
-          )}
-          {armLeaseId && !isSimulation && (
-            <button type="button" onClick={() => void disarmPhysicalRobot()} disabled={armPending} className="rounded-md border border-white/15 px-3 py-1.5 text-xs font-semibold text-white/65 hover:bg-white/10 disabled:opacity-50">
-              {armPending ? 'Đang thu hồi quyền…' : 'Thu hồi quyền'}
-            </button>
-          )}
-          {canRun && (
-            <button
-              type="button"
-              onClick={() => void runJob()}
-              disabled={runPending || (!isSimulation && !armLeaseId)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-[#07140d] hover:bg-emerald-400 disabled:cursor-wait disabled:opacity-60"
-            >
-              <Play className="h-3.5 w-3.5" />{runPending ? 'Đang khởi chạy…' : jobIsComplete || jobHasFailed ? 'Chạy lại' : 'Chạy'}
-            </button>
-          )}
-          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${jobHasFailed ? 'bg-rose-400/15 text-rose-300' : jobIsComplete ? 'bg-emerald-400/15 text-emerald-300' : 'bg-amber-400/15 text-amber-200'}`}>{displayName(status)}</span>
-          <span className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs sm:inline-flex ${runtime?.connected ? 'bg-emerald-400/10 text-emerald-300' : 'bg-white/8 text-white/50'}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${runtime?.connected ? 'bg-emerald-400' : 'bg-white/30'}`} />{runtime?.displayName ?? job?.runtimeId ?? 'Robot'}{runtime?.stale ? ' · stale' : ''}
-          </span>
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col-reverse xl:flex-row-reverse">
         <main className="min-h-[420px] min-w-0 flex-1 xl:min-h-0">
-          {isBookshelfInventory ? (
-            <div className="flex h-full min-h-[420px] flex-col bg-[#f4f5f8] p-4">
-              <div className="flex-1">
-                <RealtimeCamera
-                  runtimeId={job?.runtimeId || 'real'}
-                  connected={Boolean(runtime?.connected && !runtime.stale)}
-                  mappingActive={false}
-                  scanActive={isAiScanning}
-                  enableShelfOverlay={isAiScanning}
-                  allowManualOverlayToggle
-                  title={isAiScanning ? 'Camera đang kiểm kê & nhận diện kệ' : 'Camera Robot trực tiếp (Đang di chuyển tới kệ)'}
-                  activityLabel={isAiScanning ? 'Đang quét kệ, tầng 1/2 & QR...' : 'Đang di chuyển tới kệ'}
-                  latestScan={latestInventoryScan ? {
-                    barcode: latestInventoryScan.barcode,
-                    known: latestInventoryScan.known,
-                    misplaced: latestInventoryScan.misplaced,
-                    status: latestInventoryScan.status,
-                  } : null}
-                />
-              </div>
-            </div>
-          ) : (
-            <div className="flex h-full min-h-[420px] flex-col">
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#121318] px-4 py-2.5">
+          <div className="m-4 flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-xl border border-[#dbeafe] bg-white shadow-sm">
+            <div className="shrink-0 border-b border-[#e5effd] bg-[#f8fbff] px-5 py-3.5">
               <div>
-                <h2 className="text-sm font-semibold">{isLibraryMapWorkflow ? libraryMap?.map.name ?? 'Bản đồ thư viện' : 'Mô phỏng thư viện'}</h2>
-                <p className="mt-0.5 text-xs text-white/45">
-                  {isLibraryMapWorkflow && libraryMap
-                    ? `${(libraryMap.grid.width * libraryMap.grid.resolution).toFixed(1)} × ${(libraryMap.grid.height * libraryMap.grid.resolution).toFixed(1)} m · ${libraryMapEndpoints.length} điểm điều hướng · vị trí robot cập nhật trực tiếp`
-                    : isLibraryMapWorkflow ? 'Đang tải occupancy map…' : '50 × 60 m · vị trí robot được cập nhật trực tiếp'}
-                </p>
-              </div>
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="hidden items-center gap-1.5 text-xs text-white/45 lg:inline-flex">
-                  <Radio className="h-3.5 w-3.5" />
-                  {runtime?.telemetry?.navigationState ?? 'Đang chờ dữ liệu'}
-                  {poseForMap && ` · X ${poseForMap.x.toFixed(1)} · Y ${poseForMap.y.toFixed(1)} m`}
-                </span>
-                <div className="flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-black/20 p-1">
-                  <button
-                    type="button"
-                    onClick={() => setMapViewMode('2d')}
-                    aria-pressed={mapViewMode === '2d'}
-                    className={`rounded px-2.5 py-1.5 text-[11px] font-medium transition ${mapViewMode === '2d' ? 'bg-white/12 text-white' : 'text-white/50 hover:text-white'}`}
-                  >
-                    2D map
-                  </button>
-                  {!isLibraryMapWorkflow && (
-                    <button
-                      type="button"
-                      onClick={() => setMapViewMode('gazebo3d')}
-                      aria-pressed={mapViewMode === 'gazebo3d'}
-                      className={`rounded px-2.5 py-1.5 text-[11px] font-medium transition ${mapViewMode === 'gazebo3d' ? 'bg-cyan-400/15 text-cyan-200' : 'text-white/50 hover:text-white'}`}
-                    >
-                      Gazebo 3D
-                    </button>
-                  )}
-                </div>
-                {job?.runtimeId === 'sim' && (
-                  <div aria-label="Gazebo simulation speed" className="flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-black/20 p-1">
-                    <span className="px-1 text-[10px] font-medium text-white/40">Tốc độ</span>
-                    {[1, 2, 3, 4].map((multiplier) => (
-                      <button
-                        key={multiplier}
-                        type="button"
-                        onClick={() => void changeSimulationSpeed(multiplier)}
-                        disabled={speedPending}
-                        aria-pressed={simulationSpeed === multiplier}
-                        className={`rounded px-2 py-1.5 text-[11px] font-semibold transition disabled:cursor-wait disabled:opacity-50 ${simulationSpeed === multiplier ? 'bg-cyan-400/15 text-cyan-200' : 'text-white/50 hover:text-white'}`}
-                      >
-                        x{multiplier}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <h2 className="text-sm font-semibold text-[#1e3a5f]">Bản đồ 2D</h2>
+                <p className="mt-0.5 text-xs text-[#64748b]">{isLibraryMapWorkflow ? libraryMap?.map.name ?? 'Đang tải bản đồ thư viện…' : 'Không gian thư viện'}</p>
               </div>
             </div>
-            <div className="min-h-[340px] flex-1">
+            <div className="min-h-[340px] flex-1 bg-[#f8fbff]">
               {isLibraryMapWorkflow ? libraryMap ? (
                 <LiveOccupancyMap
                   grid={libraryMap.grid}
@@ -689,10 +499,10 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                   showZones
                 />
               ) : (
-                <div className="grid h-full min-h-[340px] place-items-center bg-[#101820] px-6 text-center text-sm text-white/65">
+                <div className="grid h-full min-h-[340px] place-items-center bg-[#f8fbff] px-6 text-center text-sm text-[#64748b]">
                   {libraryMapLoading ? 'Đang tải bản đồ thư viện từ database…' : libraryMapError ?? 'Không tải được bản đồ thư viện.'}
                 </div>
-              ) : mapViewMode === '2d' ? (
+              ) : (
                 <MapViewer
                   yamlUrl="/maps/library_sim.yaml"
                   endpoints={[]}
@@ -713,22 +523,15 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                   onMapClick={() => undefined}
                   onZoneDrawComplete={() => undefined}
                 />
-              ) : (
-                <SdfScene3D liveRobotPose={liveRobotPose} />
               )}
             </div>
           </div>
-          )}
         </main>
 
-        <aside className="flex max-h-[72vh] min-h-[440px] w-full shrink-0 flex-col border-t border-white/10 bg-[#f7f8fa] text-[#252933] xl:max-h-none xl:min-h-0 xl:w-[430px] xl:border-r xl:border-t-0">
-          <div className="shrink-0 border-b border-[#e0e3e9] bg-white px-5 py-4">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-[#79808d]">Tiến độ thực thi</p>
-            <h2 className="mt-1 break-words text-base font-semibold">{workflow?.name ?? job?.workflowName ?? 'Quy trình'}</h2>
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#687386]">
-              <span className="inline-flex items-center gap-1.5"><Clock3 className="h-3.5 w-3.5" />Cập nhật {formatTime(execution?.updatedAt)}</span>
-              {runtime?.telemetry?.battery !== null && runtime?.telemetry?.battery !== undefined && <span>Pin {Math.round(runtime.telemetry.battery)}%</span>}
-            </div>
+        <aside className="flex max-h-[72vh] min-h-[440px] w-full shrink-0 flex-col border-t border-[#dbeafe] bg-white text-[#252933] xl:max-h-none xl:min-h-0 xl:w-[430px] xl:border-r xl:border-t-0">
+          <div className="shrink-0 border-b border-[#e5effd] bg-[#f8fbff] px-5 py-4">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#64748b]">Quy trình thực thi</p>
+            <h2 className="mt-1 break-words text-base font-semibold text-[#1e3a5f]">{workflow?.name ?? job?.workflowName ?? 'Quy trình'}</h2>
             {currentStep && jobInProgress && (
               <div className="mt-4 border-l-2 border-amber-500 bg-amber-50 px-3 py-2.5">
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-800">Robot đang thực hiện</p>

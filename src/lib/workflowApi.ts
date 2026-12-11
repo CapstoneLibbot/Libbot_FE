@@ -13,6 +13,7 @@ export type WorkflowWrite = {
   name: string
   description: string
   type: string
+  code: string
   status: WorkflowStatus
   steps: WorkflowStepWrite[]
 }

@@ -14,11 +14,13 @@ import {
 
 import LiveOccupancyMap from '@/features/maps/components/LiveOccupancyMap'
 import {
+  createRobotBatteryConfig,
   getLatestRobotMapGrid,
   getLatestSavedRobotMap,
   getRobotRuntimes,
   getSavedRobotMapDetails,
 } from '@/features/maps/api/runtimeApi'
+import { getAuthSession } from '@/services/http/authTokens'
 import type {
   LiveOccupancyGrid,
   RobotRuntime,
@@ -26,16 +28,10 @@ import type {
 import { signalRClient } from '@/features/maps/services/signalRClient'
 
 const RUNTIME_ID = 'real'
-const ROBOT_SETTINGS_KEY = 'libbot.robot-settings'
+const LIBBOT_ROBOT_ID = '8D3CE411-B0C6-474C-ABE4-8E312E008F07'
 
 type RobotSettings = {
-  autoChargeEnabled: boolean
   chargeThreshold: number
-}
-
-const DEFAULT_ROBOT_SETTINGS: RobotSettings = {
-  autoChargeEnabled: true,
-  chargeThreshold: 20,
 }
 
 const SAMPLE_CURRENT_TASK = {
@@ -44,33 +40,6 @@ const SAMPLE_CURRENT_TASK = {
   location: 'Tầng 1',
   progress: '3 / 8 điểm',
   startedAt: '14:00',
-}
-
-function readRobotSettings(): RobotSettings {
-  try {
-    const stored = window.localStorage.getItem(ROBOT_SETTINGS_KEY)
-    if (!stored) return DEFAULT_ROBOT_SETTINGS
-    const parsed: unknown = JSON.parse(stored)
-    if (
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      'autoChargeEnabled' in parsed &&
-      typeof parsed.autoChargeEnabled === 'boolean' &&
-      'chargeThreshold' in parsed &&
-      typeof parsed.chargeThreshold === 'number' &&
-      Number.isInteger(parsed.chargeThreshold) &&
-      parsed.chargeThreshold >= 1 &&
-      parsed.chargeThreshold <= 100
-    ) {
-      return {
-        autoChargeEnabled: parsed.autoChargeEnabled,
-        chargeThreshold: parsed.chargeThreshold,
-      }
-    }
-  } catch {
-    return DEFAULT_ROBOT_SETTINGS
-  }
-  return DEFAULT_ROBOT_SETTINGS
 }
 
 function LibBotMonitorPage() {
@@ -82,10 +51,11 @@ function LibBotMonitorPage() {
   const [error, setError] = useState<string | null>(null)
   const [mapError, setMapError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  const [robotSettings, setRobotSettings] = useState(readRobotSettings)
-  const [settingsDraft, setSettingsDraft] = useState(robotSettings)
+  const [robotSettings, setRobotSettings] = useState<RobotSettings>({ chargeThreshold: 20 })
+  const [settingsDraft, setSettingsDraft] = useState(String(robotSettings.chargeThreshold))
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [settingsSaving, setSettingsSaving] = useState(false)
 
   const refreshRuntime = useCallback(async () => {
     try {
@@ -247,11 +217,9 @@ function LibBotMonitorPage() {
             icon={<BatteryCharging className="h-4 w-4" />}
             label="Pin"
             value={typeof telemetry?.battery === 'number' ? `${Math.round(telemetry.battery)}%` : '—'}
-            hint={robotSettings.autoChargeEnabled
-              ? `Cấu hình tự sạc ở mức ${robotSettings.chargeThreshold}%`
-              : 'Cấu hình tự sạc đang tắt'}
+            hint={`Ngưỡng cấu hình: ${robotSettings.chargeThreshold}%`}
             onClick={() => {
-              setSettingsDraft(robotSettings)
+              setSettingsDraft(String(robotSettings.chargeThreshold))
               setSettingsError(null)
               setSettingsOpen(true)
             }}
@@ -335,14 +303,28 @@ function LibBotMonitorPage() {
             aria-modal="true"
             aria-labelledby="robot-charge-settings-title"
             className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl"
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault()
+              const threshold = Number(settingsDraft)
+              if (!Number.isInteger(threshold) || threshold < 0 || threshold > 100) {
+                setSettingsError('Ngưỡng pin phải là số nguyên từ 0 đến 100.')
+                return
+              }
+              const accountId = getAuthSession()?.id
+              if (!accountId) {
+                setSettingsError('Không thể xác định mã tài khoản từ token đăng nhập.')
+                return
+              }
+              setSettingsSaving(true)
+              setSettingsError(null)
               try {
-                window.localStorage.setItem(ROBOT_SETTINGS_KEY, JSON.stringify(settingsDraft))
-                setRobotSettings(settingsDraft)
+                await createRobotBatteryConfig(accountId, LIBBOT_ROBOT_ID, threshold)
+                setRobotSettings({ chargeThreshold: threshold })
                 setSettingsOpen(false)
-              } catch {
-                setSettingsError('Không thể lưu cài đặt trên trình duyệt này.')
+              } catch (cause) {
+                setSettingsError(cause instanceof Error ? cause.message : 'Không thể lưu cài đặt tự sạc.')
+              } finally {
+                setSettingsSaving(false)
               }
             }}
           >
@@ -366,24 +348,6 @@ function LibBotMonitorPage() {
               </button>
             </div>
 
-            <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-lg border border-[#e1e2e8] p-3">
-              <input
-                type="checkbox"
-                checked={settingsDraft.autoChargeEnabled}
-                onChange={(event) => setSettingsDraft((current) => ({
-                  ...current,
-                  autoChargeEnabled: event.target.checked,
-                }))}
-                className="mt-0.5 h-4 w-4 accent-primary"
-              />
-              <span>
-                <span className="block text-sm font-medium text-[#20232b]">Bật quy tắc tự sạc</span>
-                <span className="mt-1 block text-xs text-[#687386]">
-                  Đặt ngưỡng pin để robot tự đi sạc khi pin thấp hơn hoặc bằng mức này.
-                </span>
-              </span>
-            </label>
-
             <div className="mt-5">
               <label htmlFor="charge-threshold" className="block text-sm font-medium text-[#20232b]">
                 Ngưỡng pin (%)
@@ -392,61 +356,64 @@ function LibBotMonitorPage() {
                 <input
                   id="charge-threshold"
                   type="range"
-                  min="1"
+                  min="0"
                   max="100"
-                  value={settingsDraft.chargeThreshold}
-                  onChange={(event) => setSettingsDraft((current) => ({
-                    ...current,
-                    chargeThreshold: Number(event.target.value),
-                  }))}
-                  disabled={!settingsDraft.autoChargeEnabled}
-                  className="h-2 flex-1 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+                  value={Number(settingsDraft) || 0}
+                  onChange={(event) => setSettingsDraft(event.target.value)}
+                  className="h-2 min-w-0 flex-1 cursor-pointer accent-primary"
                 />
-                <div className="relative w-20">
+                <div className="relative w-24 shrink-0">
                   <input
+                    className="battery-threshold-input h-10 w-full rounded-md border border-[#d7d9e2] px-3 pr-9 text-right text-sm outline-none focus:border-primary"
                     type="number"
-                    min="1"
+                    min="0"
                     max="100"
                     step="1"
                     required
-                    value={settingsDraft.chargeThreshold}
-                    onChange={(event) => setSettingsDraft((current) => ({
-                      ...current,
-                      chargeThreshold: Number(event.target.value),
-                    }))}
-                    disabled={!settingsDraft.autoChargeEnabled}
-                    className="h-10 w-full rounded-md border border-[#d7d9e2] px-3 pr-7 text-right text-sm outline-none focus:border-primary disabled:bg-[#f1f1f4] disabled:opacity-60"
+                    value={settingsDraft}
+                    onChange={(event) => {
+                      const value = event.target.value
+                      if (value === '') {
+                        setSettingsDraft('')
+                        return
+                      }
+                      const nextValue = Number(value)
+                      if (nextValue > 100) {
+                        setSettingsDraft('100')
+                      } else if (nextValue < 0) {
+                        setSettingsDraft('0')
+                      } else if (Number.isFinite(nextValue)) {
+                        setSettingsDraft(value)
+                      }
+                    }}
                   />
                   <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-[#687386]">%</span>
                 </div>
               </div>
               <p className="mt-2 text-xs text-[#687386]">
-                Robot sẽ được cài đặt đi sạc khi pin còn {settingsDraft.chargeThreshold}%.
+                Nhập số nguyên từ 0 đến 100. Robot sẽ được cài đặt đi sạc khi pin còn {settingsDraft || '—'}%.
               </p>
             </div>
 
-            <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
-              Hiện chưa có API tự sạc. Cài đặt này chỉ được lưu trên trình duyệt và chưa gửi lệnh đến robot.
-            </p>
             {settingsError && <p role="alert" className="mt-3 text-sm text-rose-700">{settingsError}</p>}
 
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setSettingsOpen(false)}
+                disabled={settingsSaving}
                 className="h-10 rounded-lg border border-[#d7d9e2] px-4 text-sm font-medium text-[#3f4654] hover:bg-[#f1eff5]"
               >
                 Hủy
               </button>
               <button
                 type="submit"
-                disabled={!Number.isInteger(settingsDraft.chargeThreshold) || (
-                  settingsDraft.chargeThreshold < 1 || settingsDraft.chargeThreshold > 100
-                )}
+                disabled={settingsSaving || settingsDraft === '' || !Number.isInteger(Number(settingsDraft))
+                  || Number(settingsDraft) < 0 || Number(settingsDraft) > 100}
                 className="flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 <Check className="h-4 w-4" />
-                Lưu cài đặt
+                {settingsSaving ? 'Đang lưu...' : 'Lưu cài đặt'}
               </button>
             </div>
           </form>

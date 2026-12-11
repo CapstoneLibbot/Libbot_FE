@@ -556,6 +556,7 @@ export function toWorkflowWritePayload(
     name: workflow.name,
     description: workflow.description ?? '',
     type: workflow.type,
+    code: workflow.type,
     status:
       workflow.status === WorkflowStatus.Inactive
         ? WorkflowStatus.Inactive

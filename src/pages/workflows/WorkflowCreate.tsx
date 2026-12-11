@@ -140,7 +140,9 @@ function WorkflowCreate() {
     setError(null)
     try {
       const created = await createWorkflowInApi(toWorkflowWritePayload(workflowToCreate))
-      navigate(`/workflows/${created.id}`)
+      navigate(`/workflows/${created.id}`, {
+        state: { successMessage: 'Tạo quy trình mới thành công.' },
+      })
     } catch (cause) {
       setError(apiErrorMessage(cause, 'Không thể tạo quy trình mới.'))
     } finally {

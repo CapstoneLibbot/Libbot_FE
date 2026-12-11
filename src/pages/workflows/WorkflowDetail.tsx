@@ -9,7 +9,7 @@ import {
   Save,
   X,
 } from 'lucide-react'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { apiErrorMessage } from '@/features/dispatch/api'
 import {
   addStepToWorkflow,
@@ -41,6 +41,7 @@ function formatWorkflowDate(value?: string | null): string {
 
 function WorkflowDetail() {
   const { id } = useParams()
+  const location = useLocation()
   const navigate = useNavigate()
   const [workflow, setWorkflow] = useState<WorkflowRecord | null>(null)
   const [metadata, setMetadata] = useState<WorkflowMetadata | null>(null)
@@ -92,6 +93,24 @@ function WorkflowDetail() {
   useEffect(() => {
     void loadDetail()
   }, [loadDetail])
+
+  useEffect(() => {
+    const navigationState = location.state
+    if (
+      !navigationState ||
+      typeof navigationState !== 'object' ||
+      !('successMessage' in navigationState) ||
+      typeof navigationState.successMessage !== 'string'
+    ) {
+      return
+    }
+
+    setSaveNotice(navigationState.successMessage)
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: null,
+    })
+  }, [location.hash, location.pathname, location.search, location.state, navigate])
 
   const studio = useMemo(
     () => (workflow ? extractStudioNodes(workflow) : { nodes: [], edges: [] }),
