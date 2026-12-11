@@ -14,6 +14,7 @@ import AccountList from '../pages/Account/AccountList'
 import AccountDetail from '../pages/Account/AccountDetail'
 import AccountProfile from '../pages/Account/AccountProfile'
 import DispatchWorkflowPage from '../features/dispatch/DispatchWorkflowPage'
+import OperationsPage from '../features/operations/OperationsPage'
 import AisleDetail from '../pages/aisles/AisleDetail'
 import AisleList from '../pages/aisles/AisleList'
 import FloorList from '../pages/floors/FloorList'
@@ -179,6 +180,11 @@ function AppRouter() {
           <Route
             path="/dispatch"
             element={<DispatchWorkflowPage />}
+          />
+
+          <Route
+            path="/operations"
+            element={<OperationsPage />}
           />
 
           <Route
