@@ -138,8 +138,17 @@ if [[ "$current_nginx_sha" != "$desired_nginx_sha" ]]; then
     systemctl reload nginx
 fi
 
-curl --fail --silent --show-error -H 'Host: 103.72.96.219' http://127.0.0.1/health >/dev/null
-curl --fail --silent --show-error -H 'Host: 103.72.96.219' http://127.0.0.1/api/health >/dev/null
+for attempt in $(seq 1 15); do
+    if curl --fail --silent --show-error -H 'Host: 103.72.96.219' http://127.0.0.1/health >/dev/null 2>&1; then
+        break
+    fi
+    if [[ "$attempt" -eq 15 ]]; then
+        echo "Frontend health route did not become available through Nginx." >&2
+        false
+    fi
+    sleep 1
+done
+curl --fail --silent --show-error --retry 5 --retry-delay 1 -H 'Host: 103.72.96.219' http://127.0.0.1/api/health >/dev/null
 
 DEPLOY_SUCCEEDED=1
 trap - ERR
