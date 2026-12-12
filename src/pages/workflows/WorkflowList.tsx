@@ -51,7 +51,7 @@ function WorkflowList() {
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [status, setStatus] = useState<'All' | WorkflowStatus>('All')
+  const [status, setStatus] = useState<'All' | WorkflowStatus>(WorkflowStatus.Active)
   const [currentPage, setCurrentPage] = useState(1)
 
   useEffect(() => {
