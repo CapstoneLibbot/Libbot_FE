@@ -103,7 +103,10 @@ function serializeTransitionValues(value: unknown): Record<string, unknown> {
       const targetSequence = transitionSequence(target)
       return [
         name,
-        targetSequence && /^\d+$/.test(targetSequence) ? Number(targetSequence) : target,
+        // The robot workflow executor uses string step references. Keeping the
+        // sequence reference as a string also matches the persisted system
+        // workflow format (for example, "on_success": "2").
+        targetSequence ?? target,
       ]
     }),
   )
@@ -497,14 +500,18 @@ export function toWorkflowWritePayload(
         ...asObject(step.configuration),
         sequence: String(step.sequence),
       }
+      if (configuration.transitions) {
+        configuration.transitions = serializeTransitionValues(configuration.transitions)
+      }
+      if (configuration.params && typeof configuration.params === 'object' && !Array.isArray(configuration.params)) {
+        const params = { ...asObject(configuration.params) }
+        if (params.transitions) params.transitions = serializeTransitionValues(params.transitions)
+        configuration.params = params
+      }
       if (!options.preserveStepConfiguration) {
         delete configuration.id
-        if (configuration.transitions) {
-          configuration.transitions = serializeTransitionValues(configuration.transitions)
-        }
         if (configuration.params && typeof configuration.params === 'object' && !Array.isArray(configuration.params)) {
           const params = { ...asObject(configuration.params) }
-          if (params.transitions) params.transitions = serializeTransitionValues(params.transitions)
           if (step.type.trim().toUpperCase() === 'WAIT') {
             params.time =
               typeof params.time === 'number'

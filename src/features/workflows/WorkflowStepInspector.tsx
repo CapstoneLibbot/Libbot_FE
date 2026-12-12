@@ -102,6 +102,17 @@ export function WorkflowStepInspector({
     .filter((number) => Number.isInteger(number) && number > 0)
     .sort((a, b) => a - b)
   const usesTaskLocation = typeof p.target === 'string' && p.target.includes('${')
+  const moveTarget = p.target && typeof p.target === 'object' && !Array.isArray(p.target)
+    ? p.target as Record<string, unknown>
+    : null
+  const moveTargetCoordinates = moveTarget
+    ? ['x', 'y', 'theta'].map((coordinate) => {
+      const value = moveTarget[coordinate]
+      return typeof value === 'number' && Number.isFinite(value)
+        ? `${coordinate}: ${value.toFixed(2)}`
+        : null
+    }).filter((value): value is string => value !== null)
+    : []
 
   const insertVariable = (token: string) => {
     const current = typeof p.content === 'string' ? p.content : ''
@@ -217,6 +228,21 @@ export function WorkflowStepInspector({
             </h4>
             {configField === 'speed_mode' && (
               <div className="mt-3">
+                <div className="mb-3.5">
+                  <span className={labelClassName}>Điểm đích (target)</span>
+                  <div className="mt-1.5 min-h-9 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-sm text-[#334155]">
+                    {usesTaskLocation ? (
+                      <span className="font-mono text-xs">{String(p.target)}</span>
+                    ) : moveTargetCoordinates.length > 0 ? (
+                      <span className="font-mono text-xs">{moveTargetCoordinates.join(', ')}</span>
+                    ) : (
+                      <span>—</span>
+                    )}
+                    {typeof p.endpoint_id === 'string' && p.endpoint_id && (
+                      <span className="mt-1 block text-[11px] text-[#64748b]">Endpoint: {p.endpoint_id}</span>
+                    )}
+                  </div>
+                </div>
                 <label htmlFor="move-speed" className={labelClassName}>Chế độ tốc độ</label>
                 {isEditing ? (
                   <div className="relative mt-1.5">
