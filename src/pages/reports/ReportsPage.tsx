@@ -34,10 +34,22 @@ function ReportsPage() {
 
     const request = tab === 'inventory'
       ? reportApi.getInventoryReports(page, pageSize).then((result) => {
-          if (active) setInventoryReports(result)
+          if (active) setInventoryReports({
+            ...result,
+            items: [...result.items].sort((first, second) =>
+              (Date.parse(second.createdAtUtc) || 0) - (Date.parse(first.createdAtUtc) || 0)
+              || second.reportId.localeCompare(first.reportId),
+            ),
+          })
         })
       : reportApi.getPatrolReports(page, pageSize).then((result) => {
-          if (active) setPatrolReports(result)
+          if (active) setPatrolReports({
+            ...result,
+            items: [...result.items].sort((first, second) =>
+              (Date.parse(second.createdAtUtc) || 0) - (Date.parse(first.createdAtUtc) || 0)
+              || second.reportId.localeCompare(first.reportId),
+            ),
+          })
         })
 
     void request

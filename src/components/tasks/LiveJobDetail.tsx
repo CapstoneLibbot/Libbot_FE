@@ -1,35 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Activity, ArrowLeft, Check, Circle, Send, XCircle } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
-import MapViewer from '@/components/map/MapViewer'
-import { apiGet, apiPost, type BackendJob, type BackendWorkflow, type BackendWorkflowStep, type JobExecutionState, type RobotRuntime } from '@/lib/jobApi'
+import { apiGet, apiPost, type BackendJob, type BackendJobStep, type BackendJobStepEvent, type BackendWorkflow, type JobExecutionState, type RobotRuntime } from '@/lib/jobApi'
 import { inventoryApi, type InventoryScanResult } from '@/lib/inventoryApi'
 import { formatProjectDateTime } from '@/lib/dateTime'
-import LiveOccupancyMap from '@/features/maps/components/LiveOccupancyMap'
+import OperationsMap2D from '@/features/maps/components/OperationsMap2D'
 import RealtimeCamera from '@/features/maps/components/RealtimeCamera'
 import {
-  getSavedMapEndpoints,
-  getSavedMaps,
-  getSavedMapZones,
+  getLatestSavedRobotMap,
   getSavedRobotMapDetails,
-  type SavedMapEndpoint,
-  type SavedMapZone,
-  type SavedRobotMapDetails,
 } from '@/features/maps/api/runtimeApi'
+import type { OccupancyMapMetadata } from '@/features/maps/types/runtime'
+import { occupancyGridToMapMetadata } from '@/features/maps/utils/occupancyGrid'
 
 type StepEvent = JobExecutionState
 type StepProgress = 'pending' | 'running' | 'waiting' | 'completed' | 'failed'
-type RobotPose = { x: number; y: number; yaw: number }
 type WaitChoice = { value: string; label: string; detail?: string }
-type SimulationBookTarget = { shelfId: string; label: string; x: number; y: number; yaw: number }
-type SimulationSceneMetadata = {
-  robotSpawn?: RobotPose
-  areas?: { label: string; x: number; y: number }[]
-  simulationBookTarget?: SimulationBookTarget
-}
 
 function normalizeStatus(value?: string | null) {
-  return (value ?? 'UNKNOWN').trim().toUpperCase()
+  return String(value ?? 'UNKNOWN').trim().toUpperCase()
 }
 
 function isTerminalStatus(value?: string | null) {
@@ -45,10 +34,106 @@ function inventoryScanLabel(scan: InventoryScanResult) {
   return 'Đã nhận diện'
 }
 
-function stepIdentifier(step: BackendWorkflowStep) {
-  const configuredId = step.configuration?.id
-  const configuredSequence = step.configuration?.sequence
-  return String(configuredSequence ?? configuredId ?? step.sequence ?? step.id)
+type DisplayJobStep = BackendJobStep & { sequence: number; type: string }
+
+function stepIdentifier(step: DisplayJobStep) {
+  const configuredId = step.parameters?.id ?? step.configuration?.id
+  const configuredSequence = step.parameters?.sequence ?? step.configuration?.sequence
+  return String(configuredSequence ?? configuredId ?? step.sequenceNo ?? step.sequence ?? step.taskStepId ?? step.id)
+}
+
+function parseBackendJobSteps(value: unknown): BackendJobStep[] {
+  const response = asRecord(value)
+  const data = asRecord(response?.data)
+  const candidates = [
+    value,
+    response?.items,
+    response?.steps,
+    response?.data,
+    data?.items,
+    data?.steps,
+  ]
+  const items = candidates.find(Array.isArray)
+  if (!Array.isArray(items)) {
+    throw new Error('API các bước nhiệm vụ trả về dữ liệu không đúng định dạng.')
+  }
+
+  return items.map((item, index) => {
+    const record = asRecord(item)
+    if (!record) throw new Error(`Dữ liệu bước nhiệm vụ thứ ${index + 1} không hợp lệ.`)
+    const id = record.id ?? record.jobStepId ?? record.job_step_id
+    const sequence = record.sequenceNo ?? record.sequence ?? record.stepSequenceNo ?? record.step_sequence_no
+    const configuration = asRecord(record.configuration)
+    const name = record.name ?? record.stepName ?? record.step_name ?? configuration?.name ?? configuration?.label
+    const type = record.stepType ?? record.type ?? record.step_type
+    const parameters = asRecord(record.parameters) ?? configuration
+    if ((typeof id !== 'string' && typeof id !== 'number')
+      || (typeof type !== 'string' && typeof type !== 'number')) {
+      throw new Error(`Bước nhiệm vụ thứ ${index + 1} thiếu mã, tên hoặc loại bước.`)
+    }
+
+    const eventItems = Array.isArray(record.events) ? record.events : []
+    const stepEvents: BackendJobStepEvent[] = eventItems.flatMap((event) => {
+      const eventRecord = asRecord(event)
+      if (!eventRecord) return []
+      const eventId = eventRecord?.id
+      const eventType = eventRecord?.eventType ?? eventRecord?.type ?? eventRecord?.event_type
+      if ((typeof eventId !== 'string' && typeof eventId !== 'number') || typeof eventType !== 'string') return []
+      return [{
+        id: eventId,
+        eventType,
+        eventTimeUtc: typeof eventRecord.eventTimeUtc === 'string'
+          ? eventRecord.eventTimeUtc
+          : typeof eventRecord.eventTime === 'string' ? eventRecord.eventTime : null,
+        data: eventRecord.data,
+      }]
+    })
+
+    return {
+      id,
+      workflowStepId: typeof record.workflowStepId === 'string' || typeof record.workflowStepId === 'number'
+        ? record.workflowStepId
+        : null,
+      jobTaskId: typeof record.jobTaskId === 'string' || typeof record.jobTaskId === 'number'
+        ? record.jobTaskId
+        : null,
+      taskStepId: typeof record.taskStepId === 'string' || typeof record.taskStepId === 'number'
+        ? record.taskStepId
+        : null,
+      sequenceNo: Number.isFinite(Number(sequence)) ? Number(sequence) : undefined,
+      name: typeof name === 'string' && name.trim() ? name : `Bước ${Number.isFinite(Number(sequence)) ? Number(sequence) : index + 1}`,
+      stepType: String(type),
+      status: record.status == null ? null : String(record.status),
+      description: typeof record.description === 'string' ? record.description : null,
+      parameters,
+      configuration,
+      events: stepEvents,
+    }
+  })
+}
+
+function jobStepEventSummary(data: unknown) {
+  if (typeof data === 'string') return data.trim() || null
+  const record = asRecord(data)
+  if (!record) return null
+  const parts = Object.entries(record)
+    .filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value))
+    .slice(0, 3)
+    .map(([key, value]) => `${displayName(key)}: ${String(value)}`)
+  return parts.length ? parts.join(' · ') : null
+}
+
+function jobStepMatchesExecution(step: DisplayJobStep, currentStep: string, currentStepName?: string | null) {
+  const normalizedCurrentStep = currentStep.toLowerCase()
+  const identifiers = [
+    stepIdentifier(step),
+    String(step.id),
+    step.taskStepId == null ? '' : String(step.taskStepId),
+    step.sequenceNo == null ? '' : String(step.sequenceNo),
+    step.sequence == null ? '' : String(step.sequence),
+  ]
+  return identifiers.some((identifier) => identifier.toLowerCase() === normalizedCurrentStep)
+    || step.name.toLowerCase() === (currentStepName ?? '').toLowerCase()
 }
 
 function displayName(value: string) {
@@ -133,6 +218,29 @@ function progressForStep(stepIds: string[], events: StepEvent[]): StepProgress {
   return progress
 }
 
+function progressFromJobStepStatus(status?: string | null): StepProgress | null {
+  switch (normalizeStatus(status)) {
+    case 'RUNNING':
+    case 'ACCEPTED':
+      return 'running'
+    case 'WAITING':
+      return 'waiting'
+    case 'COMPLETED':
+    case 'SUCCEEDED':
+    case 'STEP_COMPLETED':
+      return 'completed'
+    case 'FAILED':
+    case 'ERROR':
+    case 'STEP_FAILED':
+      return 'failed'
+    case 'PENDING':
+    case 'QUEUED':
+      return 'pending'
+    default:
+      return null
+  }
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -147,18 +255,15 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const navigate = useNavigate()
   const [job, setJob] = useState<BackendJob | null>(null)
   const [workflow, setWorkflow] = useState<BackendWorkflow | null>(null)
+  const [jobSteps, setJobSteps] = useState<BackendJobStep[]>([])
   const [execution, setExecution] = useState<JobExecutionState | null>(null)
   const [events, setEvents] = useState<StepEvent[]>([])
   const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
-  const [libraryMap, setLibraryMap] = useState<SavedRobotMapDetails | null>(null)
-  const [libraryMapEndpoints, setLibraryMapEndpoints] = useState<SavedMapEndpoint[]>([])
-  const [libraryMapZones, setLibraryMapZones] = useState<SavedMapZone[]>([])
-  const [libraryMapLoading, setLibraryMapLoading] = useState(false)
-  const [libraryMapError, setLibraryMapError] = useState<string | null>(null)
+  const [map, setMap] = useState<OccupancyMapMetadata | null>(null)
+  const [mapName, setMapName] = useState('')
+  const [mapLoading, setMapLoading] = useState(false)
+  const [mapError, setMapError] = useState<string | null>(null)
   const [inventoryScans, setInventoryScans] = useState<InventoryScanResult[]>([])
-  const [spawnPose, setSpawnPose] = useState<RobotPose | null>(null)
-  const [simulationBookTarget, setSimulationBookTarget] = useState<SimulationBookTarget | null>(null)
-  const [roomLabels, setRoomLabels] = useState<{ label: string; x: number; y: number }[]>([])
   const [waitInput, setWaitInput] = useState('')
   const [waitChoices, setWaitChoices] = useState<WaitChoice[]>([])
   const [waitChoicesLoading, setWaitChoicesLoading] = useState(false)
@@ -169,7 +274,12 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const workflowKey = (workflow?.code ?? workflow?.type ?? '').toUpperCase()
   const isLibraryPatrol = workflowKey === 'LIBRARY_PATROL'
   const isBookshelfInventory = workflowKey === 'BOOKSHELF_INVENTORY'
-  const isLibraryMapWorkflow = isBookshelfInventory || isLibraryPatrol
+  const runtimeId = (execution?.runtimeId || job?.runtimeId || 'sim').trim().toLowerCase() === 'real'
+    ? 'real'
+    : 'sim'
+  // The task detail always visualizes the active map and pose of the physical
+  // robot, matching Dispatch Workflow's real-runtime map behaviour.
+  const mapRuntimeId = 'real'
 
   useEffect(() => {
     let active = true
@@ -183,20 +293,23 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
         const requests = await Promise.allSettled([
           jobResponse.workflowId
             ? apiGet<BackendWorkflow>(`/api/workflows/${jobResponse.workflowId}`)
-            : Promise.reject(new Error('Nhiệm vụ chưa được gán quy trình.')),
+            : Promise.resolve(null),
+          apiGet<unknown>(`/api/jobs/${encodeURIComponent(jobId)}/steps`).then(parseBackendJobSteps),
           apiGet<JobExecutionState>(`/api/jobs/${jobId}/execution`),
           apiGet<StepEvent[]>(`/api/jobs/${jobId}/execution/events`),
         ])
         if (!active) return
 
         if (requests[0].status === 'fulfilled') setWorkflow(requests[0].value)
-        else setError(requests[0].reason instanceof Error ? requests[0].reason.message : 'Không thể tải các bước quy trình.')
-        if (requests[1].status === 'fulfilled') setExecution(requests[1].value)
-        if (requests[2].status === 'fulfilled') setEvents(requests[2].value)
-        if (requests[0].status === 'fulfilled'
-          && (requests[1].status === 'fulfilled' || requests[2].status === 'fulfilled')) setError(null)
+        else setError(requests[0].reason instanceof Error ? requests[0].reason.message : 'Không thể tải thông tin quy trình.')
+        if (requests[1].status === 'fulfilled') setJobSteps(requests[1].value)
+        else setError(requests[1].reason instanceof Error ? requests[1].reason.message : 'Không thể tải các bước nhiệm vụ.')
+        if (requests[2].status === 'fulfilled') setExecution(requests[2].value)
+        if (requests[3].status === 'fulfilled') setEvents(requests[3].value)
+        if (requests[0].status === 'fulfilled' && requests[1].status === 'fulfilled'
+          && (requests[2].status === 'fulfilled' || requests[3].status === 'fulfilled')) setError(null)
 
-        const executionStatus = requests[1].status === 'fulfilled' ? requests[1].value.status : null
+        const executionStatus = requests[2].status === 'fulfilled' ? requests[2].value.status : null
         if (isTerminalStatus(jobResponse.status) || isTerminalStatus(executionStatus)) return
       } catch (requestError) {
         if (active) setError(requestError instanceof Error ? requestError.message : 'Không thể kết nối backend.')
@@ -213,69 +326,37 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   }, [jobId])
 
   useEffect(() => {
-    const controller = new AbortController()
-    fetch('/maps/library-map.json', { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        return response.json() as Promise<SimulationSceneMetadata>
-      })
-      .then((scene) => {
-        setSpawnPose(scene.robotSpawn ?? null)
-        setRoomLabels(scene.areas ?? [])
-        setSimulationBookTarget(scene.simulationBookTarget ?? null)
-      })
-      .catch((requestError: unknown) => {
-        if (requestError instanceof DOMException && requestError.name === 'AbortError') return
-        setSpawnPose(null)
-      })
-    return () => controller.abort()
-  }, [])
-
-  useEffect(() => {
-    if (!isLibraryMapWorkflow) {
-      setLibraryMap(null)
-      setLibraryMapEndpoints([])
-      setLibraryMapZones([])
-      setLibraryMapLoading(false)
-      setLibraryMapError(null)
-      return
-    }
-
     let active = true
-    setLibraryMap(null)
-    setLibraryMapEndpoints([])
-    setLibraryMapZones([])
-    setLibraryMapLoading(true)
-    setLibraryMapError(null)
-    const loadLibraryMap = async () => {
+    const controller = new AbortController()
+    setMap(null)
+    setMapName('')
+    setMapLoading(true)
+    setMapError(null)
+    const loadMap = async () => {
       try {
-        const maps = await getSavedMaps()
-        const activeMapId = runtime?.telemetry?.activeMapId
-        const selectedMap = maps.find((map) => map.id === activeMapId)
-          ?? maps.find((map) => map.name.trim().toLowerCase() === 'libotmapv4')
-        if (!selectedMap) throw new Error('Không tìm thấy bản đồ thư viện đang hoạt động.')
-
-        const [details, endpoints, zones] = await Promise.all([
-          getSavedRobotMapDetails(selectedMap.id),
-          getSavedMapEndpoints(selectedMap.id),
-          getSavedMapZones(selectedMap.id),
-        ])
+        const latest = await getLatestSavedRobotMap()
+        const targetId = runtime?.telemetry?.activeMapId ?? latest?.id
+        if (!targetId) throw new Error('Không tìm thấy bản đồ robot đang hoạt động hoặc bản đồ đã lưu.')
+        const details = await getSavedRobotMapDetails(targetId)
         if (!active) return
-        setLibraryMap(details)
-        setLibraryMapEndpoints(endpoints.filter((endpoint) => endpoint.isActive))
-        setLibraryMapZones(zones.filter((zone) => zone.isActive))
+        setMap(occupancyGridToMapMetadata(details.grid))
+        setMapName(details.map.name)
       } catch (requestError) {
         if (!active) return
-        setLibraryMap(null)
-        setLibraryMapError(requestError instanceof Error ? requestError.message : 'Không tải được bản đồ thư viện.')
+        if (requestError instanceof DOMException && requestError.name === 'AbortError') return
+        setMap(null)
+        setMapError(requestError instanceof Error ? requestError.message : 'Không tải được bản đồ.')
       } finally {
-        if (active) setLibraryMapLoading(false)
+        if (active) setMapLoading(false)
       }
     }
 
-    void loadLibraryMap()
-    return () => { active = false }
-  }, [isLibraryMapWorkflow, runtime?.telemetry?.activeMapId])
+    void loadMap()
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [runtime?.telemetry?.activeMapId])
 
   useEffect(() => {
     if ((workflow?.code ?? workflow?.type ?? '').toUpperCase() !== 'BOOKSHELF_INVENTORY' || !job) {
@@ -285,7 +366,6 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
 
     let active = true
     let nextPoll: number | undefined
-    const runtimeId = job.runtimeId?.toLowerCase() === 'real' ? 'real' : 'sim'
     const refreshScans = async () => {
       try {
         const scans = await inventoryApi.getScans(jobId, runtimeId)
@@ -301,7 +381,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
       active = false
       if (nextPoll !== undefined) window.clearTimeout(nextPoll)
     }
-  }, [jobId, job?.runtimeId, workflow?.type])
+  }, [jobId, job?.id, runtimeId, workflow?.type])
 
   useEffect(() => {
     let active = true
@@ -309,7 +389,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
     const refreshRuntime = async () => {
       try {
         const nextRuntime = await apiGet<RobotRuntime>(
-          `/api/robot-runtimes/${encodeURIComponent(job?.runtimeId || 'sim')}`,
+          `/api/robot-runtimes/${mapRuntimeId}`,
         )
         if (active) setRuntime(nextRuntime)
       } catch {
@@ -322,11 +402,11 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
       active = false
       if (nextPoll !== undefined) window.clearTimeout(nextPoll)
     }
-  }, [job?.runtimeId])
+  }, [])
 
   useEffect(() => {
     const eventType = execution?.expectedEventType?.trim().toUpperCase()
-    if (normalizeStatus(execution?.status) !== 'WAITING' || job?.runtimeId !== 'sim'
+    if (normalizeStatus(execution?.status) !== 'WAITING' || runtimeId !== 'sim'
       || !eventType || !['BOOK_SELECTED', 'FACILITY_SELECTED'].includes(eventType)) {
       setWaitChoices([])
       setWaitChoicesLoading(false)
@@ -349,24 +429,27 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
       .catch(() => { if (active) setWaitChoices([]) })
       .finally(() => { if (active) setWaitChoicesLoading(false) })
     return () => { active = false }
-  }, [execution?.expectedEventType, execution?.status, job?.runtimeId])
+  }, [execution?.expectedEventType, execution?.status, runtimeId])
 
   const orderedSteps = useMemo(() => {
-    const taskSteps = (workflow?.tasks ?? [])
+    return jobSteps
       .slice()
-      .sort((first, second) => first.sequence - second.sequence)
-      .flatMap((task) => task.steps.slice().sort((first, second) => first.sequence - second.sequence))
-    return taskSteps.map((step, index) => ({ ...step, sequence: index + 1 }))
-  }, [workflow])
+      .sort((first, second) =>
+        (first.sequenceNo ?? first.sequence ?? 0) - (second.sequenceNo ?? second.sequence ?? 0)
+        || String(first.id).localeCompare(String(second.id), undefined, { numeric: true }),
+      )
+      .map((step, index) => ({
+        ...step,
+        sequence: step.sequenceNo ?? step.sequence ?? index + 1,
+        type: step.stepType ?? step.type ?? 'UNKNOWN',
+      }))
+  }, [jobSteps])
   const currentStep = orderedSteps.find((step) =>
-    stepIdentifier(step).toLowerCase() === String(execution?.currentStep ?? '').toLowerCase()
-    || step.id.toLowerCase() === String(execution?.currentStep ?? '').toLowerCase()
-    || step.name.toLowerCase() === String(execution?.currentStepName ?? '').toLowerCase(),
+    jobStepMatchesExecution(step, String(execution?.currentStep ?? ''), execution?.currentStepName),
   )
   const status = normalizeStatus(execution?.status ?? job?.status)
   const jobInProgress = status === 'ACCEPTED' || status === 'RUNNING' || status === 'WAITING' || status === 'CANCEL_REQUESTED'
   const liveRobotPose = runtime?.telemetry?.pose ?? null
-  const robotPose = liveRobotPose ?? spawnPose
   const expectedEventType = execution?.expectedEventType?.trim().toUpperCase() ?? ''
   const waitKey = `${execution?.executionId ?? ''}:${execution?.currentStep ?? ''}:${expectedEventType}`
   const waitAlreadySubmitted = submittedWaitKey === waitKey
@@ -425,7 +508,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   }
 
   useEffect(() => {
-    if (job?.runtimeId !== 'sim' || status !== 'WAITING' || !expectedEventType
+    if (runtimeId !== 'sim' || status !== 'WAITING' || !expectedEventType
       || waitAlreadySubmitted || eventPending) return
 
     let automaticValue: string | undefined
@@ -444,7 +527,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
 
     if (automaticValue) void submitWaitEvent(automaticValue)
   }, [
-    job?.runtimeId,
+    runtimeId,
     status,
     expectedEventType,
     waitAlreadySubmitted,
@@ -480,49 +563,29 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col-reverse xl:flex-row-reverse">
-        <main className="min-h-[420px] min-w-0 flex-1 xl:min-h-0">
-          <div className="m-4 flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-xl border border-[#dbeafe] bg-white shadow-sm">
+        <main className="flex min-h-[420px] min-w-0 flex-1 flex-col xl:min-h-0">
+          <div className="m-4 flex min-h-[420px] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#dbeafe] bg-white shadow-[0_10px_30px_rgba(37,99,235,0.08)] xl:min-h-0">
             <div className="shrink-0 border-b border-[#e5effd] bg-[#f8fbff] px-5 py-3.5">
               <div>
                 <h2 className="text-sm font-semibold text-[#1e3a5f]">Bản đồ 2D</h2>
-                <p className="mt-0.5 text-xs text-[#64748b]">{isLibraryMapWorkflow ? libraryMap?.map.name ?? 'Đang tải bản đồ thư viện…' : 'Không gian thư viện'}</p>
+                <p className="mt-0.5 text-xs text-[#64748b]">{mapName || (mapLoading ? 'Đang tải bản đồ…' : 'Không gian thư viện')}</p>
               </div>
             </div>
-            <div className="min-h-[340px] flex-1 bg-[#f8fbff]">
-              {isLibraryMapWorkflow ? libraryMap ? (
-                <LiveOccupancyMap
-                  grid={libraryMap.grid}
-                  robot={liveRobotPose ?? undefined}
-                  endpoints={libraryMapEndpoints}
-                  zones={libraryMapZones}
-                  showEndpoints
-                  showZones
-                />
-              ) : (
-                <div className="grid h-full min-h-[340px] place-items-center bg-[#f8fbff] px-6 text-center text-sm text-[#64748b]">
-                  {libraryMapLoading ? 'Đang tải bản đồ thư viện từ database…' : libraryMapError ?? 'Không tải được bản đồ thư viện.'}
+            <div className="min-h-[340px] flex-1 overflow-hidden bg-[#edf4fb] p-3 sm:p-4 xl:min-h-0">
+              {map ? (
+                <div className="h-full min-h-[316px] overflow-hidden rounded-lg border border-[#244653] bg-[#0b1820] shadow-inner xl:min-h-0">
+                  <OperationsMap2D
+                    map={map}
+                    robot={liveRobotPose ?? undefined}
+                    path={runtime?.telemetry?.plannedPath}
+                    interactive={false}
+                    onDraftChange={() => undefined}
+                  />
                 </div>
               ) : (
-                <MapViewer
-                  yamlUrl="/maps/library_sim.yaml"
-                  endpoints={[]}
-                  aisles={[]}
-                  zones={[]}
-                  selectedEndpointId={null}
-                  selectedZoneId={null}
-                  showEndpoints={false}
-                  showZones={false}
-                  zoneDrawMode={false}
-                  showEndpointLabels={false}
-                  liveRobotPose={robotPose}
-                  roomLabels={simulationBookTarget
-                    ? [...roomLabels, { label: simulationBookTarget.label, x: simulationBookTarget.x, y: simulationBookTarget.y }]
-                    : roomLabels}
-                  onEndpointSelect={() => undefined}
-                  onZoneSelect={() => undefined}
-                  onMapClick={() => undefined}
-                  onZoneDrawComplete={() => undefined}
-                />
+                <div className="grid h-full min-h-[316px] place-items-center rounded-lg border border-[#244653] bg-[#0b1820] px-6 text-center text-sm text-[#cbd5e1] xl:min-h-0">
+                  {mapLoading ? 'Đang tải bản đồ…' : mapError ?? 'Không tải được bản đồ.'}
+                </div>
               )}
             </div>
           </div>
@@ -541,7 +604,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
             {status === 'WAITING' && expectedEventType && (
               <div className="mt-4 border border-cyan-200 bg-cyan-50 px-3 py-3">
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-cyan-800">
-                  {job?.runtimeId === 'sim' ? 'Bản demo sẽ tự động tiếp tục' : 'Quy trình đang chờ lựa chọn của bạn'}
+                  {runtimeId === 'sim' ? 'Bản demo sẽ tự động tiếp tục' : 'Quy trình đang chờ lựa chọn của bạn'}
                 </p>
                 <p className="mt-1 text-xs text-[#465164]">{displayName(expectedEventType)} · chọn hoặc nhập để workflow tiếp tục.</p>
                 {waitAlreadySubmitted ? (
@@ -599,7 +662,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                   <h2 className="text-sm font-semibold text-[#252933]">Kiểm kê kệ sách</h2>
                   {inventoryReport && job && (
                     <Link
-                      to={`/inventory-results?jobId=${encodeURIComponent(jobId)}&runtimeId=${encodeURIComponent(job.runtimeId ?? 'sim')}`}
+                      to={`/inventory-results?jobId=${encodeURIComponent(jobId)}&runtimeId=${encodeURIComponent(runtimeId)}`}
                       className="text-xs font-semibold text-primary hover:underline"
                     >Xem báo cáo đầy đủ</Link>
                   )}
@@ -659,7 +722,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                 )}
                 <div className="mt-3">
                   <RealtimeCamera
-                    runtimeId={job?.runtimeId || 'sim'}
+                    runtimeId={runtimeId}
                     connected={Boolean(runtime?.connected && !runtime.stale)}
                     mappingActive={false}
                     scanActive={isPatrolCapturing}
@@ -697,7 +760,10 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
               <ol className="space-y-2">
                 {orderedSteps.map((step) => {
                   const identifier = stepIdentifier(step)
-                  let progress = progressForStep([identifier, step.id, step.name], events)
+                let progress = progressForStep([identifier, String(step.id), step.name], events)
+                if (progress === 'pending') {
+                  progress = progressFromJobStepStatus(step.status) ?? progress
+                }
                   if (progress === 'pending' && execution?.currentStep
                     && identifier.toLowerCase() === execution.currentStep.toLowerCase()) {
                     const currentStatus = normalizeStatus(execution.status)
@@ -729,8 +795,25 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                         </div>
                         <h3 className="mt-1 break-words text-sm font-semibold text-[#252933]">{step.name}</h3>
                         {progress === 'waiting' && <p className="mt-1 text-[11px] text-amber-800">Đang chờ dữ liệu</p>}
+                        {(step.events?.length ?? 0) > 0 && (
+                          <div className="mt-2 border-l-2 border-sky-200 pl-2.5">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-sky-800">Chi tiết event · {step.events!.length}</p>
+                            <ul className="mt-1.5 space-y-1.5">
+                              {step.events!.map((event) => {
+                                const summary = jobStepEventSummary(event.data)
+                                return (
+                                  <li key={event.id} className="rounded bg-sky-50/70 px-2 py-1.5 text-[11px] text-[#465164]">
+                                    <span className="font-semibold text-sky-900">{displayName(event.eventType)}</span>
+                                    {event.eventTimeUtc && <span className="ml-1.5 text-[#718096]">· {formatProjectDateTime(event.eventTimeUtc)}</span>}
+                                    {summary && <span className="mt-0.5 block break-words text-[#5f6d7e]">{summary}</span>}
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          </div>
+                        )}
                         {step.type.toUpperCase() === 'CAPTURE_IMAGE' && (() => {
-                          const stepIds = [identifier, step.id, step.name].map((v) => v.toLowerCase())
+                          const stepIds = [identifier, String(step.id), step.name].map((value) => value.toLowerCase())
                           const matchedEvent = [...events].reverse().find(
                             (ev) => stepIds.includes(String(ev.currentStep ?? '').toLowerCase()) && asRecord(ev.result)?.object_key,
                           )

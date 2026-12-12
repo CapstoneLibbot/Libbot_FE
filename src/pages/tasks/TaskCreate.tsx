@@ -10,7 +10,7 @@ import {
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { apiErrorMessage } from '@/features/dispatch/api'
 import { extractStudioNodes } from '@/features/workflows/workflowGraphModel'
 import { WorkflowStateGraph } from '@/features/workflows/WorkflowStateGraph'
@@ -46,8 +46,6 @@ function isSameId(left: string | null | undefined, right: string): boolean {
 
 function isWorkflowActive(workflow: WorkflowListItem): boolean {
   return workflow.status === WorkflowStatus.Active
-    || String(workflow.status).toLowerCase() === 'active'
-    || String(workflow.status) === String(WorkflowStatus.Active)
 }
 
 function getTargetType(
@@ -62,6 +60,8 @@ function getTargetType(
 
 function TaskCreate() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const requestedWorkflowId = searchParams.get('workflowId')
   const [workflows, setWorkflows] = useState<WorkflowListItem[]>([])
   const [selectedWorkflowDetail, setSelectedWorkflowDetail] = useState<WorkflowRecord | null>(null)
   const [workflowId, setWorkflowId] = useState('')
@@ -96,7 +96,8 @@ function TaskCreate() {
       setWorkflows(activeWorkflows)
       setWorkflowId((current) => {
         if (current && activeWorkflows.some((workflow) => workflow.id === current)) return current
-        const preferred = activeWorkflows.find((workflow) => workflow.type.toUpperCase() === 'GENERAL')
+        const preferred = activeWorkflows.find((workflow) => workflow.id === requestedWorkflowId)
+          ?? activeWorkflows.find((workflow) => workflow.type.toUpperCase() === 'GENERAL')
           ?? activeWorkflows[0]
         setName(preferred?.name ?? '')
         setDescription(preferred?.description ?? '')
@@ -111,7 +112,7 @@ function TaskCreate() {
 
   useEffect(() => {
     void loadWorkflows()
-  }, [])
+  }, [requestedWorkflowId])
 
   useEffect(() => {
     if (!previewMessage) return undefined
@@ -291,6 +292,7 @@ function TaskCreate() {
     setCreating(true)
     setError('')
     setPreviewMessage('')
+    let createdJobId = ''
     try {
       const job = await apiPost<BackendJob>('/api/jobs', {
         workflowId,
@@ -302,9 +304,14 @@ function TaskCreate() {
         ...(mapId ? { mapId } : {}),
         scopeContext,
       })
-      setPreviewMessage(`Đã tạo nhiệm vụ ${job.workflowName || selectedWorkflow.name}.`)
+      createdJobId = job.id
+      await apiPost<unknown>(`/api/jobs/${encodeURIComponent(job.id)}/start`)
+      navigate(`/tasks/${encodeURIComponent(job.id)}`)
     } catch (cause) {
-      setError(apiErrorMessage(cause, 'Không thể tạo nhiệm vụ.'))
+      const message = apiErrorMessage(cause, 'Không thể tạo nhiệm vụ.')
+      setError(createdJobId
+        ? `Nhiệm vụ đã được tạo (${createdJobId}) nhưng không thể khởi chạy: ${message}`
+        : message)
     } finally {
       setCreating(false)
     }
@@ -447,7 +454,7 @@ function TaskCreate() {
               className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-white shadow-xs transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Play className="h-4 w-4" />
-              {creating ? 'Đang tạo nhiệm vụ...' : 'Tạo và khởi chạy nhiệm vụ'}
+              {creating ? 'Đang tạo và khởi chạy...' : 'Tạo và khởi chạy nhiệm vụ'}
             </button>
           </div>
         </div>

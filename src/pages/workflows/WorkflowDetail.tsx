@@ -6,6 +6,7 @@ import {
   Code2,
   GitFork,
   Pencil,
+  Plus,
   Save,
   X,
 } from 'lucide-react'
@@ -371,6 +372,16 @@ function WorkflowDetail() {
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate(`/tasks/create?workflowId=${encodeURIComponent(workflow.id)}`)}
+              disabled={!workflowIsActive || isAnyEditing || saving}
+              title={!workflowIsActive ? 'Chỉ workflow đang hoạt động mới tạo được nhiệm vụ.' : undefined}
+              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Tạo nhiệm vụ với quy trình
+            </button>
             <div className="inline-flex border border-[#d7d9e2] bg-white p-0.5">
               <button
                 type="button"

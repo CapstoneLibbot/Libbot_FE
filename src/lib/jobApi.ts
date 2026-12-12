@@ -55,6 +55,30 @@ export type BackendWorkflow = {
   tasks: BackendWorkflowTask[]
 }
 
+export type BackendJobStep = {
+  id: string | number
+  jobTaskId?: string | number | null
+  taskStepId?: string | number | null
+  workflowStepId?: string | number | null
+  sequenceNo?: number
+  sequence?: number
+  name: string
+  stepType?: string
+  type?: string
+  status?: string | null
+  description?: string | null
+  parameters?: Record<string, unknown> | null
+  configuration?: Record<string, unknown> | null
+  events?: BackendJobStepEvent[]
+}
+
+export type BackendJobStepEvent = {
+  id: string | number
+  eventType: string
+  eventTimeUtc?: string | null
+  data?: unknown
+}
+
 export type JobExecutionState = {
   jobId?: string
   executionId?: string | null

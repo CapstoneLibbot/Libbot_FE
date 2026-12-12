@@ -70,6 +70,8 @@ export type WorkflowListQuery = {
   pageSize?: number
   search?: string
   status?: 'Draft' | 'Active' | 'Inactive'
+  sortBy?: string
+  sortOrder?: 'asc' | 'desc'
 }
 
 export async function getWorkflowsPageFromApi(
@@ -84,6 +86,12 @@ export async function getWorkflowsPageFromApi(
   }
   if (query.status) {
     params.status = query.status
+  }
+  if (query.sortBy) {
+    params.sortBy = query.sortBy
+  }
+  if (query.sortOrder) {
+    params.sortOrder = query.sortOrder
   }
   return (await apiClient.get<WorkflowListPage>('/workflows', { params })).data
 }

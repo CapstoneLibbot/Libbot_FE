@@ -98,11 +98,15 @@ async function get<T>(path: string): Promise<T> {
 
 export const reportApi = {
   getInventoryReports: (page: number, pageSize = 25) =>
-    get<ReportPage<InventoryReportListItem>>(`/api/reports/inventory?page=${page}&pageSize=${pageSize}`),
+    get<ReportPage<InventoryReportListItem>>(
+      `/api/reports/inventory?page=${page}&pageSize=${pageSize}&sortBy=createdAtUtc&sortOrder=desc`,
+    ),
   getInventoryReport: (reportId: string) =>
     get<InventoryReportDetail>(`/api/reports/inventory/${encodeURIComponent(reportId)}`),
   getPatrolReports: (page: number, pageSize = 25) =>
-    get<ReportPage<PatrolReportListItem>>(`/api/reports/patrol?page=${page}&pageSize=${pageSize}`),
+    get<ReportPage<PatrolReportListItem>>(
+      `/api/reports/patrol?page=${page}&pageSize=${pageSize}&sortBy=createdAtUtc&sortOrder=desc`,
+    ),
   getPatrolReport: (reportId: string) =>
     get<PatrolReportDetail>(`/api/reports/patrol/${encodeURIComponent(reportId)}`),
 }
