@@ -195,7 +195,7 @@ export function InventoryReportView({ report }: { report: InventoryReportDetail 
             <tbody className="divide-y divide-[#edf0f4]">
               {report.details.map((detail) => <tr key={detail.id}>
                 <td className="px-5 py-3 font-mono text-xs">{detail.qrCode || 'Không đọc được QR'}</td>
-                <td className="px-4 py-3"><StatusBadge status={detail.status === 1 ? 'PROCESS' : detail.status === 2 ? 'COMPLETE' : 'FAILED'} />{' '}{inventoryDetailResultStatus(detail) && <StatusBadge status={inventoryDetailResultStatus(detail)!} />}</td>
+                <td className="px-4 py-3"><StatusBadge status={detail.status} />{' '}{inventoryDetailResultStatus(detail) && <StatusBadge status={inventoryDetailResultStatus(detail)!} />}</td>
                 <td className="px-4 py-3">{shelfLabel(detail.expectedShelf, detail.expectedLevelNumber)}</td>
                 <td className="px-4 py-3">{shelfLabel(detail.detectedShelf, detail.detectedLevelNumber)}</td>
               </tr>)}
@@ -251,11 +251,11 @@ function StatusBadge({ status }: { status: string }) {
     ? 'bg-emerald-50 text-emerald-700'
     : normalized === 'PARTIAL' || normalized === 'MISSING' || normalized === 'UNKNOWN'
       ? 'bg-amber-50 text-amber-800'
-      : normalized === 'MISPLACED' || normalized === 'FAILED' || normalized === 'AMBIGUOUS'
+      : normalized === 'MISPLACED' || normalized === 'FAIL' || normalized === 'FAILED' || normalized === 'AMBIGUOUS'
         ? 'bg-rose-50 text-rose-700'
         : 'bg-slate-100 text-slate-700'
   return <span className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold ${className}`}>
-    {normalized === 'MISPLACED' || normalized === 'FAILED' ? <AlertTriangle className="h-3 w-3" /> : null}{status}
+    {normalized === 'MISPLACED' || normalized === 'FAIL' || normalized === 'FAILED' ? <AlertTriangle className="h-3 w-3" /> : null}{status}
   </span>
 }
 

@@ -34,7 +34,7 @@ export interface InventoryReportDetailItem {
   detectedShelfLevelId: string | null
   detectedShelf: string | null
   detectedLevelNumber: number | null
-  status: 1 | 2 | 3
+  status: 'Process' | 'Complete' | 'Fail'
   result: unknown
 }
 
