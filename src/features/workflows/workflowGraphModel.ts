@@ -272,7 +272,7 @@ export function applyStepUpdateToWorkflow(
       const config = { ...asObject(step.configuration) }
       const nextName = updates.name !== undefined ? updates.name : step.name
       const nextDescription = updates.description !== undefined ? updates.description : step.description
-      delete config.name
+      if (updates.name !== undefined && 'name' in config) config.name = nextName
 
       if (updates.paramsPatch) {
         if (config.params && typeof config.params === 'object' && !Array.isArray(config.params)) {
@@ -337,7 +337,7 @@ export function applyStepDetailUpdateToWorkflow(
         delete configuration.seconds
         delete configuration.timeout_sec
       }
-      delete configuration.name
+      if (updates.name !== undefined && 'name' in configuration) configuration.name = updates.name
 
       return {
         ...step,
@@ -495,9 +495,8 @@ export function toWorkflowWritePayload(
     .map((step) => {
       const configuration: Record<string, unknown> = {
         ...asObject(step.configuration),
-        sequence: step.sequence,
+        sequence: String(step.sequence),
       }
-      delete configuration.name
       if (!options.preserveStepConfiguration) {
         delete configuration.id
         if (configuration.transitions) {
@@ -556,7 +555,7 @@ export function toWorkflowWritePayload(
     name: workflow.name,
     description: workflow.description ?? '',
     type: workflow.type,
-    code: workflow.type,
+    code: workflow.code ?? '',
     status:
       workflow.status === WorkflowStatus.Inactive
         ? WorkflowStatus.Inactive
@@ -619,10 +618,8 @@ export function parseWorkflowDefinition(
 
     const configuration: Record<string, unknown> = {
       ...requireRecord(step.configuration, `${stepPath}.configuration`),
-      sequence,
+      sequence: String(sequence),
     }
-    delete configuration.id
-    delete configuration.name
 
     return {
       id: existingSteps[stepIndex]?.id ?? createLocalUuid(),
@@ -643,6 +640,7 @@ export function parseWorkflowDefinition(
     name,
     description,
     type,
+    code: definition.code === undefined ? currentWorkflow.code : requireString(definition.code, 'code'),
     isActive: definition.status === WorkflowStatus.Active,
     status: definition.status as WorkflowStatus,
     tasks: [{

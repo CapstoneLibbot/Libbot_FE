@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import samples from './workflowSamples.test.json'
 import {
   applyStepDetailUpdateToWorkflow,
   addStepToWorkflow,
@@ -36,7 +37,7 @@ describe('updateStepNumberInWorkflow', () => {
     const payload = toWorkflowWritePayload(updated)
     expect(payload.steps.map((step) => step.sequence)).toEqual([1, 2])
     expect(payload.steps.every((step) => !('id' in step))).toBe(true)
-    expect(payload.steps.map((step) => step.configuration.sequence)).toEqual([1, 2])
+    expect(payload.steps.map((step) => step.configuration.sequence)).toEqual(['1', '2'])
     expect(payload).not.toHaveProperty('tasks')
     expect(JSON.stringify(payload)).not.toContain('"S1"')
     expect(JSON.stringify(payload)).not.toContain('"S2"')
@@ -131,11 +132,30 @@ describe('updateStepNumberInWorkflow', () => {
 
       expect(params).toEqual({ channel: 'CUSTOM', content: 'After', message_type: 'KEEP' })
       expect(serialized?.configuration.custom_policy).toEqual({ enabled: true })
-      expect(serialized?.configuration).not.toHaveProperty('name')
+      expect(serialized?.configuration.name).toBe(notifyStep.name)
     })
   })
 
   describe('parseWorkflowDefinition', () => {
+    it.each(samples.map((steps, index) => ({ steps, index })))('preserves every configuration in supplied workflow $index', ({ steps, index }) => {
+      const workflow = createEmptyGeneralWorkflow()
+      const codes = ['SEARCH_AND_GUIDE_TO_BOOK', 'SEARCH_AND_GUIDE_TO_FACILITY', 'BOOKSHELF_INVENTORY', 'LIBRARY_PATROL', 'ROBOT_RETURN_AND_CHARGING']
+      workflow.type = 'SYSTEM'
+      workflow.code = codes[index]
+      workflow.tasks[0].steps = steps.map((config, itemIndex) => ({
+        id: `step-${itemIndex + 1}`,
+        sequence: itemIndex + 1,
+        type: config.type,
+        name: 'name' in config && typeof config.name === 'string' ? config.name : `Step ${itemIndex + 1}`,
+        configuration: config,
+      }))
+      const payload = toWorkflowWritePayload(workflow, { preserveStepConfiguration: true })
+      expect(payload.code).toBe(codes[index])
+      expect(payload.steps.map((step) => step.configuration)).toEqual(steps)
+      const roundTrip = parseWorkflowDefinition(JSON.stringify(payload), workflow)
+      expect(toWorkflowWritePayload(roundTrip, { preserveStepConfiguration: true })).toEqual(payload)
+    })
+
     it('applies edited JSON fields back to the studio workflow', () => {
       const workflow = createEmptyGeneralWorkflow()
       const definition = toWorkflowWritePayload(workflow)
@@ -179,10 +199,10 @@ describe('updateStepNumberInWorkflow', () => {
     const serializedWait = payload.steps.find((step) => step.type === 'WAIT')
     const params = serializedWait?.configuration.params as Record<string, unknown>
 
-    expect(payload.code).toBe(payload.type)
+    expect(payload.code).toBe(workflow.code ?? '')
     expect(payload.status).toBe(1)
     expect(serializedWait?.name).toBe(waitStep.name)
-    expect(serializedWait?.configuration).not.toHaveProperty('name')
+    expect(serializedWait?.configuration.name).toBe(waitStep.name)
     expect(params).toEqual({ time: 8 })
   })
 
