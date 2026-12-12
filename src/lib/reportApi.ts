@@ -60,7 +60,7 @@ export interface PatrolReportListItem {
 
 export interface PatrolReportDetail extends PatrolReportListItem {
   data: {
-    images?: { evidence_id?: string; object_key?: string; category?: string; observed_at?: string }[]
+    images?: { evidence_id?: string; object_key?: string; category?: string; endpoint_name?: string; observed_at?: string }[]
     observations?: {
       evidence_id?: string
       category?: string
@@ -109,4 +109,6 @@ export const reportApi = {
     ),
   getPatrolReport: (reportId: string) =>
     get<PatrolReportDetail>(`/api/reports/patrol/${encodeURIComponent(reportId)}`),
+  getPatrolImageUrl: (jobId: string, evidenceId: string) =>
+    get<{ downloadUrl: string }>(`/api/workflow-data/patrol/evidence/${encodeURIComponent(evidenceId)}/download-url?jobId=${encodeURIComponent(jobId)}`),
 }
