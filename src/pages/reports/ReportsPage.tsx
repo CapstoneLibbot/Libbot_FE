@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { AlertTriangle, ChevronLeft, ChevronRight, ClipboardList, FileBarChart, RefreshCw, Route } from 'lucide-react'
 import { formatProjectDateTime } from '@/lib/dateTime'
 import {
+  inventoryDetailResultStatus,
   reportApi,
   type InventoryReportDetail,
   type InventoryReportListItem,
@@ -194,7 +195,7 @@ export function InventoryReportView({ report }: { report: InventoryReportDetail 
             <tbody className="divide-y divide-[#edf0f4]">
               {report.details.map((detail) => <tr key={detail.id}>
                 <td className="px-5 py-3 font-mono text-xs">{detail.qrCode || 'Không đọc được QR'}</td>
-                <td className="px-4 py-3"><StatusBadge status={detail.status} /></td>
+                <td className="px-4 py-3"><StatusBadge status={detail.status === 1 ? 'PROCESS' : detail.status === 2 ? 'COMPLETE' : 'FAILED'} />{' '}{inventoryDetailResultStatus(detail) && <StatusBadge status={inventoryDetailResultStatus(detail)!} />}</td>
                 <td className="px-4 py-3">{shelfLabel(detail.expectedShelf, detail.expectedLevelNumber)}</td>
                 <td className="px-4 py-3">{shelfLabel(detail.detectedShelf, detail.detectedLevelNumber)}</td>
               </tr>)}
@@ -246,7 +247,7 @@ function Metric({ label, value, tone }: { label: string; value: number; tone?: '
 
 function StatusBadge({ status }: { status: string }) {
   const normalized = status.toUpperCase()
-  const className = normalized === 'COMPLETED' || normalized === 'AVAILABLE' || normalized === 'VERIFIED'
+  const className = normalized === 'COMPLETE' || normalized === 'COMPLETED' || normalized === 'AVAILABLE' || normalized === 'VERIFIED'
     ? 'bg-emerald-50 text-emerald-700'
     : normalized === 'PARTIAL' || normalized === 'MISSING' || normalized === 'UNKNOWN'
       ? 'bg-amber-50 text-amber-800'

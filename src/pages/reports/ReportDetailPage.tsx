@@ -5,7 +5,7 @@ import {
   InventoryReportView,
   PatrolReportView,
 } from '@/pages/reports/ReportsPage'
-import { reportApi, type InventoryReportDetail, type PatrolReportDetail } from '@/lib/reportApi'
+import { inventoryDetailResultStatus, reportApi, type InventoryReportDetail, type PatrolReportDetail } from '@/lib/reportApi'
 import { bookItemApi } from '@/features/book-items/api/bookItemApi'
 
 const panelClass = 'border border-[#d9dce5] bg-white'
@@ -21,7 +21,7 @@ function ReportDetailPage() {
   const [error, setError] = useState('')
   const validReportType = reportType === 'inventory' || reportType === 'patrol'
   const misplacedItems = inventoryReport?.details.filter((detail) =>
-    detail.status.toUpperCase() === 'MISPLACED'
+    inventoryDetailResultStatus(detail) === 'MISPLACED'
       && Boolean(detail.bookItemId)
       && Boolean(detail.detectedShelfLevelId),
   ) ?? []
@@ -63,7 +63,7 @@ function ReportDetailPage() {
               expectedShelfLevelId: detail.detectedShelfLevelId,
               expectedShelf: detail.detectedShelf,
               expectedLevelNumber: detail.detectedLevelNumber,
-              status: 'AVAILABLE',
+              result: { ...(typeof detail.result === 'object' && detail.result !== null ? detail.result : {}), status: 'AVAILABLE' },
             }
           : detail),
       } : current)

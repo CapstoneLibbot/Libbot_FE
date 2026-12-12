@@ -34,8 +34,15 @@ export interface InventoryReportDetailItem {
   detectedShelfLevelId: string | null
   detectedShelf: string | null
   detectedLevelNumber: number | null
-  status: string
+  status: 1 | 2 | 3
   result: unknown
+}
+
+export function inventoryDetailResultStatus(detail: InventoryReportDetailItem): string | null {
+  if (!detail.result || typeof detail.result !== 'object' || Array.isArray(detail.result)) return null
+  const result = detail.result as Record<string, unknown>
+  const status = result.status ?? result.Status ?? result.legacy_detail_status
+  return typeof status === 'string' ? status.toUpperCase() : null
 }
 
 export interface InventoryReportDetail extends InventoryReportListItem {
