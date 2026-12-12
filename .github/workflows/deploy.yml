@@ -24,24 +24,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-
       - name: Install dependencies
         run: npm ci
-
       - name: TypeScript and production build
         run: npm run build
-
       - name: Run tests
         run: npm test -- --reporter=dot
 
   publish:
     needs: validate
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -49,23 +46,18 @@ jobs:
     env:
       IMAGE_NAME: ghcr.io/capstonelibbot/libbot-fe
       IMAGE_TAG: ghcr.io/capstonelibbot/libbot-fe:${{ github.sha }}
-      VITE_API_BASE_URL: http://103.72.96.219:5205/api
-      VITE_SIGNALR_URL: http://103.72.96.219:5205/robotHub
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push immutable image
+      - name: Build and push image
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -74,70 +66,155 @@ jobs:
             ${{ env.IMAGE_TAG }}
             ${{ env.IMAGE_NAME }}:latest
           build-args: |
-            VITE_API_BASE_URL=${{ env.VITE_API_BASE_URL }}
-            VITE_SIGNALR_URL=${{ env.VITE_SIGNALR_URL }}
+            VITE_API_BASE_URL=/api
+            VITE_SIGNALR_URL=/robotHub
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
   deploy:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == true }}
+    name: Deploy FE
     needs: publish
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == true }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      packages: read
     env:
       IMAGE_TAG: ghcr.io/capstonelibbot/libbot-fe:${{ github.sha }}
+      VM_HOST: ${{ secrets.VM_HOST }}
+      VM_USER: ${{ secrets.VM_USER }}
+      VM_PORT: ${{ secrets.VM_PORT }}
+      EXPECTED_VM_SSH_FINGERPRINT: SHA256:X5pgzc/7z2vD/LDxNw2pklkDEcDlxHymzsg2Lcbj5Fw
+      EXPECTED_VM_HOST_FINGERPRINT: SHA256:jhm8snH5huFs1qsowsp5FJtapB/iWCUkMIKT7Gw63PE
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Configure SSH
+      - name: Validate VM configuration
         env:
           VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
-          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/vm_deploy
-          chmod 600 ~/.ssh/vm_deploy
-          printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
-
-      - name: Install deployment script on VM
-        env:
-          VM_HOST: ${{ secrets.VM_HOST }}
-          VM_USER: ${{ secrets.VM_USER }}
-          VM_SSH_PORT: ${{ secrets.VM_SSH_PORT }}
-        run: |
-          test -n "$VM_HOST"
-          test -n "$VM_USER"
-          SSH_PORT="${VM_SSH_PORT:-24700}"
-          ssh -i ~/.ssh/vm_deploy -p "$SSH_PORT" "$VM_USER@$VM_HOST" \
-            "sudo install -d -o '$VM_USER' -g '$VM_USER' /var/www/libot-fe"
-          scp -i ~/.ssh/vm_deploy -P "$SSH_PORT" scripts/deploy-azure.sh "$VM_USER@$VM_HOST:/var/www/libot-fe/deploy-azure.sh"
-          ssh -i ~/.ssh/vm_deploy -p "$SSH_PORT" "$VM_USER@$VM_HOST" 'chmod 750 /var/www/libot-fe/deploy-azure.sh'
-
-      - name: Log in to GHCR on VM when package is private
-        env:
-          VM_HOST: ${{ secrets.VM_HOST }}
-          VM_USER: ${{ secrets.VM_USER }}
-          VM_SSH_PORT: ${{ secrets.VM_SSH_PORT }}
-          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
-        run: |
-          SSH_PORT="${VM_SSH_PORT:-24700}"
-          if [ -n "$GHCR_READ_TOKEN" ]; then
-            printf '%s' "$GHCR_READ_TOKEN" | ssh -i ~/.ssh/vm_deploy -p "$SSH_PORT" "$VM_USER@$VM_HOST" \
-              'docker login ghcr.io --username capstonelibbot --password-stdin'
-          else
-            echo "GHCR_READ_TOKEN is not set; assuming the package is public or the VM is already authenticated."
+          set -Eeuo pipefail
+          for name in VM_HOST VM_USER VM_PORT VM_SSH_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "Missing required GitHub secret: $name" >&2
+              exit 1
+            fi
+          done
+          if [[ "$VM_USER" != "root" || "$VM_PORT" != "24700" ]]; then
+            echo 'VM_USER and VM_PORT do not match the approved VM configuration.' >&2
+            exit 1
           fi
-
-      - name: Deploy exact image built by this run
+      - name: Configure and verify SSH identity
         env:
-          VM_HOST: ${{ secrets.VM_HOST }}
-          VM_USER: ${{ secrets.VM_USER }}
-          VM_SSH_PORT: ${{ secrets.VM_SSH_PORT }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
         run: |
-          SSH_PORT="${VM_SSH_PORT:-24700}"
-          ssh -i ~/.ssh/vm_deploy -p "$SSH_PORT" "$VM_USER@$VM_HOST" \
-            "/var/www/libot-fe/deploy-azure.sh '${{ env.IMAGE_TAG }}' 80"
+          set -Eeuo pipefail
+          umask 077
+          ssh_dir="$(mktemp -d "$RUNNER_TEMP/libbot-fe-ssh.XXXXXX")"
+          key_file="$ssh_dir/vm_deploy"
+          known_hosts_file="$ssh_dir/known_hosts"
+          printf '%s\n' "$VM_SSH_KEY" | tr -d '\r' > "$key_file"
+          chmod 600 "$key_file"
+          ssh-keyscan -T 10 -p "$VM_PORT" -t ecdsa "$VM_HOST" > "$known_hosts_file" 2>/dev/null
+          chmod 600 "$known_hosts_file"
+          host_fingerprint="$(ssh-keygen -lf "$known_hosts_file" | awk 'NR == 1 {print $2}')"
+          if [[ "$host_fingerprint" != "$EXPECTED_VM_HOST_FINGERPRINT" ]]; then
+            echo 'VM SSH host key fingerprint mismatch.' >&2
+            exit 1
+          fi
+          derived_public_key="$(ssh-keygen -y -P '' -f "$key_file")"
+          derived_fingerprint="$(printf '%s\n' "$derived_public_key" | ssh-keygen -lf - | awk '{print $2}')"
+          echo "Verified VM SSH host key fingerprint: $host_fingerprint"
+          echo "Derived VM SSH public key fingerprint: $derived_fingerprint"
+          if [[ "$derived_fingerprint" != "$EXPECTED_VM_SSH_FINGERPRINT" ]]; then
+            echo 'VM_SSH_KEY fingerprint mismatch.' >&2
+            exit 1
+          fi
+          {
+            echo "VM_SSH_KEY_FILE=$key_file"
+            echo "VM_KNOWN_HOSTS_FILE=$known_hosts_file"
+          } >> "$GITHUB_ENV"
+      - name: Verify SSH authentication
+        run: |
+          set -Eeuo pipefail
+          ssh -i "$VM_SSH_KEY_FILE" -p "$VM_PORT" \
+            -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$VM_KNOWN_HOSTS_FILE" \
+            "$VM_USER@$VM_HOST" true
+      - name: Install deployment files
+        run: |
+          set -Eeuo pipefail
+          ssh_opts=(-i "$VM_SSH_KEY_FILE" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$VM_KNOWN_HOSTS_FILE")
+          target="$VM_USER@$VM_HOST"
+          ssh "${ssh_opts[@]}" -p "$VM_PORT" "$target" 'install -d -m 750 /var/www/libot-fe'
+          scp "${ssh_opts[@]}" -P "$VM_PORT" deploy/nginx-libbot.conf scripts/deploy-vm.sh "$target:/var/www/libot-fe/"
+          ssh "${ssh_opts[@]}" -p "$VM_PORT" "$target" 'chmod 750 /var/www/libot-fe/deploy-vm.sh && chmod 640 /var/www/libot-fe/nginx-libbot.conf'
+      - name: Deploy exact image
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          ssh_opts=(-i "$VM_SSH_KEY_FILE" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$VM_KNOWN_HOSTS_FILE")
+          target="$VM_USER@$VM_HOST"
+          printf '%s\n' "$GHCR_TOKEN" | ssh "${ssh_opts[@]}" -p "$VM_PORT" "$target" \
+            "IMAGE='$IMAGE_TAG' GHCR_USERNAME=capstonelibbot bash /var/www/libot-fe/deploy-vm.sh"
+      - name: Verify deployed image and bind address
+        run: |
+          set -Eeuo pipefail
+          ssh_opts=(-i "$VM_SSH_KEY_FILE" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$VM_KNOWN_HOSTS_FILE")
+          target="$VM_USER@$VM_HOST"
+          actual_image="$(ssh "${ssh_opts[@]}" -p "$VM_PORT" "$target" "docker inspect --format='{{.Config.Image}}' libot-fe")"
+          running="$(ssh "${ssh_opts[@]}" -p "$VM_PORT" "$target" "docker inspect --format='{{.State.Running}}' libot-fe")"
+          binding="$(ssh "${ssh_opts[@]}" -p "$VM_PORT" "$target" "docker inspect --format='{{with (index .HostConfig.PortBindings \"8080/tcp\")}}{{range .}}{{println .HostIp .HostPort}}{{end}}{{end}}' libot-fe")"
+          if [[ "$actual_image" != "$IMAGE_TAG" || "$running" != "true" || "$binding" != "127.0.0.1 8080" ]]; then
+            echo 'Frontend container image, state, or bind address verification failed.' >&2
+            exit 1
+          fi
+          echo "Verified frontend container image: $actual_image"
+          echo "Verified bind address: $binding"
+      - name: Verify public frontend and API
+        run: |
+          set -Eeuo pipefail
+          curl --fail --show-error --retry 12 --retry-delay 5 "http://$VM_HOST/health"
+          curl --fail --show-error "http://$VM_HOST/api/health"
+          curl --fail --show-error "http://$VM_HOST:5205/api/health"
+      - name: Verify SignalR negotiation and WebSocket
+        run: |
+          set -Eeuo pipefail
+          response="$(curl --fail --show-error --silent -X POST "http://$VM_HOST/robotHub/negotiate?negotiateVersion=1" -H "Origin: http://$VM_HOST")"
+          connection_token="$(jq -r '.connectionToken // empty' <<< "$response")"
+          if [[ -z "$connection_token" ]]; then
+            echo 'SignalR negotiate did not return a connection token.' >&2
+            exit 1
+          fi
+          encoded_token="$(jq -rn --arg token "$connection_token" '$token|@uri')"
+          python3 - "$VM_HOST" "$encoded_token" <<'PY'
+          import base64
+          import os
+          import socket
+          import sys
 
+          host, token = sys.argv[1:]
+          key = base64.b64encode(os.urandom(16)).decode()
+          request = (
+              f"GET /robotHub?id={token} HTTP/1.1\r\n"
+              f"Host: {host}\r\n"
+              "Upgrade: websocket\r\n"
+              "Connection: Upgrade\r\n"
+              f"Origin: http://{host}\r\n"
+              f"Sec-WebSocket-Key: {key}\r\n"
+              "Sec-WebSocket-Version: 13\r\n\r\n"
+          ).encode()
+          with socket.create_connection((host, 80), timeout=10) as connection:
+              connection.sendall(request)
+              response = b""
+              while b"\r\n" not in response:
+                  chunk = connection.recv(4096)
+                  if not chunk:
+                      break
+                  response += chunk
+              status = response.split(b"\r\n", 1)[0]
+          if b" 101 " not in status:
+              raise SystemExit(f"SignalR WebSocket upgrade failed: {status.decode(errors='replace')}")
+          print("SignalR negotiate and WebSocket upgrade succeeded.")
+          PY

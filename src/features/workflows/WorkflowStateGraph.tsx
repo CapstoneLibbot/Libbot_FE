@@ -25,6 +25,7 @@ type WorkflowStateGraphProps = {
   onSelectNode: (key: string) => void
   editable?: boolean
   showStepNumbers?: boolean
+  fillContainer?: boolean
   preventEndRemoval?: boolean
   onDropStep?: (stepType: string, insertIndex?: number) => void
   onMoveStep?: (key: string, direction: 'up' | 'down') => void
@@ -167,7 +168,11 @@ function getNodePreview(node: WorkflowStudioNode): string {
     return content || 'Chưa có nội dung thông báo'
   }
   if (node.type === 'WAIT') {
-    const sec = typeof p.seconds === 'number' ? p.seconds : 2
+    const sec = typeof p.time === 'number'
+      ? p.time
+      : typeof p.seconds === 'number'
+        ? p.seconds
+        : 3
     return `Đợi ${sec} giây`
   }
   if (node.type === 'END') {
@@ -190,6 +195,7 @@ export function WorkflowStateGraph({
   onSelectNode,
   editable = false,
   showStepNumbers = false,
+  fillContainer = false,
   preventEndRemoval = false,
   onDropStep,
   onMoveStep,
@@ -231,7 +237,7 @@ export function WorkflowStateGraph({
       onDragOver={handleCanvasDragOver}
       onDragLeave={() => setDragOverCanvas(false)}
       onDrop={(event) => handleCanvasDrop(event)}
-      className={`relative h-full min-h-[540px] w-full overflow-auto rounded-lg border bg-[#faf9fd] bg-[radial-gradient(#d5d9e5_1px,transparent_1px)] [background-size:18px_18px] transition ${
+      className={`relative h-full ${fillContainer ? 'min-h-0' : 'min-h-[540px]'} w-full overflow-auto rounded-lg border bg-[#faf9fd] bg-[radial-gradient(#d5d9e5_1px,transparent_1px)] [background-size:18px_18px] transition ${
         dragOverCanvas ? 'border-primary ring-2 ring-primary/20' : 'border-[#d9dce5]'
       }`}
     >

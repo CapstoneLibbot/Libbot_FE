@@ -274,6 +274,11 @@
   font-weight: 450;
 }
 
+.login-input-wrap input[type="password"]::-ms-reveal,
+.login-input-wrap input[type="password"]::-ms-clear {
+  display: none;
+}
+
 .login-input-wrap input::placeholder {
   color: #aab4c2;
 }

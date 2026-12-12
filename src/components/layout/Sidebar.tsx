@@ -1,7 +1,6 @@
 import { Link, NavLink } from 'react-router'
 import {
   Activity,
-  ArrowLeftRight,
   BookOpen,
   Bot,
   ClipboardList,
@@ -11,7 +10,6 @@ import {
   Route,
   ScanSearch,
   Send,
-  Settings,
   Tags,
   Warehouse,
   UsersRound,
@@ -49,7 +47,7 @@ const menuItems = [
     path: '/operations',
   },
   {
-    label: 'Workflows',
+    label: 'Quy trình',
     icon: Activity,
     path: '/workflows',
   },
@@ -89,27 +87,19 @@ const menuItems = [
     path: '/book-categories',
   },
   {
-    label: 'Mượn trả sách',
-    icon: ArrowLeftRight,
-    path: '/book-transactions',
-  },
-  {
     label: 'Báo cáo',
     icon: FileBarChart,
     path: '/reports',
-  },
-  {
-    label: 'Cài đặt',
-    icon: Settings,
-    path: '/settings',
   },
 ]
 
 function Sidebar() {
   const session = getAuthSession()
   const isAdmin = isAdminRole(session?.role ?? null)
+  const isLibrarian = isLibrarianRole(session?.role ?? null)
   const visibleMenuItems = menuItems.filter(
-    (item) => item.path !== '/accounts' || isAdmin,
+    (item) => (item.path !== '/accounts' || isAdmin)
+      && (!isLibrarian || !['/dispatch', '/camera-test'].includes(item.path)),
   )
   const username = session?.username || session?.fullName || 'Người dùng'
   const roleLabel = isAdmin

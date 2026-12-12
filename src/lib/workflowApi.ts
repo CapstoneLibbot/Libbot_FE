@@ -1,5 +1,5 @@
 import { apiClient } from '@/features/maps/api/runtimeApi'
-import type { WorkflowStatus, WorkflowStepType, WorkflowType } from '@/types/workflow'
+import { WorkflowStatus, type WorkflowStepType, type WorkflowType } from '@/types/workflow'
 
 export type WorkflowStepWrite = {
   sequence: number
@@ -9,19 +9,13 @@ export type WorkflowStepWrite = {
   configuration: Record<string, unknown>
 }
 
-export type WorkflowTaskWrite = {
-  sequence: number
-  name: string
-  description: string
-  steps: WorkflowStepWrite[]
-}
-
 export type WorkflowWrite = {
   name: string
   description: string
   type: string
-  isActive: boolean
-  tasks: WorkflowTaskWrite[]
+  code: string
+  status: WorkflowStatus
+  steps: WorkflowStepWrite[]
 }
 
 export type WorkflowStepRecord = {
@@ -47,6 +41,8 @@ export type WorkflowRecord = {
   description: string | null
   type: string
   code?: string | null
+  status?: WorkflowStatus
+  createdAt?: string | null
   isActive: boolean
   tasks: WorkflowTaskRecord[]
 }
@@ -58,7 +54,6 @@ export type WorkflowListItem = {
   type: WorkflowType | string
   code?: string | null
   status: WorkflowStatus | 'Draft' | 'Active' | 'Inactive' | string
-  isActive: boolean
   createdAt: string
 }
 
@@ -122,13 +117,52 @@ export async function getWorkflowMetadataFromApi(): Promise<WorkflowMetadata> {
 }
 
 export async function getWorkflowFromApi(id: string): Promise<WorkflowRecord> {
-  return (await apiClient.get<WorkflowRecord>(`/workflows/${encodeURIComponent(id)}`)).data
+  const response = await apiClient.get<WorkflowRecord | WorkflowApiRecord>(`/workflows/${encodeURIComponent(id)}`)
+  return toWorkflowRecord(response.data)
 }
 
 export async function createWorkflowInApi(workflow: WorkflowWrite): Promise<WorkflowRecord> {
-  return (await apiClient.post<WorkflowRecord>('/workflows', workflow)).data
+  const response = await apiClient.post<WorkflowRecord | WorkflowApiRecord>('/workflows', workflow)
+  return toWorkflowRecord(response.data)
 }
 
 export async function updateWorkflowInApi(id: string, workflow: WorkflowWrite): Promise<WorkflowRecord> {
-  return (await apiClient.put<WorkflowRecord>(`/workflows/${encodeURIComponent(id)}`, workflow)).data
+  const response = await apiClient.put<WorkflowRecord | WorkflowApiRecord>(
+    `/workflows/${encodeURIComponent(id)}`,
+    workflow,
+  )
+  return toWorkflowRecord(response.data)
+}
+
+type WorkflowApiRecord = Omit<WorkflowRecord, 'tasks' | 'isActive' | 'status'> & {
+  status: WorkflowStatus | 'Draft' | 'Active' | 'Inactive' | string
+  steps: WorkflowStepRecord[]
+}
+
+function toWorkflowRecord(record: WorkflowRecord | WorkflowApiRecord): WorkflowRecord {
+  if ('tasks' in record) return record
+
+  const { status, steps, ...workflow } = record
+  const taskId = `workflow:${record.id}`
+  const statusValue =
+    status === 'Draft' ? WorkflowStatus.Draft
+      : status === 'Active' ? WorkflowStatus.Active
+        : status === 'Inactive' ? WorkflowStatus.Inactive
+          : Number(status)
+  const normalizedStatus = [WorkflowStatus.Draft, WorkflowStatus.Active, WorkflowStatus.Inactive]
+    .includes(statusValue as WorkflowStatus)
+    ? statusValue as WorkflowStatus
+    : undefined
+  return {
+    ...workflow,
+    status: normalizedStatus,
+    isActive: normalizedStatus === WorkflowStatus.Active,
+    tasks: [{
+      id: taskId,
+      sequence: 1,
+      name: 'WORKFLOW_STEPS',
+      description: '',
+      steps,
+    }],
+  }
 }

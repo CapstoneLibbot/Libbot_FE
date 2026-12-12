@@ -21,7 +21,7 @@ const statusQueryNames: Record<WorkflowStatus, 'Draft' | 'Active' | 'Inactive'> 
   [WorkflowStatus.Inactive]: 'Inactive',
 }
 
-function normalizeStatus(raw: WorkflowListItem['status'], isActive: boolean): WorkflowStatus {
+function normalizeStatus(raw: WorkflowListItem['status']): WorkflowStatus {
   if (typeof raw === 'number') {
     if (raw === WorkflowStatus.Draft || raw === WorkflowStatus.Active || raw === WorkflowStatus.Inactive) {
       return raw
@@ -33,7 +33,7 @@ function normalizeStatus(raw: WorkflowListItem['status'], isActive: boolean): Wo
     if (normalized === 'active' || normalized === '2') return WorkflowStatus.Active
     if (normalized === 'inactive' || normalized === '3') return WorkflowStatus.Inactive
   }
-  return isActive ? WorkflowStatus.Active : WorkflowStatus.Inactive
+  return WorkflowStatus.Draft
 }
 
 function formatWorkflowType(rawType: string, rawCode?: string | null): string {
@@ -107,7 +107,7 @@ function WorkflowList() {
 
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-[#17181c]">
-                Workflows
+                Quy trình
               </h1>
               <p className="mt-0.5 text-sm text-[#596174]">
                 Quản lý và theo dõi các quy trình của thư viện.
@@ -209,7 +209,7 @@ function WorkflowList() {
                   </tr>
                 ) : workflows.length > 0 ? (
                   workflows.map((workflow) => {
-                    const wfStatus = normalizeStatus(workflow.status, workflow.isActive)
+                    const wfStatus = normalizeStatus(workflow.status)
                     return (
                       <tr
                         key={workflow.id}

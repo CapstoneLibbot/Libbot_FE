@@ -6,6 +6,7 @@ import {
   Routes,
   useLocation,
 } from 'react-router'
+import type { ReactNode } from 'react'
 
 import Sidebar from '../components/layout/Sidebar'
 import OperationBanner from '../components/layout/OperationBanner'
@@ -47,7 +48,12 @@ import ReceiptDetail from '../pages/book-transactions/ReceiptDetail'
 import IssueCreate from '../pages/book-transactions/IssueCreate'
 import IssueDetail from '../pages/book-transactions/IssueDetail'
 import Login from '../pages/auth/Login'
-import { getAccessToken, getAuthSession, isAdminRole } from '@/services/http/authTokens'
+import {
+  getAccessToken,
+  getAuthSession,
+  isAdminRole,
+  isLibrarianRole,
+} from '@/services/http/authTokens'
 
 function PlaceholderPage({
   title,
@@ -107,6 +113,13 @@ function AccountDetailRoute() {
     return <Navigate to="/profile" replace />
   }
   return <AccountDetail />
+}
+
+function LibrarianRestrictedRoute({ children }: { children: ReactNode }) {
+  if (isLibrarianRole(getAuthSession()?.role ?? null)) {
+    return <Navigate to="/libbot" replace />
+  }
+  return children
 }
 
 function AppRouter() {
@@ -179,7 +192,11 @@ function AppRouter() {
 
           <Route
             path="/dispatch"
-            element={<DispatchWorkflowPage />}
+            element={
+              <LibrarianRestrictedRoute>
+                <DispatchWorkflowPage />
+              </LibrarianRestrictedRoute>
+            }
           />
 
           <Route
@@ -214,7 +231,11 @@ function AppRouter() {
 
           <Route
             path="/camera-test"
-            element={<ShelfCameraTest />}
+            element={
+              <LibrarianRestrictedRoute>
+                <ShelfCameraTest />
+              </LibrarianRestrictedRoute>
+            }
           />
 
           <Route
