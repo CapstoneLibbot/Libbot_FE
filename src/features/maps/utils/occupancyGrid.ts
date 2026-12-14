@@ -7,48 +7,6 @@ import { inferVerticalRotationAngle } from './orientation'
 
 const OCCUPIED_THRESHOLD = 65
 
-type SimulationMapFile = {
-  imageWidth: number
-  imageHeight: number
-  resolution: number
-  origin: [number, number, number]
-  widthMeters: number
-  heightMeters: number
-  components?: Array<{
-    worldX: number
-    worldY: number
-    size: [number, number, number]
-  }>
-}
-
-export function simulationMapToMetadata(input: SimulationMapFile): OccupancyMapMetadata {
-  const [originX, originY] = input.origin
-  const components = Array.isArray(input.components) ? input.components : []
-  return {
-    imageWidth: input.imageWidth,
-    imageHeight: input.imageHeight,
-    resolution: input.resolution,
-    origin: input.origin,
-    widthMeters: input.widthMeters,
-    heightMeters: input.heightMeters,
-    verticalRotation: inferVerticalRotationAngle(input.imageWidth, input.imageHeight, () => true),
-    obstacles: components.map((component) => {
-      const worldWidth = component.size[0]
-      const worldHeight = component.size[1]
-      return {
-        pixelX: (component.worldX - worldWidth / 2 - originX) / input.resolution,
-        pixelY: input.imageHeight - (component.worldY + worldHeight / 2 - originY) / input.resolution,
-        pixelWidth: worldWidth / input.resolution,
-        pixelHeight: worldHeight / input.resolution,
-        worldX: component.worldX,
-        worldY: component.worldY,
-        worldWidth,
-        worldHeight,
-      }
-    }),
-  }
-}
-
 export function occupancyGridToMapMetadata(
   grid: LiveOccupancyGrid,
 ): OccupancyMapMetadata {

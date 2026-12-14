@@ -24,23 +24,19 @@ export async function getDispatchWorkflows(): Promise<DispatchWorkflow[]> {
 
 export async function createJob(input: CreateJobInput): Promise<Job> {
   const { runtimeId, ...rest } = input
-  const data = (await apiClient.post<Job & { execution_mode?: CreateJobInput['runtimeId'] }>('/jobs', {
-    ...rest,
-    execution_mode: runtimeId,
-  })).data
+  const data = (await apiClient.post<Job>('/jobs', rest)).data
   return {
     ...data,
-    runtimeId: data.runtimeId ?? data.execution_mode ?? runtimeId,
+    runtimeId: data.runtimeId ?? runtimeId,
   }
 }
 
 export async function startJob(
   jobId: string,
-  runtimeId: CreateJobInput['runtimeId'],
+  _runtimeId?: CreateJobInput['runtimeId'],
   armLeaseId?: string | null,
 ): Promise<void> {
   await apiClient.post(`/jobs/${encodeURIComponent(jobId)}/start`, {
-    execution_mode: runtimeId,
     armLeaseId,
   })
 }
@@ -59,14 +55,8 @@ export interface ResetStuckJobsResult {
   robotReset: Record<string, string>
 }
 
-export async function resetStuckJobs(
-  executionMode?: 'real' | 'sim',
-): Promise<ResetStuckJobsResult> {
-  return (
-    await apiClient.post<ResetStuckJobsResult>('/jobs/reset', null, {
-      params: executionMode ? { execution_mode: executionMode } : undefined,
-    })
-  ).data
+export async function resetStuckJobs(): Promise<ResetStuckJobsResult> {
+  return (await apiClient.post<ResetStuckJobsResult>('/jobs/reset')).data
 }
 
 export async function submitJobEvent(

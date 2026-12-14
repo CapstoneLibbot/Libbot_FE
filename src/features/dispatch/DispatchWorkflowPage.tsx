@@ -34,7 +34,7 @@ import type {
   Pose2D,
   RobotRuntime,
 } from '../maps/types/runtime'
-import { occupancyGridToMapMetadata, simulationMapToMetadata } from '../maps/utils/occupancyGrid'
+import { occupancyGridToMapMetadata } from '../maps/utils/occupancyGrid'
 import {
   apiErrorMessage,
   cancelJob,
@@ -213,10 +213,10 @@ export default function DispatchWorkflowPage() {
   const [workflows, setWorkflows] = useState<DispatchWorkflow[]>([])
   const [workflowId, setWorkflowId] = useState('')
   const [runtimes, setRuntimes] = useState<RobotRuntime[]>([])
-  const [runtimeId, setRuntimeId] = useState<DispatchRuntimeId>('sim')
+  const runtimeId: DispatchRuntimeId = 'real'
   const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
   const [map, setMap] = useState<OccupancyMapMetadata | null>(null)
-  const [mapLabel, setMapLabel] = useState('Bản đồ mô phỏng thư viện')
+  const [mapLabel, setMapLabel] = useState('Bản đồ robot')
   const [mapLoading, setMapLoading] = useState(true)
   const [mapError, setMapError] = useState('')
   const [view, setView] = useState<ViewMode>('SPLIT')
@@ -224,7 +224,7 @@ export default function DispatchWorkflowPage() {
   const [draft, setDraft] = useState<Pose2D | null>(null)
   const [leaseId, setLeaseId] = useState<string | null>(null)
   const leaseRef = useRef<string | null>(null)
-  const runtimeIdRef = useRef<DispatchRuntimeId>('sim')
+  const runtimeIdRef = useRef<DispatchRuntimeId>('real')
   const [priority, setPriority] = useState('HIGH')
   const [mapContext, setMapContext] = useState<MapContext | null>(null)
   const [mapContextLoading, setMapContextLoading] = useState(false)
@@ -451,29 +451,6 @@ export default function DispatchWorkflowPage() {
     setMapError('')
     setMap(null)
 
-    if (runtimeId === 'sim') {
-      const controller = new AbortController()
-      void fetch('/maps/library-map.json', { signal: controller.signal })
-        .then((response) => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`)
-          return response.json() as Promise<Parameters<typeof simulationMapToMetadata>[0]>
-        })
-        .then((nextMap) => {
-          if (active) {
-            setMap(simulationMapToMetadata(nextMap))
-            setMapLabel('Simulation library map')
-          }
-        })
-        .catch((cause) => {
-          if (active && !controller.signal.aborted) setMapError(apiErrorMessage(cause, 'Could not load simulation map.'))
-        })
-        .finally(() => { if (active) setMapLoading(false) })
-      return () => {
-        active = false
-        controller.abort()
-      }
-    }
-
     void (async () => {
       try {
         const latest = await getLatestSavedRobotMap()
@@ -518,7 +495,6 @@ export default function DispatchWorkflowPage() {
     void signalRClient.subscribeLibrarian()
     const unsubscribeAutoCharge = signalRClient.subscribe<AutoChargeStartedEvent>('AutoChargeStarted', (payload) => {
       if (payload.runtimeId.toLowerCase() !== 'real') return
-      setRuntimeId('real')
       setJobId(payload.jobId)
       setExecution({
         jobId: payload.jobId,
@@ -579,25 +555,6 @@ export default function DispatchWorkflowPage() {
       if (leaseRef.current) void disarmRuntime(runtimeIdRef.current)
     }
   }, [])
-
-  const selectRuntime = async (next: DispatchRuntimeId) => {
-    if (leaseId) {
-      try { await disarmRuntime(runtimeId) } catch { /* Lease may already have expired. */ }
-    }
-    setRuntimeId(next)
-    setLeaseId(null)
-    setDraft(null)
-    setJobId('')
-    setExecution(null)
-    setSelectedEndpointValues({})
-    setSelectedShelfValues({})
-    setSelectedBookId('')
-    setSelectedBookItemId('')
-    setSelectedFacilityId('')
-    setError('')
-    setNotice('')
-    if (next === 'sim') setMode('GOAL')
-  }
 
   const runAction = async (name: string, action: () => Promise<void>) => {
     setBusyAction(name)
@@ -747,12 +704,8 @@ export default function DispatchWorkflowPage() {
         </header>
 
         <section className="col-span-3 flex items-center justify-between gap-3 rounded-xl border border-[#294852] bg-[#102129] p-1.5">
-          <div className="flex gap-2">
-            {(['sim', 'real'] as const).map((id) => (
-              <button key={id} type="button" onClick={() => void selectRuntime(id)} className={`${buttonClass} ${runtimeId === id ? 'bg-[#087f9a] text-white' : 'bg-[#14272f] text-[#9fb1b8]'}`}>
-                {id.toUpperCase()} <span className="font-normal">{runtimes.find((item) => item.id.toLowerCase() === id)?.displayName ?? 'runtime'}</span>
-              </button>
-            ))}
+          <div className="flex items-center gap-2 px-2 text-xs font-semibold text-white">
+            <span>{runtimes.find((item) => item.id.toLowerCase() === 'real')?.displayName ?? 'LiBot'}</span>
           </div>
           <div className="flex gap-1">
             {(['SPLIT', '2D', '3D'] as const).map((item) => (

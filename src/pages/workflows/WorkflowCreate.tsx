@@ -266,7 +266,7 @@ function WorkflowCreate() {
           <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-4 overflow-y-auto xl:grid-cols-[260px_minmax(0,1fr)_380px] xl:grid-rows-1 xl:overflow-hidden">
             <div className="min-h-[400px] min-w-0 overflow-hidden xl:min-h-0">
               <WorkflowStepPalette
-                allowedStepTypes={['MOVE', 'WAIT', 'NOTIFY']}
+                allowedStepTypes={['MOVE', 'WAIT', 'NOTIFY', 'END']}
                 onAddStep={(type) => handleAddOrDropStep(type)}
               />
             </div>

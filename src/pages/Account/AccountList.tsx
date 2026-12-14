@@ -48,10 +48,13 @@ export default function AccountList() {
       const result = await accountApi.getAccounts({
         page,
         pageSize: PAGE_SIZE,
-        sortBy: 'email',
-        sortOrder: 'asc',
+        sortBy: 'createdAtUtc',
+        sortOrder: 'desc',
       })
-      setAccounts(result.items)
+      setAccounts([...result.items].sort((first, second) =>
+        (Date.parse(second.createdAtUtc) || 0) - (Date.parse(first.createdAtUtc) || 0)
+        || second.id.localeCompare(first.id),
+      ))
       setTotalCount(result.totalCount)
       setTotalPages(Math.max(1, result.totalPages))
     } catch (error) {

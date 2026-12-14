@@ -1,4 +1,4 @@
-export type InventoryRuntime = 'real' | 'sim'
+export type InventoryRuntime = 'real'
 export type InventoryScopeType = 'SHELF'
 export type InventoryReportType = 'INVENTORY' | 'MISPLACED_BOOK_DETECTION'
 

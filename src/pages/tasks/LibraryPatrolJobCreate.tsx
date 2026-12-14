@@ -183,7 +183,7 @@ function LibraryPatrolJobCreate({ onBack }: { onBack: () => void }) {
       const job = await createJob({
         workflowId: workflow.id,
         priority: 'NORMAL',
-        runtimeId: runtimeId as 'sim' | 'real',
+        runtimeId: 'real',
         name,
         description,
         initialContext: {

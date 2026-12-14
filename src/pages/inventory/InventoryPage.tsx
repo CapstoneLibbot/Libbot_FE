@@ -11,7 +11,7 @@ const jobPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 
 function InventoryPage() {
   const [jobId, setJobId] = useState('')
-  const [runtimeId, setRuntimeId] = useState<InventoryRuntime>('real')
+  const [runtimeId] = useState<InventoryRuntime>('real')
   const [shelfName, setShelfName] = useState('')
   const [shelves, setShelves] = useState<InventoryShelfRecord[]>([])
   const [shelfLoading, setShelfLoading] = useState(true)
@@ -70,16 +70,11 @@ function InventoryPage() {
         <form onSubmit={(event) => void handleSubmit(event)} className="max-w-3xl space-y-5 border border-[#d9dce5] bg-white p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e6eb] pb-4">
             <h2 className="text-base font-semibold">Ghi nhận lượt quét QR</h2>
-            <div className="inline-flex border border-[#d7d9e2] bg-[#f5f4f8] p-1" role="group" aria-label="Môi trường chạy">
-              {(['real', 'sim'] as const).map((runtime) => (
-                <button key={runtime} type="button" aria-pressed={runtimeId === runtime} onClick={() => setRuntimeId(runtime)} className={runtimeId === runtime ? 'h-8 min-w-20 bg-white px-3 text-xs font-semibold text-primary shadow-sm' : 'h-8 min-w-20 px-3 text-xs font-medium text-[#596174] hover:text-[#17181c]'}>{runtime.toUpperCase()}</button>
-              ))}
-            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block space-y-1.5 text-sm font-medium sm:col-span-2">Mã nhiệm vụ <span className="text-[#b42318]">*</span><input required pattern={jobPattern} title="Nhập mã nhiệm vụ GUID hợp lệ" value={jobId} onChange={(event) => setJobId(event.target.value)} placeholder="00000000-0000-0000-0000-000000000000" className={inputClassName} /></label>
-            <label className="block space-y-1.5 text-sm font-medium">Kệ {runtimeId === 'real' && <span className="text-[#b42318]">*</span>}<select required={runtimeId === 'real'} disabled={shelfLoading || !!shelfError} value={shelfName} onChange={(event) => setShelfName(event.target.value)} className={`${inputClassName} appearance-none disabled:bg-[#f5f5f7]`}><option value="">{shelfLoading ? 'Đang tải danh sách kệ…' : shelfError ? 'Không có danh sách kệ' : 'Chọn kệ'}</option>{shelves.map((shelf) => <option key={shelf.id} value={shelf.name}>{shelf.name}</option>)}</select></label>
+            <label className="block space-y-1.5 text-sm font-medium">Kệ <span className="text-[#b42318]">*</span><select required disabled={shelfLoading || !!shelfError} value={shelfName} onChange={(event) => setShelfName(event.target.value)} className={`${inputClassName} appearance-none disabled:bg-[#f5f5f7]`}><option value="">{shelfLoading ? 'Đang tải danh sách kệ…' : shelfError ? 'Không có danh sách kệ' : 'Chọn kệ'}</option>{shelves.map((shelf) => <option key={shelf.id} value={shelf.name}>{shelf.name}</option>)}</select></label>
             <label className="block space-y-1.5 text-sm font-medium">Tầng kệ<select value={levelNumber} onChange={(event) => setLevelNumber(Number(event.target.value) as 1 | 2)} className={`${inputClassName} appearance-none`}><option value={1}>Tầng 1 · nửa dưới</option><option value={2}>Tầng 2 · nửa trên</option></select></label>
             <label className="block space-y-1.5 text-sm font-medium">Mã QR <span className="text-[#b42318]">*</span><div className="relative"><Barcode className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#687386]" /><input required maxLength={100} autoComplete="off" value={qrCode} onChange={(event) => setQrCode(event.target.value)} placeholder="Quét hoặc nhập mã QR" className={`${inputClassName} pl-9`} /></div></label>
           </div>

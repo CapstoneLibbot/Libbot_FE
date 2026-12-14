@@ -34,8 +34,15 @@ export interface InventoryReportDetailItem {
   detectedShelfLevelId: string | null
   detectedShelf: string | null
   detectedLevelNumber: number | null
-  status: string
+  status: 'Process' | 'Complete' | 'Fail'
   result: unknown
+}
+
+export function inventoryDetailResultStatus(detail: InventoryReportDetailItem): string | null {
+  if (!detail.result || typeof detail.result !== 'object' || Array.isArray(detail.result)) return null
+  const result = detail.result as Record<string, unknown>
+  const status = result.status ?? result.Status ?? result.legacy_detail_status
+  return typeof status === 'string' ? status.toUpperCase() : null
 }
 
 export interface InventoryReportDetail extends InventoryReportListItem {
@@ -53,7 +60,7 @@ export interface PatrolReportListItem {
 
 export interface PatrolReportDetail extends PatrolReportListItem {
   data: {
-    images?: { evidence_id?: string; object_key?: string; category?: string; observed_at?: string }[]
+    images?: { evidence_id?: string; object_key?: string; category?: string; endpoint_name?: string; observed_at?: string }[]
     observations?: {
       evidence_id?: string
       category?: string
@@ -91,11 +98,17 @@ async function get<T>(path: string): Promise<T> {
 
 export const reportApi = {
   getInventoryReports: (page: number, pageSize = 25) =>
-    get<ReportPage<InventoryReportListItem>>(`/api/reports/inventory?page=${page}&pageSize=${pageSize}`),
+    get<ReportPage<InventoryReportListItem>>(
+      `/api/reports/inventory?page=${page}&pageSize=${pageSize}&sortBy=createdAtUtc&sortOrder=desc`,
+    ),
   getInventoryReport: (reportId: string) =>
     get<InventoryReportDetail>(`/api/reports/inventory/${encodeURIComponent(reportId)}`),
   getPatrolReports: (page: number, pageSize = 25) =>
-    get<ReportPage<PatrolReportListItem>>(`/api/reports/patrol?page=${page}&pageSize=${pageSize}`),
+    get<ReportPage<PatrolReportListItem>>(
+      `/api/reports/patrol?page=${page}&pageSize=${pageSize}&sortBy=createdAtUtc&sortOrder=desc`,
+    ),
   getPatrolReport: (reportId: string) =>
     get<PatrolReportDetail>(`/api/reports/patrol/${encodeURIComponent(reportId)}`),
+  getPatrolImageUrl: (jobId: string, evidenceId: string) =>
+    get<{ downloadUrl: string }>(`/api/workflow-data/patrol/evidence/${encodeURIComponent(evidenceId)}/download-url?jobId=${encodeURIComponent(jobId)}`),
 }

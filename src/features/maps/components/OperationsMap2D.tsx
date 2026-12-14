@@ -38,6 +38,7 @@ type Props = {
   showEndpoints?: boolean
   showZones?: boolean
   zoom?: number
+  interactive?: boolean
   onDraftChange: (pose: Pose2D) => void
   onEndpointClick?: (ep: MapOverlayEndpoint) => void
 }
@@ -67,6 +68,7 @@ export default function OperationsMap2D({
   showEndpoints = true,
   showZones = true,
   zoom = 1,
+  interactive = true,
   onDraftChange,
   onEndpointClick,
 }: Props) {
@@ -94,6 +96,7 @@ export default function OperationsMap2D({
   }
 
   const pointerDown = (event: PointerEvent<SVGSVGElement>) => {
+    if (!interactive) return
     const point = eventPoint(event)
     if (!point) return
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -102,6 +105,7 @@ export default function OperationsMap2D({
   }
 
   const pointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    if (!interactive) return
     if (!dragStart.current) return
     const point = eventPoint(event)
     if (!point) return
@@ -124,13 +128,13 @@ export default function OperationsMap2D({
 
   return (
     <svg
-      className="h-full min-h-0 w-full touch-none cursor-crosshair select-none"
+      className={`block h-full min-h-0 w-full select-none ${interactive ? 'touch-none cursor-crosshair' : 'cursor-default'}`}
       viewBox={`${viewX} ${viewY} ${viewW} ${viewH}`}
       preserveAspectRatio="xMidYMid meet"
-      onPointerDown={pointerDown}
-      onPointerMove={pointerMove}
-      onPointerUp={() => { dragStart.current = null }}
-      onPointerCancel={() => { dragStart.current = null }}
+      onPointerDown={interactive ? pointerDown : undefined}
+      onPointerMove={interactive ? pointerMove : undefined}
+      onPointerUp={interactive ? () => { dragStart.current = null } : undefined}
+      onPointerCancel={interactive ? () => { dragStart.current = null } : undefined}
       role="application"
       aria-label="Bản đồ điều hướng robot"
     >

@@ -51,7 +51,7 @@ function WorkflowList() {
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [status, setStatus] = useState<'All' | WorkflowStatus>('All')
+  const [status, setStatus] = useState<'All' | WorkflowStatus>(WorkflowStatus.Active)
   const [currentPage, setCurrentPage] = useState(1)
 
   useEffect(() => {
@@ -70,8 +70,15 @@ function WorkflowList() {
         pageSize: PAGE_SIZE,
         search: debouncedSearch || undefined,
         status: status === 'All' ? undefined : statusQueryNames[status],
+        sortBy: 'createdAt',
+        sortOrder: 'desc',
       })
-      setWorkflows(Array.isArray(pageData.items) ? pageData.items : [])
+      setWorkflows(Array.isArray(pageData.items)
+        ? [...pageData.items].sort((first, second) =>
+            (Date.parse(second.createdAt) || 0) - (Date.parse(first.createdAt) || 0)
+            || second.id.localeCompare(first.id),
+          )
+        : [])
       setTotalCount(pageData.totalCount ?? 0)
       setTotalPages(Math.max(1, pageData.totalPages ?? 1))
     } catch (cause) {

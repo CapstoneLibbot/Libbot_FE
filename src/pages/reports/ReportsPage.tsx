@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { AlertTriangle, ChevronLeft, ChevronRight, ClipboardList, FileBarChart, RefreshCw, Route } from 'lucide-react'
 import { formatProjectDateTime } from '@/lib/dateTime'
 import {
+  inventoryDetailResultStatus,
   reportApi,
   type InventoryReportDetail,
   type InventoryReportListItem,
@@ -33,10 +34,22 @@ function ReportsPage() {
 
     const request = tab === 'inventory'
       ? reportApi.getInventoryReports(page, pageSize).then((result) => {
-          if (active) setInventoryReports(result)
+          if (active) setInventoryReports({
+            ...result,
+            items: [...result.items].sort((first, second) =>
+              (Date.parse(second.createdAtUtc) || 0) - (Date.parse(first.createdAtUtc) || 0)
+              || second.reportId.localeCompare(first.reportId),
+            ),
+          })
         })
       : reportApi.getPatrolReports(page, pageSize).then((result) => {
-          if (active) setPatrolReports(result)
+          if (active) setPatrolReports({
+            ...result,
+            items: [...result.items].sort((first, second) =>
+              (Date.parse(second.createdAtUtc) || 0) - (Date.parse(first.createdAtUtc) || 0)
+              || second.reportId.localeCompare(first.reportId),
+            ),
+          })
         })
 
     void request
@@ -194,7 +207,7 @@ export function InventoryReportView({ report }: { report: InventoryReportDetail 
             <tbody className="divide-y divide-[#edf0f4]">
               {report.details.map((detail) => <tr key={detail.id}>
                 <td className="px-5 py-3 font-mono text-xs">{detail.qrCode || 'Không đọc được QR'}</td>
-                <td className="px-4 py-3"><StatusBadge status={detail.status} /></td>
+                <td className="px-4 py-3"><StatusBadge status={detail.status} />{' '}{inventoryDetailResultStatus(detail) && <StatusBadge status={inventoryDetailResultStatus(detail)!} />}</td>
                 <td className="px-4 py-3">{shelfLabel(detail.expectedShelf, detail.expectedLevelNumber)}</td>
                 <td className="px-4 py-3">{shelfLabel(detail.detectedShelf, detail.detectedLevelNumber)}</td>
               </tr>)}
@@ -216,6 +229,14 @@ export function PatrolReportView({ report }: { report: PatrolReportDetail }) {
     <div className="grid gap-3 p-4 sm:grid-cols-2">
       <Metric label="Quan sát" value={observations.length} />
       <Metric label="Ảnh bằng chứng" value={images.length} />
+    </div>
+    <div className="border-t border-[#e4e6eb] px-5 py-4">
+      <h3 className="mb-3 text-sm font-semibold">Ảnh bằng chứng</h3>
+      {images.length === 0
+        ? <p className="text-sm text-[#687386]">Báo cáo này chưa có ảnh được lưu.</p>
+        : <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {images.map((image, index) => <PatrolReportImage key={image.evidence_id || index} jobId={report.jobId} image={image} />)}
+        </div>}
     </div>
     <div className="border-t border-[#e4e6eb]">
       <div className="flex items-center justify-between px-5 py-3"><h3 className="text-sm font-semibold">Các quan sát</h3><span className={mutedClass}>{observations.length} dòng</span></div>
@@ -239,6 +260,34 @@ export function PatrolReportView({ report }: { report: PatrolReportDetail }) {
   </>
 }
 
+function PatrolReportImage({ jobId, image }: { jobId: string; image: NonNullable<NonNullable<PatrolReportDetail['data']>['images']>[number] }) {
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    setImageUrl(null)
+    setError(false)
+    if (!image.evidence_id) {
+      setError(true)
+      return
+    }
+    let active = true
+    void reportApi.getPatrolImageUrl(jobId, image.evidence_id)
+      .then((result) => { if (active) setImageUrl(result.downloadUrl) })
+      .catch(() => { if (active) setError(true) })
+    return () => { active = false }
+  }, [jobId, image.evidence_id])
+
+  return <figure className="overflow-hidden border border-[#e4e6eb] bg-[#fcfcfd]">
+    {imageUrl && !error
+      ? <a href={imageUrl} target="_blank" rel="noreferrer"><img src={imageUrl} alt={image.endpoint_name ? `Ảnh tại ${image.endpoint_name}` : 'Ảnh bằng chứng tuần tra'} className="h-48 w-full object-cover" onError={() => setError(true)} /></a>
+      : <div className="flex h-48 items-center justify-center px-4 text-center text-sm text-[#687386]">{error ? 'Không tải được ảnh.' : 'Đang tải ảnh...'}</div>}
+    <figcaption className="px-3 py-2 text-xs text-[#596174]">
+      <p>{image.endpoint_name || image.category || 'Ảnh tuần tra'}</p>
+      {image.observed_at && <p className="mt-1">{formatProjectDateTime(image.observed_at)}</p>}
+    </figcaption>
+  </figure>
+}
+
 function Metric({ label, value, tone }: { label: string; value: number; tone?: 'green' | 'red' }) {
   const valueColor = tone === 'green' ? 'text-emerald-700' : tone === 'red' ? 'text-rose-700' : 'text-[#17181c]'
   return <div className="border border-[#e4e6eb] bg-[#fcfcfd] px-4 py-3"><p className="text-xs text-[#687386]">{label}</p><p className={`mt-1 text-xl font-semibold ${valueColor}`}>{value}</p></div>
@@ -246,15 +295,15 @@ function Metric({ label, value, tone }: { label: string; value: number; tone?: '
 
 function StatusBadge({ status }: { status: string }) {
   const normalized = status.toUpperCase()
-  const className = normalized === 'COMPLETED' || normalized === 'AVAILABLE' || normalized === 'VERIFIED'
+  const className = normalized === 'COMPLETE' || normalized === 'COMPLETED' || normalized === 'AVAILABLE' || normalized === 'VERIFIED'
     ? 'bg-emerald-50 text-emerald-700'
     : normalized === 'PARTIAL' || normalized === 'MISSING' || normalized === 'UNKNOWN'
       ? 'bg-amber-50 text-amber-800'
-      : normalized === 'MISPLACED' || normalized === 'FAILED' || normalized === 'AMBIGUOUS'
+      : normalized === 'MISPLACED' || normalized === 'FAIL' || normalized === 'FAILED' || normalized === 'AMBIGUOUS'
         ? 'bg-rose-50 text-rose-700'
         : 'bg-slate-100 text-slate-700'
   return <span className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold ${className}`}>
-    {normalized === 'MISPLACED' || normalized === 'FAILED' ? <AlertTriangle className="h-3 w-3" /> : null}{status}
+    {normalized === 'MISPLACED' || normalized === 'FAIL' || normalized === 'FAILED' ? <AlertTriangle className="h-3 w-3" /> : null}{status}
   </span>
 }
 

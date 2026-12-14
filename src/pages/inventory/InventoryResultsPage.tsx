@@ -13,7 +13,7 @@ const jobPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 function InventoryResultsPage() {
   const [searchParams] = useSearchParams()
   const [jobId, setJobId] = useState('')
-  const [runtimeId, setRuntimeId] = useState<InventoryRuntime>('real')
+  const [runtimeId] = useState<InventoryRuntime>('real')
   const [scopeType, setScopeType] = useState<'SHELF' | 'AREA'>('SHELF')
   const [reportType, setReportType] = useState<'INVENTORY' | 'MISPLACED_BOOK_DETECTION'>('INVENTORY')
   const [report, setReport] = useState<InventoryReportResult | null>(null)
@@ -26,11 +26,9 @@ function InventoryResultsPage() {
   useEffect(() => {
     const requestedJobId = searchParams.get('jobId')
     if (!requestedJobId) return
-    const requestedRuntime = searchParams.get('runtimeId') === 'sim' ? 'sim' : 'real'
     setJobId(requestedJobId)
-    setRuntimeId(requestedRuntime)
     setError('')
-    void inventoryApi.getReport(requestedJobId, requestedRuntime)
+    void inventoryApi.getReport(requestedJobId)
       .then((result) => { setReport(result); setReportJobId(requestedJobId) })
       .catch((requestError) => setError(requestError instanceof Error ? requestError.message : 'Không thể tải báo cáo kiểm kê này.'))
   }, [searchParams])
@@ -97,7 +95,7 @@ function InventoryResultsPage() {
         </header>
 
         <form onSubmit={(event) => void handleSubmit(event)} className="max-w-3xl space-y-5 border border-[#d9dce5] bg-white p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e6eb] pb-4"><h2 className="text-base font-semibold">Tạo báo cáo</h2><div className="inline-flex border border-[#d7d9e2] bg-[#f5f4f8] p-1" role="group" aria-label="Môi trường chạy">{(['real', 'sim'] as const).map((runtime) => <button key={runtime} type="button" aria-pressed={runtimeId === runtime} onClick={() => setRuntimeId(runtime)} className={runtimeId === runtime ? 'h-8 min-w-20 bg-white px-3 text-xs font-semibold text-primary shadow-sm' : 'h-8 min-w-20 px-3 text-xs font-medium text-[#596174] hover:text-[#17181c]'}>{runtime.toUpperCase()}</button>)}</div></div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e6eb] pb-4"><h2 className="text-base font-semibold">Tạo báo cáo</h2></div>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block space-y-1.5 text-sm font-medium sm:col-span-2">Mã nhiệm vụ <span className="text-[#b42318]">*</span><input required pattern={jobPattern} title="Nhập mã nhiệm vụ GUID hợp lệ" value={jobId} onChange={(event) => setJobId(event.target.value)} placeholder="00000000-0000-0000-0000-000000000000" className={inputClassName} /></label>
             <label className="block space-y-1.5 text-sm font-medium">Phạm vi<select value={scopeType} onChange={(event) => setScopeType(event.target.value as 'SHELF' | 'AREA')} className={selectClassName}><option value="SHELF">Kệ</option><option value="AREA">Khu vực</option></select></label>
@@ -127,13 +125,13 @@ function InventoryResultsPage() {
                     ? 'Đã từ chối'
                     : 'Chờ Admin duyệt'}
               </span>
-              <span className="border border-[#d9dce5] bg-white px-2.5 py-1 text-xs font-semibold text-[#414856]">{report.reportType} / {report.runtimeId.toUpperCase()}</span>
+              <span className="border border-[#d9dce5] bg-white px-2.5 py-1 text-xs font-semibold text-[#414856]">{report.reportType}</span>
             </div>
           </header>
 
           {reviewMessage && <p className="border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2 text-sm text-[#15803d]">{reviewMessage}</p>}
 
-          {reviewStatus === 'PENDING_REVIEW' && runtimeId === 'real' && (
+          {reviewStatus === 'PENDING_REVIEW' && (
             <div className="flex flex-wrap items-center justify-between gap-3 border border-amber-200 bg-amber-50/70 px-4 py-3">
               <p className="text-xs text-amber-900">
                 Báo cáo đang ở trạng thái <strong>Chờ duyệt</strong>. Dữ liệu kho chưa thay đổi cho đến khi Admin xác nhận.
@@ -160,7 +158,6 @@ function InventoryResultsPage() {
               </div>
             </div>
           )}
-          {runtimeId === 'sim' && <p className="border border-[#ecd9a8] bg-[#fff8e8] px-3 py-2 text-sm text-[#765600]">Báo cáo mô phỏng chỉ có hiệu lực tạm thời và không được lưu vào cơ sở dữ liệu.</p>}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <div className="border border-[#d9dce5] bg-white px-4 py-4"><p className="text-xs font-medium uppercase text-[#687386]">Số kệ</p><p className="mt-2 text-2xl font-semibold">{report.totalShelves ?? '—'}</p></div>
             <div className="border border-[#d9dce5] bg-white px-4 py-4"><p className="text-xs font-medium uppercase text-[#687386]">Mã QR đã quét</p><p className="mt-2 text-2xl font-semibold">{report.totalBooksScanned}</p></div>

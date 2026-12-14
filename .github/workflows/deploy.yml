@@ -4,12 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      deploy:
-        description: Deploy the published SHA image to the VM
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -74,7 +68,7 @@ jobs:
   deploy:
     name: Deploy FE
     needs: publish
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == true }}
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read

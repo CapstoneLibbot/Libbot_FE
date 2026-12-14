@@ -72,7 +72,13 @@ function LiveJobList() {
     let nextPoll: number | undefined
     const refresh = async () => {
       try {
-        const result = await apiGet<BackendJobListResponse>(`/api/jobs?page=${currentPage}&pageSize=${pageSize}`)
+        const query = new URLSearchParams({
+          page: String(currentPage),
+          pageSize: String(pageSize),
+          sortBy: 'createdAt',
+          sortOrder: 'desc',
+        })
+        const result = await apiGet<BackendJobListResponse>(`/api/jobs?${query}`)
         if (active) {
           setReachable(true)
           setRequestError(null)
