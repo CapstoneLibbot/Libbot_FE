@@ -4,13 +4,13 @@ import {
   Bot,
   Check,
   ClipboardList,
-  Clock3,
   MapPin,
   Radio,
   RefreshCw,
   Settings2,
   X,
 } from 'lucide-react'
+import { useNavigate } from 'react-router'
 
 import LiveOccupancyMap from '@/features/maps/components/LiveOccupancyMap'
 import {
@@ -27,6 +27,7 @@ import type {
   RobotRuntime,
 } from '@/features/maps/types/runtime'
 import { signalRClient } from '@/features/maps/services/signalRClient'
+import { apiGet, type BackendJobListItem, type BackendJobListResponse } from '@/lib/jobApi'
 
 const RUNTIME_ID = 'real'
 const LIBBOT_ROBOT_ID = '8D3CE411-B0C6-474C-ABE4-8E312E008F07'
@@ -35,18 +36,13 @@ type RobotSettings = {
   chargeThreshold: number | null
 }
 
-const SAMPLE_CURRENT_TASK = {
-  name: 'Tuần tra khu vực tầng 1',
-  status: 'Đang thực hiện',
-  location: 'Tầng 1',
-  progress: '3 / 8 điểm',
-  startedAt: '14:00',
-}
-
 function LibBotMonitorPage() {
+  const navigate = useNavigate()
   const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
   const [savedGrid, setSavedGrid] = useState<LiveOccupancyGrid | null>(null)
   const [liveGrid, setLiveGrid] = useState<LiveOccupancyGrid | null>(null)
+  const [runningJobs, setRunningJobs] = useState<BackendJobListItem[]>([])
+  const [jobsError, setJobsError] = useState<string | null>(null)
   const [mapName, setMapName] = useState('')
   const [loadingMap, setLoadingMap] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -94,11 +90,33 @@ function LibBotMonitorPage() {
     }
   }, [])
 
+  const refreshRunningJobs = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const query = new URLSearchParams({ page: '1', pageSize: '100' })
+      const firstPage = await apiGet<BackendJobListResponse>(`/api/jobs?${query}`, signal)
+      const otherPages = await Promise.all(
+        Array.from({ length: Math.max(0, firstPage.totalPages - 1) }, (_, index) => {
+          const pageQuery = new URLSearchParams({ page: String(index + 2), pageSize: '100' })
+          return apiGet<BackendJobListResponse>(`/api/jobs?${pageQuery}`, signal)
+        }),
+      )
+      const jobs = [firstPage, ...otherPages].flatMap((page) => page.items)
+      setRunningJobs(jobs.filter((job) => {
+        const status = String(job.status).trim().toUpperCase()
+        return status === '2' || status === 'RUNNING'
+      }))
+      setJobsError(null)
+    } catch (cause) {
+      if (signal?.aborted) return
+      setJobsError(cause instanceof Error ? cause.message : 'Không tải được danh sách nhiệm vụ.')
+    }
+  }, [])
+
   const refresh = useCallback(async () => {
     setRefreshing(true)
-    await Promise.all([refreshRuntime(), refreshLiveMap(), refreshBatteryConfig()])
+    await Promise.all([refreshRuntime(), refreshLiveMap(), refreshBatteryConfig(), refreshRunningJobs()])
     setRefreshing(false)
-  }, [refreshBatteryConfig, refreshLiveMap, refreshRuntime])
+  }, [refreshBatteryConfig, refreshLiveMap, refreshRunningJobs, refreshRuntime])
 
   useEffect(() => {
     void refreshRuntime()
@@ -109,6 +127,23 @@ function LibBotMonitorPage() {
   useEffect(() => {
     void refreshBatteryConfig()
   }, [refreshBatteryConfig])
+
+  useEffect(() => {
+    let active = true
+    let nextPoll: number | undefined
+    let controller: AbortController | undefined
+    const poll = async () => {
+      controller = new AbortController()
+      await refreshRunningJobs(controller.signal)
+      if (active) nextPoll = window.setTimeout(poll, 5000)
+    }
+    void poll()
+    return () => {
+      active = false
+      controller?.abort()
+      if (nextPoll !== undefined) window.clearTimeout(nextPoll)
+    }
+  }, [refreshRunningJobs])
 
   useEffect(() => {
     const unsubscribeTelemetry = signalRClient.subscribe<RobotRuntime>(
@@ -181,8 +216,8 @@ function LibBotMonitorPage() {
   }, [telemetry?.pose])
 
   return (
-    <div className="flex min-h-full flex-col bg-[#f9f7fd]">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e1e2e8] bg-white px-5 py-5 sm:px-8">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#f9f7fd]">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#e1e2e8] bg-white px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <Bot className="h-5 w-5" />
@@ -203,14 +238,19 @@ function LibBotMonitorPage() {
         </button>
       </header>
 
-      <main className="flex flex-1 flex-col gap-5 p-5 sm:p-8">
+      <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 sm:p-5">
         {error && (
           <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
             Không thể cập nhật trạng thái robot: {error}
           </div>
         )}
+        {jobsError && (
+          <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+            Không thể cập nhật danh sách nhiệm vụ: {jobsError}
+          </div>
+        )}
 
-        <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <section className="grid shrink-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <StatusCard
             icon={<Radio className="h-4 w-4" />}
             label="Kết nối"
@@ -246,32 +286,33 @@ function LibBotMonitorPage() {
           />
         </section>
 
-        <section className="rounded-xl border border-[#e1e2e8] bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <ClipboardList className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="font-semibold text-[#20232b]">Nhiệm vụ đang thực hiện</h2>
-                <p className="mt-1 text-xs text-amber-700">
-                  Dữ liệu minh họa · chưa kết nối API nhiệm vụ
-                </p>
-              </div>
+        {runningJobs.length > 0 && (
+          <section className="shrink-0 rounded-xl border border-[#e1e2e8] bg-white p-4 shadow-sm">
+            <div className="mb-2 flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <ClipboardList className="h-4 w-4" />
+              </span>
+              <h2 className="font-semibold text-[#20232b]">Nhiệm vụ đang thực hiện</h2>
             </div>
-            <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-              {SAMPLE_CURRENT_TASK.status}
-            </span>
-          </div>
-          <h3 className="mt-4 text-base font-semibold text-[#20232b]">{SAMPLE_CURRENT_TASK.name}</h3>
-          <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-            <TaskDetail icon={<MapPin className="h-4 w-4" />} label="Khu vực" value={SAMPLE_CURRENT_TASK.location} />
-            <TaskDetail icon={<ClipboardList className="h-4 w-4" />} label="Tiến độ" value={SAMPLE_CURRENT_TASK.progress} />
-            <TaskDetail icon={<Clock3 className="h-4 w-4" />} label="Bắt đầu" value={SAMPLE_CURRENT_TASK.startedAt} />
-          </div>
-        </section>
+            <div className="divide-y divide-[#edf0f3]">
+              {runningJobs.map((job) => (
+                <button
+                  key={job.id}
+                  type="button"
+                  onClick={() => navigate(`/tasks/${encodeURIComponent(job.id)}`)}
+                  className="flex w-full items-center justify-between gap-3 py-2 text-left first:pt-1 last:pb-1 hover:text-primary"
+                >
+                  <span className="truncate text-sm font-semibold text-[#20232b]">{job.workflowName}</span>
+                  <span className="shrink-0 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                    Đang chạy
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
-        <section className="min-h-[520px] flex-1 overflow-hidden rounded-xl border border-[#dedee5] bg-[#101820] shadow-sm">
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#dedee5] bg-[#101820] shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#141419] px-4 py-3 text-white sm:px-5">
             <div className="min-w-0">
               <h2 className="truncate text-sm font-semibold">{mapName || 'Bản đồ robot'}</h2>
@@ -287,15 +328,16 @@ function LibBotMonitorPage() {
           </div>
 
           {loadingMap && !grid ? (
-            <div className="grid min-h-[460px] place-items-center text-sm text-slate-300">Đang tải bản đồ...</div>
+            <div className="grid min-h-0 flex-1 place-items-center text-sm text-slate-300">Đang tải bản đồ...</div>
           ) : grid ? (
             <LiveOccupancyMap
               grid={grid}
               robot={connected ? telemetry?.pose : undefined}
               orientVertically
+              fitContainer
             />
           ) : (
-            <div className="grid min-h-[460px] place-items-center px-6 text-center text-sm text-slate-300">
+            <div className="grid min-h-0 flex-1 place-items-center px-6 text-center text-sm text-slate-300">
               <div>
                 <p className="font-medium text-white">Chưa có bản đồ thực tế</p>
                 <p className="mt-2">Robot chưa có bản đồ đã lưu hoặc dữ liệu bản đồ trực tiếp.</p>
@@ -480,24 +522,6 @@ function StatusCard({
   return onClick
     ? <button type="button" onClick={onClick} className={className}>{content}</button>
     : <div className={className}>{content}</div>
-}
-
-function TaskDetail({
-  icon,
-  label,
-  value,
-}: {
-  icon: React.ReactNode
-  label: string
-  value: string
-}) {
-  return (
-    <div className="flex items-center gap-2 text-[#596174]">
-      <span className="text-primary">{icon}</span>
-      <span className="text-xs">{label}:</span>
-      <span className="font-medium text-[#20232b]">{value}</span>
-    </div>
-  )
 }
 
 export default LibBotMonitorPage
