@@ -49,6 +49,7 @@ export type OccupancyZoneBounds = {
 type LiveOccupancyMapProps = {
   grid: LiveOccupancyGrid | null
   orientVertically?: boolean
+  fitContainer?: boolean
   robot?: Pose2D
   mappingActive?: boolean
   endpoints?: OccupancyEndpointOverlay[]
@@ -76,6 +77,7 @@ type MapViewportSize = {
 export default function LiveOccupancyMap({
   grid,
   orientVertically = true,
+  fitContainer = false,
   robot,
   mappingActive = false,
   endpoints = [],
@@ -272,7 +274,7 @@ export default function LiveOccupancyMap({
   return (
     <div
       ref={frameRef}
-      className="relative grid min-h-[360px] place-items-center overflow-hidden bg-[#101820] p-5 [background-image:linear-gradient(#33415555_1px,transparent_1px),linear-gradient(90deg,#33415555_1px,transparent_1px)] [background-size:28px_28px] lg:min-h-[560px]"
+      className={`relative grid ${fitContainer ? 'min-h-0 flex-1' : 'min-h-[360px] lg:min-h-[560px]'} place-items-center overflow-hidden bg-[#101820] p-5 [background-image:linear-gradient(#33415555_1px,transparent_1px),linear-gradient(90deg,#33415555_1px,transparent_1px)] [background-size:28px_28px]`}
     >
       {grid ? (
         <div
