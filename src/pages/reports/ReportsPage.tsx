@@ -184,12 +184,12 @@ function InventoryReportStatusBadge({ status }: { status?: number | string }) {
   return <StatusBadge status={label} />
 }
 
-function PatrolReportStatusBadge({ status }: { status: string }) {
+function PatrolReportStatusBadge({ status }: { status: number | string }) {
   const normalized = String(status).toUpperCase()
   const label = normalized === '1' || normalized === 'PROCESS' ? 'Đang xử lý'
     : normalized === '2' || normalized === 'COMPLETE' || normalized === 'COMPLETED' ? 'Hoàn thành'
       : normalized === '3' || normalized === 'FAIL' || normalized === 'FAILED' ? 'Lỗi'
-        : normalized === '4' || normalized === 'PARTIALLYCOMPLETED' ? 'Hoàn thành một phần'
+        : normalized === '4' || normalized === 'PARTIALLYCOMPLETED' || normalized === 'PARTIAL' ? 'Hoàn thành một phần'
           : 'Không xác định được trạng thái nhiệm vụ'
   return <StatusBadge status={label} />
 }
@@ -315,7 +315,7 @@ export function PatrolReportView({ report }: { report: PatrolReportDetail }) {
   return <>
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e6eb] px-5 py-4">
       <div><h2 className="text-base font-semibold">Chi tiết báo cáo tuần tra</h2></div>
-      <div className="flex items-center gap-3"><StatusBadge status={report.status} /><span className="text-xs text-[#596174]">{formatProjectDateTime(report.createdAtUtc)}</span></div>
+      <div className="flex items-center gap-3"><PatrolReportStatusBadge status={report.status} /><span className="text-xs text-[#596174]">{formatProjectDateTime(report.createdAtUtc)}</span></div>
     </header>
     <div className="grid gap-3 p-4">
       <Metric label="Ảnh đã chụp" value={images.length} />

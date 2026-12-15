@@ -55,7 +55,7 @@ export interface PatrolReportListItem {
   reportId: string
   jobId: string
   jobName: string | null
-  status: string
+  status: number | string
   createdAtUtc: string
 }
 
