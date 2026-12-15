@@ -15,6 +15,7 @@ import {
 import LiveOccupancyMap from '@/features/maps/components/LiveOccupancyMap'
 import {
   createRobotBatteryConfig,
+  getActiveRobotBatteryConfig,
   getLatestRobotMapGrid,
   getLatestSavedRobotMap,
   getRobotRuntimes,
@@ -31,7 +32,7 @@ const RUNTIME_ID = 'real'
 const LIBBOT_ROBOT_ID = '8D3CE411-B0C6-474C-ABE4-8E312E008F07'
 
 type RobotSettings = {
-  chargeThreshold: number
+  chargeThreshold: number | null
 }
 
 const SAMPLE_CURRENT_TASK = {
@@ -51,8 +52,9 @@ function LibBotMonitorPage() {
   const [error, setError] = useState<string | null>(null)
   const [mapError, setMapError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  const [robotSettings, setRobotSettings] = useState<RobotSettings>({ chargeThreshold: 20 })
-  const [settingsDraft, setSettingsDraft] = useState(String(robotSettings.chargeThreshold))
+  const [robotSettings, setRobotSettings] = useState<RobotSettings>({ chargeThreshold: null })
+  const [settingsDraft, setSettingsDraft] = useState('')
+  const [batteryConfigError, setBatteryConfigError] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const [settingsSaving, setSettingsSaving] = useState(false)
@@ -82,17 +84,31 @@ function LibBotMonitorPage() {
     }
   }, [])
 
+  const refreshBatteryConfig = useCallback(async () => {
+    try {
+      const config = await getActiveRobotBatteryConfig()
+      setRobotSettings({ chargeThreshold: config?.batteryThreshold ?? null })
+      setBatteryConfigError(null)
+    } catch (cause) {
+      setBatteryConfigError(cause instanceof Error ? cause.message : 'Không thể tải ngưỡng cấu hình pin.')
+    }
+  }, [])
+
   const refresh = useCallback(async () => {
     setRefreshing(true)
-    await Promise.all([refreshRuntime(), refreshLiveMap()])
+    await Promise.all([refreshRuntime(), refreshLiveMap(), refreshBatteryConfig()])
     setRefreshing(false)
-  }, [refreshLiveMap, refreshRuntime])
+  }, [refreshBatteryConfig, refreshLiveMap, refreshRuntime])
 
   useEffect(() => {
     void refreshRuntime()
     const timer = window.setInterval(() => void refreshRuntime(), 3000)
     return () => window.clearInterval(timer)
   }, [refreshRuntime])
+
+  useEffect(() => {
+    void refreshBatteryConfig()
+  }, [refreshBatteryConfig])
 
   useEffect(() => {
     const unsubscribeTelemetry = signalRClient.subscribe<RobotRuntime>(
@@ -217,9 +233,13 @@ function LibBotMonitorPage() {
             icon={<BatteryCharging className="h-4 w-4" />}
             label="Pin"
             value={typeof telemetry?.battery === 'number' ? `${Math.round(telemetry.battery)}%` : '—'}
-            hint={`Ngưỡng cấu hình: ${robotSettings.chargeThreshold}%`}
+            hint={batteryConfigError
+              ? 'Không thể tải ngưỡng cấu hình'
+              : robotSettings.chargeThreshold == null
+                ? 'Chưa có ngưỡng cấu hình'
+                : `Ngưỡng cấu hình: ${robotSettings.chargeThreshold}%`}
             onClick={() => {
-              setSettingsDraft(String(robotSettings.chargeThreshold))
+              setSettingsDraft(robotSettings.chargeThreshold == null ? '' : String(robotSettings.chargeThreshold))
               setSettingsError(null)
               setSettingsOpen(true)
             }}
@@ -318,8 +338,9 @@ function LibBotMonitorPage() {
               setSettingsSaving(true)
               setSettingsError(null)
               try {
-                await createRobotBatteryConfig(accountId, LIBBOT_ROBOT_ID, threshold)
-                setRobotSettings({ chargeThreshold: threshold })
+                const config = await createRobotBatteryConfig(accountId, LIBBOT_ROBOT_ID, threshold)
+                setRobotSettings({ chargeThreshold: config.batteryThreshold })
+                setBatteryConfigError(null)
                 setSettingsOpen(false)
               } catch (cause) {
                 setSettingsError(cause instanceof Error ? cause.message : 'Không thể lưu cài đặt tự sạc.')

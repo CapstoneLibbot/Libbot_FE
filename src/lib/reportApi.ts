@@ -22,6 +22,7 @@ export interface InventoryReportListItem {
   totalMisplaced: number
   totalMissing: number
   createdAtUtc: string
+  status?: number | string
 }
 
 export interface InventoryReportDetailItem {

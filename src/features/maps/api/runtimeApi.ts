@@ -42,6 +42,11 @@ export async function createRobotBatteryConfig(
   })).data
 }
 
+export async function getActiveRobotBatteryConfig(): Promise<RobotBatteryConfig | null> {
+  const response = await apiClient.get<RobotBatteryConfig | null>('/robot-battery-configs/active')
+  return response.status === 204 ? null : response.data
+}
+
 export async function getLatestRobotMapGrid(): Promise<LiveOccupancyGrid | null> {
   const response = await apiClient.get<LiveOccupancyGrid | null>(
     '/robot-runtimes/real/map',
