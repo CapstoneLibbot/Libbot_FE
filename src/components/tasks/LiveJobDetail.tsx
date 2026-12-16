@@ -5,7 +5,6 @@ import { apiGet, apiPost, type BackendJob, type BackendJobStep, type BackendJobS
 import { inventoryApi, type InventoryScanResult } from '@/lib/inventoryApi'
 import { formatProjectDateTime } from '@/lib/dateTime'
 import OperationsMap2D from '@/features/maps/components/OperationsMap2D'
-import RealtimeCamera from '@/features/maps/components/RealtimeCamera'
 import {
   getLatestSavedRobotMap,
   getSavedRobotMapDetails,
@@ -22,7 +21,7 @@ function normalizeStatus(value?: string | null) {
 }
 
 function isTerminalStatus(value?: string | null) {
-  return ['COMPLETED', 'SUCCEEDED', 'FAILED', 'CANCELLED'].includes(normalizeStatus(value))
+  return ['COMPLETED', 'SUCCEEDED', 'FAILED', 'ERROR', 'CANCELLED', 'CANCELED'].includes(normalizeStatus(value))
 }
 
 function inventoryScanLabel(scan: InventoryScanResult) {
@@ -34,7 +33,10 @@ function inventoryScanLabel(scan: InventoryScanResult) {
   return 'Đã nhận diện'
 }
 
-type DisplayJobStep = BackendJobStep & { sequence: number; type: string }
+type DisplayJobStep = BackendJobStep & { sequence: number; type: string; occurrenceKey?: string }
+type ResourceNames = { endpoints: Map<string, string>; shelves: Map<string, string>; floors: Map<string, string>; maps: Map<string, string> }
+
+const emptyResourceNames = (): ResourceNames => ({ endpoints: new Map(), shelves: new Map(), floors: new Map(), maps: new Map() })
 
 function stepIdentifier(step: DisplayJobStep) {
   const configuredId = step.parameters?.id ?? step.configuration?.id
@@ -112,15 +114,190 @@ function parseBackendJobSteps(value: unknown): BackendJobStep[] {
   })
 }
 
-function jobStepEventSummary(data: unknown) {
-  if (typeof data === 'string') return data.trim() || null
-  const record = asRecord(data)
+function stepEventMessage(event: BackendJobStepEvent, step: DisplayJobStep, resourceNames: ResourceNames) {
+  const data = asRecord(event.data)
+  const explicitMessage = data?.message ?? data?.description
+  if (step.type.toUpperCase() !== 'MOVE' && typeof explicitMessage === 'string' && explicitMessage.trim()) return explicitMessage.trim()
+
+  const eventType = normalizeStatus(event.eventType)
+  if (eventType === 'STEP_FAILED' || eventType === 'FAILED' || eventType === 'ERROR') {
+    return 'Bước này không hoàn thành.'
+  }
+  if (eventType === 'STEP_STARTED' || eventType === 'STARTED') {
+    return 'Đang thực hiện bước này.'
+  }
+
+  switch (step.type.toUpperCase()) {
+    case 'MOVE': {
+      const endpointId = findResourceId(data, 'endpoint') ?? findResourceId(step.parameters, 'endpoint') ?? findResourceId(step.configuration, 'endpoint')
+      const shelfId = findResourceId(data, 'shelf') ?? findResourceId(step.parameters, 'shelf') ?? findResourceId(step.configuration, 'shelf')
+      const endpointName = endpointId ? resourceNames.endpoints.get(endpointId) : null
+      const shelfName = shelfId ? resourceNames.shelves.get(shelfId) : null
+      return shelfName
+        ? `Robot đã đến kệ ${shelfName}${endpointName ? ` (điểm ${endpointName})` : ''}.`
+        : endpointName ? `Robot đã đến điểm ${endpointName}.` : 'Robot đã di chuyển đến điểm được giao.'
+    }
+    case 'SCAN': return 'Robot đã quét và ghi nhận dữ liệu.'
+    case 'PROCESS_DATA': return 'Đã xử lý dữ liệu của nhiệm vụ.'
+    case 'EVALUATE': return 'Đã kiểm tra điều kiện của quy trình.'
+    case 'NOTIFY': return 'Đã gửi thông báo.'
+    case 'DISPLAY': return 'Đã hiển thị thông tin.'
+    case 'CAPTURE_IMAGE': return 'Đã chụp ảnh tại điểm được giao.'
+    case 'END': return stepEndOutcome(step) === 'success'
+      ? 'Nhiệm vụ đã hoàn thành thành công.'
+      : 'Nhiệm vụ kết thúc không thành công.'
+    default: return 'Đã thực hiện bước này.'
+  }
+}
+
+function stepEndOutcome(step: DisplayJobStep): 'success' | 'failure' | null {
+  const configuration = asRecord(step.configuration) ?? asRecord(step.parameters)
+  const parameters = asRecord(configuration?.params) ?? configuration
+  const configuredStatus = String(parameters?.result_status ?? parameters?.status ?? '').toUpperCase()
+  if (['SUCCEEDED', 'SUCCESS', 'COMPLETED'].includes(configuredStatus)) return 'success'
+  if (['FAILED', 'ERROR', 'CANCELLED', 'CANCELED'].includes(configuredStatus)) return 'failure'
+
+  const name = step.name.toUpperCase()
+  if (name.includes('SUCC') || name.includes('SUCCESS') || name.includes('THÀNH CÔNG')) return 'success'
+  if (name.includes('FAIL') || name.includes('ERROR') || name.includes('LỖI') || name.includes('THẤT BẠI')) return 'failure'
+  return null
+}
+
+function scopeFieldLabel(key: string) {
+  const labels: Record<string, string> = {
+    scope_type: 'Loại phạm vi',
+    floor_id: 'Tầng',
+    map_id: 'Bản đồ',
+    target_shelves: 'Kệ được giao',
+    shelves: 'Kệ được giao',
+    target_endpoints: 'Điểm được giao',
+    targets: 'Các điểm đích',
+  }
+  return labels[key] ?? displayName(key)
+}
+
+function scopeValueLabel(value: unknown): string {
+  if (Array.isArray(value)) {
+    const items = value.map((item) => {
+      const record = asRecord(item)
+      if (!record) return String(item)
+      const label = record.name ?? record.label ?? record.code
+      const id = record.shelf_id ?? record.endpoint_id ?? record.id
+      if (typeof label === 'string' && id != null) return `${label} (${String(id)})`
+      if (typeof label === 'string') return label
+      if (id != null) return String(id)
+      return Object.entries(record)
+        .map(([key, field]) => `${scopeFieldLabel(key)}: ${scopeValueLabel(field)}`)
+        .join(', ') || 'Thông tin phạm vi'
+    })
+    return `${items.length} mục${items.length ? ` · ${items.join(', ')}` : ''}`
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.entries(value)
+      .map(([key, field]) => `${scopeFieldLabel(key)}: ${scopeValueLabel(field)}`)
+      .join(' · ') || 'Có dữ liệu'
+  }
+  return value == null || value === '' ? '—' : String(value)
+}
+
+function resourceNameForScope(key: string, value: unknown, names: ResourceNames): string | null {
+  if (typeof value !== 'string') return null
+  const normalizedKey = key.toLowerCase()
+  if (normalizedKey.includes('endpoint')) return names.endpoints.get(value) ?? null
+  if (normalizedKey.includes('shelf')) return names.shelves.get(value) ?? null
+  if (normalizedKey === 'floor_id' || normalizedKey === 'floorid') return names.floors.get(value) ?? null
+  if (normalizedKey === 'map_id' || normalizedKey === 'mapid') return names.maps.get(value) ?? null
+  return null
+}
+
+function scopeValueLabelWithResources(key: string, value: unknown, names: ResourceNames): string {
+  const resolved = resourceNameForScope(key, value, names)
+  if (resolved) return resolved
+  if (Array.isArray(value)) return value.map((item) => scopeValueLabelWithResources(key, item, names)).join(', ') || '—'
+  const record = asRecord(value)
+  if (!record) return scopeValueLabel(value)
+  const name = record.name ?? record.label
+  if (typeof name === 'string' && name.trim()) return name
+  const id = record.shelf_id ?? record.shelfId ?? record.endpoint_id ?? record.endpointId ?? record.id
+  if (typeof id === 'string') {
+    const inferredKey = record.shelf_id || record.shelfId ? 'shelf_id' : record.endpoint_id || record.endpointId ? 'endpoint_id' : key
+    return resourceNameForScope(inferredKey, id, names) ?? id
+  }
+  return scopeValueLabel(value)
+}
+
+function collectScopeIds(scope: Record<string, unknown> | null | undefined) {
+  const ids = { endpoints: new Set<string>(), shelves: new Set<string>(), floors: new Set<string>(), maps: new Set<string>() }
+  const visit = (key: string, value: unknown) => {
+    if (Array.isArray(value)) return value.forEach((item) => visit(key, item))
+    const record = asRecord(value)
+    if (record) return Object.entries(record).forEach(([nestedKey, nestedValue]) => visit(nestedKey, nestedValue))
+    if (typeof value !== 'string') return
+    const lower = key.toLowerCase()
+    if (lower.includes('endpoint')) ids.endpoints.add(value)
+    else if (lower.includes('shelf')) ids.shelves.add(value)
+    else if (lower === 'floor_id' || lower === 'floorid') ids.floors.add(value)
+    else if (lower === 'map_id' || lower === 'mapid') ids.maps.add(value)
+  }
+  Object.entries(scope ?? {}).forEach(([key, value]) => visit(key, value))
+  return ids
+}
+
+function unwrapData(value: unknown): Record<string, unknown> | null {
+  const record = asRecord(value)
+  return asRecord(record?.data) ?? record
+}
+
+function findResourceId(value: unknown, resource: 'endpoint' | 'shelf'): string | null {
+  const record = asRecord(value)
   if (!record) return null
-  const parts = Object.entries(record)
-    .filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value))
-    .slice(0, 3)
-    .map(([key, value]) => `${displayName(key)}: ${String(value)}`)
-  return parts.length ? parts.join(' · ') : null
+  const aliases = resource === 'endpoint'
+    ? ['endpoint_id', 'endpointId', 'target_endpoint_id', 'targetEndpointId']
+    : ['shelf_id', 'shelfId', 'target_shelf_id', 'targetShelfId']
+  for (const key of aliases) {
+    const candidate = record[key]
+    if (typeof candidate === 'string' && candidate) return candidate
+  }
+  for (const nested of Object.values(record)) {
+    const found = findResourceId(nested, resource)
+    if (found) return found
+  }
+  return null
+}
+
+function priorityLabel(value?: string | null) {
+  switch (normalizeStatus(value)) {
+    case 'LOW': return 'Thấp'
+    case 'MEDIUM': case 'NORMAL': return 'Trung bình'
+    case 'HIGH': return 'Cao'
+    case 'URGENT': case 'CRITICAL': return 'Khẩn cấp'
+    default: return 'Chưa xác định'
+  }
+}
+
+function statusLabel(value?: string | null) {
+  switch (normalizeStatus(value)) {
+    case 'PENDING': case 'QUEUED': return 'Chờ thực hiện'
+    case 'ACCEPTED': return 'Đã tiếp nhận'
+    case 'RUNNING': return 'Đang thực hiện'
+    case 'WAITING': return 'Đang chờ dữ liệu'
+    case 'COMPLETED': case 'SUCCEEDED': return 'Hoàn thành'
+    case 'FAILED': case 'ERROR': return 'Thất bại'
+    case 'CANCELLED': case 'CANCELED': return 'Đã hủy'
+    case 'CANCEL_REQUESTED': return 'Đang yêu cầu hủy'
+    default: return displayName(value || 'UNKNOWN')
+  }
+}
+
+function statusStyle(value?: string | null) {
+  switch (normalizeStatus(value)) {
+    case 'COMPLETED': case 'SUCCEEDED': return 'border-emerald-300 bg-emerald-100 text-emerald-800'
+    case 'RUNNING': case 'ACCEPTED': return 'border-blue-300 bg-blue-100 text-blue-800 animate-pulse'
+    case 'WAITING': return 'border-amber-300 bg-amber-100 text-amber-800'
+    case 'FAILED': case 'ERROR': return 'border-rose-300 bg-rose-100 text-rose-800'
+    case 'CANCELLED': case 'CANCELED': return 'border-slate-300 bg-slate-100 text-slate-700'
+    default: return 'border-violet-300 bg-violet-100 text-violet-800'
+  }
 }
 
 function jobStepMatchesExecution(step: DisplayJobStep, currentStep: string, currentStepName?: string | null) {
@@ -258,6 +435,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const [jobSteps, setJobSteps] = useState<BackendJobStep[]>([])
   const [execution, setExecution] = useState<JobExecutionState | null>(null)
   const [events, setEvents] = useState<StepEvent[]>([])
+  const [resourceNames, setResourceNames] = useState<ResourceNames>(emptyResourceNames)
   const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
   const [map, setMap] = useState<OccupancyMapMetadata | null>(null)
   const [mapName, setMapName] = useState('')
@@ -274,6 +452,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const workflowKey = (workflow?.code ?? workflow?.type ?? '').toUpperCase()
   const isLibraryPatrol = workflowKey === 'LIBRARY_PATROL'
   const isBookshelfInventory = workflowKey === 'BOOKSHELF_INVENTORY'
+  const isReturnAndCharging = workflowKey === 'ROBOT_RETURN_AND_CHARGING'
   const runtimeId = 'real'
   const mapRuntimeId = 'real'
 
@@ -288,6 +467,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
         const normalizedJob: BackendJob = {
           ...jobResponse,
           runtimeId: jobResponse.runtimeId ?? jobResponse.execution_mode ?? null,
+          scopeContext: jobResponse.scopeContext ?? jobResponse.scope_context ?? null,
         }
         setJob(normalizedJob)
         const requests = await Promise.allSettled([
@@ -324,6 +504,44 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
       if (nextPoll !== undefined) window.clearTimeout(nextPoll)
     }
   }, [jobId])
+
+  useEffect(() => {
+    if (!job) return
+    let active = true
+    const ids = collectScopeIds(job.scopeContext)
+    for (const step of jobSteps) {
+      const endpointId = findResourceId(step.parameters, 'endpoint') ?? findResourceId(step.configuration, 'endpoint')
+      const shelfId = findResourceId(step.parameters, 'shelf') ?? findResourceId(step.configuration, 'shelf')
+      if (endpointId) ids.endpoints.add(endpointId)
+      if (shelfId) ids.shelves.add(shelfId)
+      step.events?.forEach((event) => {
+        const eventEndpointId = findResourceId(event.data, 'endpoint')
+        const eventShelfId = findResourceId(event.data, 'shelf')
+        if (eventEndpointId) ids.endpoints.add(eventEndpointId)
+        if (eventShelfId) ids.shelves.add(eventShelfId)
+      })
+    }
+    const load = async () => {
+      const resolve = async (kind: keyof ResourceNames, id: string) => {
+        const path = kind === 'endpoints' ? `/api/endpoints/${encodeURIComponent(id)}`
+          : kind === 'shelves' ? `/api/shelves/${encodeURIComponent(id)}`
+            : kind === 'floors' ? `/api/floors/${encodeURIComponent(id)}`
+              : `/api/maps/${encodeURIComponent(id)}`
+        try {
+          const item = unwrapData(await apiGet<unknown>(path))
+          const name = item?.name
+          return typeof name === 'string' && name.trim() ? [id, name.trim()] as const : null
+        } catch { return null }
+      }
+      const groups = await Promise.all((Object.keys(ids) as (keyof ResourceNames)[]).map(async (kind) => [kind, await Promise.all([...ids[kind]].map((id) => resolve(kind, id)))] as const))
+      if (!active) return
+      const next = emptyResourceNames()
+      groups.forEach(([kind, entries]) => entries.forEach((entry) => { if (entry) next[kind].set(entry[0], entry[1]) }))
+      setResourceNames(next)
+    }
+    void load()
+    return () => { active = false }
+  }, [job, jobSteps])
 
   useEffect(() => {
     let active = true
@@ -404,7 +622,11 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
     }
   }, [])
 
-  const orderedSteps = useMemo(() => {
+  const orderedSteps: DisplayJobStep[] = useMemo(() => {
+    const workflowSteps = [
+      ...(workflow?.steps ?? []),
+      ...(workflow?.tasks?.flatMap((task) => task.steps) ?? []),
+    ]
     return jobSteps
       .slice()
       .sort((first, second) =>
@@ -415,19 +637,43 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
         ...step,
         sequence: step.sequenceNo ?? step.sequence ?? index + 1,
         type: step.stepType ?? step.type ?? 'UNKNOWN',
+        name: workflowSteps.find((workflowStep) =>
+          String(workflowStep.id) === String(step.workflowStepId ?? step.taskStepId),
+        )?.name ?? step.name,
       }))
-  }, [jobSteps])
+  }, [jobSteps, workflow])
   const currentStep = orderedSteps.find((step) =>
     jobStepMatchesExecution(step, String(execution?.currentStep ?? ''), execution?.currentStepName),
   )
-  const status = normalizeStatus(execution?.status ?? job?.status)
+  const terminalStatus = [job?.status, execution?.status].find(isTerminalStatus)
+  const status = normalizeStatus(terminalStatus ?? job?.status ?? execution?.status)
+  const successfulJob = ['COMPLETED', 'SUCCEEDED'].includes(normalizeStatus(terminalStatus))
+  const visibleSteps = useMemo(() => orderedSteps.filter((step) => {
+    if (step.type.toUpperCase() !== 'END') return true
+    if (!terminalStatus) return false
+    return stepEndOutcome(step) === (successfulJob ? 'success' : 'failure')
+  }), [orderedSteps, terminalStatus, successfulJob])
+  const executionSteps = useMemo(() => {
+    const history: DisplayJobStep[] = []
+    let previousIdentifier = ''
+    for (const event of events) {
+      const current = String(event.currentStep ?? '')
+      if (!current || current.toLowerCase() === previousIdentifier.toLowerCase()) continue
+      const matched = visibleSteps.find((step) => jobStepMatchesExecution(step, current))
+      if (!matched) continue
+      history.push({ ...matched, occurrenceKey: `${history.length}-${String(event.updatedAt ?? '')}` })
+      previousIdentifier = current
+    }
+    // The execution stream records every transition. Keeping its order preserves loops,
+    // e.g. Step 1 → 2 → 3 → 1 → 2, instead of collapsing them by workflow-step ID.
+    return history.length > 0 ? history : visibleSteps
+  }, [events, visibleSteps])
   const jobInProgress = status === 'ACCEPTED' || status === 'RUNNING' || status === 'WAITING' || status === 'CANCEL_REQUESTED'
   const liveRobotPose = runtime?.telemetry?.pose ?? null
   const expectedEventType = execution?.expectedEventType?.trim().toUpperCase() ?? ''
   const waitKey = `${execution?.executionId ?? ''}:${execution?.currentStep ?? ''}:${expectedEventType}`
   const waitAlreadySubmitted = submittedWaitKey === waitKey
   const isAiScanning = isBookshelfInventory && jobInProgress && currentStep?.type.toUpperCase() === 'SCAN'
-  const isPatrolCapturing = isLibraryPatrol && jobInProgress && currentStep?.type.toUpperCase() === 'MOVE'
   const patrolResults = events.map((event) => asRecord(event.result)).filter((result): result is Record<string, unknown> => result !== null)
   const patrolCaptureAttempts = patrolResults
     .filter((result) => String(result.action ?? '').toUpperCase() === 'CAPTURE_PATROL_ENDPOINT')
@@ -450,11 +696,6 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
     })
     return [...unique.values()]
   }, [patrolReport])
-  const latestCoverage = patrolResults
-    .filter((result) => String(result.action ?? '').toUpperCase() === 'UPDATE_PATH_COVERAGE')
-    .map((result) => asRecord(result.data)?.coverage)
-    .map(asRecord)
-    .find((result) => result !== null) ?? null
   const inventoryReport = patrolResults
     .filter((result) => String(result.action ?? '').toUpperCase() === 'GENERATE_REPORT')
     .map((result) => asRecord(result.data))
@@ -493,7 +734,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   }
 
   return (
-    <div className="flex min-h-screen flex-col overflow-hidden bg-[#f3f8ff] text-[#172033] xl:h-screen">
+    <div className="flex h-screen flex-col overflow-hidden bg-[#f3f8ff] text-[#172033]">
       <header className="flex min-h-16 shrink-0 items-center border-b border-[#dbeafe] bg-white px-5 py-3 shadow-sm">
         <div className="flex min-w-0 items-center gap-3">
           <button type="button" onClick={() => navigate(-1)} aria-label="Quay lại" title="Quay lại" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#dbeafe] bg-[#f8fbff] text-[#2563eb] transition hover:bg-[#eff6ff]"><ArrowLeft className="h-4 w-4" /></button>
@@ -504,18 +745,52 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col-reverse xl:flex-row-reverse">
-        <main className="flex min-h-[420px] min-w-0 flex-1 flex-col xl:min-h-0">
-          <div className="m-4 flex min-h-[420px] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#dbeafe] bg-white shadow-[0_10px_30px_rgba(37,99,235,0.08)] xl:min-h-0">
+      <div className="grid min-h-0 flex-1 overflow-hidden grid-rows-[minmax(360px,1fr)_minmax(420px,auto)_minmax(440px,auto)] lg:grid-cols-[320px_minmax(0,1fr)_430px] lg:grid-rows-1">
+        <aside className="min-h-0 overflow-y-auto overscroll-contain border-b border-[#dbeafe] bg-white p-4 text-[#252933] lg:col-start-1 lg:border-b-0 lg:border-r">
+          {job && (
+            <section className="rounded-xl border border-[#d9dce5] bg-white p-3.5 shadow-sm">
+              <h2 className="text-sm font-semibold text-[#252933]">Thông tin nhiệm vụ</h2>
+              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs">
+                <div className="min-w-0">
+                  <dt className="text-[10px] font-medium uppercase tracking-wide text-[#79808d]">Quy trình</dt>
+                  <dd className="mt-0.5 break-words text-[#343a45]">{workflow?.name ?? job.workflowName ?? '—'}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[10px] font-medium uppercase tracking-wide text-[#79808d]">Ưu tiên</dt>
+                  <dd className="mt-0.5 text-[#343a45]">{priorityLabel(job.priority)}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[10px] font-medium uppercase tracking-wide text-[#79808d]">Trạng thái</dt>
+                  <dd className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${statusStyle(job.status || status)}`}>{statusLabel(job.status || status)}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[10px] font-medium uppercase tracking-wide text-[#79808d]">Robot</dt>
+                  <dd className="mt-0.5 break-words text-[#343a45]">{job.robotName || 'Chưa phân công'}</dd>
+                </div>
+                <div><dt className="text-[10px] font-medium uppercase tracking-wide text-[#79808d]">Ngày tạo</dt><dd className="mt-0.5 text-[#343a45]">{formatProjectDateTime(job.createdAt)}</dd></div>
+                <div><dt className="text-[10px] font-medium uppercase tracking-wide text-[#79808d]">Bắt đầu</dt><dd className="mt-0.5 text-[#343a45]">{formatProjectDateTime(job.startedAt)}</dd></div>
+                <div className="col-span-2"><dt className="text-[10px] font-medium uppercase tracking-wide text-[#79808d]">Kết thúc</dt><dd className="mt-0.5 text-[#343a45]">{formatProjectDateTime(job.completedAt)}</dd></div>
+                <div className="col-span-2 border-t border-[#edf0f3] pt-2"><dt className="text-[10px] font-medium uppercase tracking-wide text-[#79808d]">Mô tả</dt><dd className="mt-0.5 whitespace-pre-wrap text-[#343a45]">{job.description || 'Không có mô tả.'}</dd></div>
+              </dl>
+              {!isReturnAndCharging && <div className="mt-3 border-t border-[#edf0f3] pt-3">
+                <h3 className="text-xs font-semibold text-[#252933]">Phạm vi phân công</h3>
+                {job.scopeContext && Object.keys(job.scopeContext).length > 0 ? <dl className="mt-2 space-y-2">{Object.entries(job.scopeContext).map(([key, value]) => <div key={key} className="grid grid-cols-[minmax(90px,0.65fr)_minmax(0,1fr)] gap-2 text-[11px]"><dt className="text-[#79808d]">{scopeFieldLabel(key)}</dt><dd className="break-words font-medium text-[#343a45]">{scopeValueLabelWithResources(key, value, resourceNames)}</dd></div>)}</dl> : <p className="mt-1 text-[11px] text-[#79808d]">Chưa có phạm vi phân công.</p>}
+              </div>}
+            </section>
+          )}
+        </aside>
+
+        <main className="flex min-h-[360px] min-w-0 flex-col lg:col-start-2 lg:min-h-0">
+          <div className="m-4 flex min-h-[420px] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#dbeafe] bg-white shadow-[0_10px_30px_rgba(37,99,235,0.08)] lg:min-h-0">
             <div className="shrink-0 border-b border-[#e5effd] bg-[#f8fbff] px-5 py-3.5">
               <div>
                 <h2 className="text-sm font-semibold text-[#1e3a5f]">Bản đồ 2D</h2>
                 <p className="mt-0.5 text-xs text-[#64748b]">{mapName || (mapLoading ? 'Đang tải bản đồ…' : 'Không gian thư viện')}</p>
               </div>
             </div>
-            <div className="min-h-[340px] flex-1 overflow-hidden bg-[#edf4fb] p-3 sm:p-4 xl:min-h-0">
+            <div className="min-h-[340px] flex-1 overflow-hidden bg-[#edf4fb] p-3 sm:p-4 lg:min-h-0">
               {map ? (
-                <div className="h-full min-h-[316px] overflow-hidden rounded-lg border border-[#244653] bg-[#0b1820] shadow-inner xl:min-h-0">
+                <div className="h-full min-h-[316px] overflow-hidden rounded-lg border border-[#244653] bg-[#0b1820] shadow-inner lg:min-h-0">
                   <OperationsMap2D
                     map={map}
                     robot={liveRobotPose ?? undefined}
@@ -525,7 +800,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                   />
                 </div>
               ) : (
-                <div className="grid h-full min-h-[316px] place-items-center rounded-lg border border-[#244653] bg-[#0b1820] px-6 text-center text-sm text-[#cbd5e1] xl:min-h-0">
+                <div className="grid h-full min-h-[316px] place-items-center rounded-lg border border-[#244653] bg-[#0b1820] px-6 text-center text-sm text-[#cbd5e1] lg:min-h-0">
                   {mapLoading ? 'Đang tải bản đồ…' : mapError ?? 'Không tải được bản đồ.'}
                 </div>
               )}
@@ -533,7 +808,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
           </div>
         </main>
 
-        <aside className="flex max-h-[72vh] min-h-[440px] w-full shrink-0 flex-col border-t border-[#dbeafe] bg-white text-[#252933] xl:max-h-none xl:min-h-0 xl:w-[430px] xl:border-r xl:border-t-0">
+        <aside className="flex min-h-[440px] min-w-0 flex-col border-t border-[#dbeafe] bg-white text-[#252933] lg:col-start-3 lg:min-h-0 lg:border-l lg:border-t-0">
           <div className="shrink-0 border-b border-[#e5effd] bg-[#f8fbff] px-5 py-4">
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#64748b]">Quy trình thực thi</p>
             <h2 className="mt-1 break-words text-base font-semibold text-[#1e3a5f]">{workflow?.name ?? job?.workflowName ?? 'Quy trình'}</h2>
@@ -597,7 +872,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
             {actionError && <p role="alert" className="mt-3 border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">{actionError}</p>}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
             {isBookshelfInventory && (
               <section className="mb-4 border border-[#d9dce5] bg-white p-3.5">
                 <div className="flex items-center justify-between gap-3">
@@ -649,29 +924,6 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
             )}
             {isLibraryPatrol && (
               <section className="mb-4 border border-[#d9dce5] bg-white p-3.5">
-                <div className="flex items-center justify-between gap-3">
-                    <h2 className="text-sm font-semibold text-[#252933]">Độ bao phủ tuần tra</h2>
-                  <span className="text-xs font-semibold text-primary">
-                    {latestCoverage
-                      ? `${numericValue(latestCoverage.covered_paths) ?? 0} / ${numericValue(latestCoverage.total_paths) ?? 0} đoạn đường`
-                      : 'Chưa bắt đầu'}
-                  </span>
-                </div>
-                {latestCoverage && (
-                  <div className="mt-2 h-1.5 overflow-hidden bg-[#edf0f4]">
-                    <div className="h-full bg-primary transition-all" style={{ width: `${Math.min(100, Math.max(0, numericValue(latestCoverage.coverage_percent) ?? 0))}%` }} />
-                  </div>
-                )}
-                <div className="mt-3">
-                  <RealtimeCamera
-                    runtimeId={runtimeId}
-                    connected={Boolean(runtime?.connected && !runtime.stale)}
-                    mappingActive={false}
-                    scanActive={isPatrolCapturing}
-                    title="Camera tuần tra"
-                    activityLabel="Đang chụp ảnh lộ trình"
-                  />
-                </div>
                 {patrolReport ? (
                   <div className="mt-3 border-t border-[#edf0f3] pt-3">
                     <div className="mb-3 flex items-center justify-between gap-3 text-xs">
@@ -695,12 +947,12 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                       </div>
                     )}
                   </div>
-                ) : <p className="mt-2 text-xs text-[#89909d]">Báo cáo và các quan sát sẽ hiển thị khi robot tuần tra xong.</p>}
+                ) : null}
               </section>
             )}
-            {orderedSteps.length ? (
+            {executionSteps.length ? (
               <ol className="space-y-2">
-                {orderedSteps.map((step) => {
+                {executionSteps.map((step, index) => {
                   const identifier = stepIdentifier(step)
                 let progress = progressForStep([identifier, String(step.id), step.name], events)
                 if (progress === 'pending') {
@@ -723,7 +975,7 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                         ? 'border-rose-200 bg-rose-50'
                         : 'border-[#e1e4e9] bg-white'
                   return (
-                    <li key={step.id} aria-current={isCurrent ? 'step' : undefined} className={`relative flex gap-3 border px-3 py-3 transition-colors ${style} ${isCurrent ? 'animate-pulse' : ''}`}>
+                    <li key={`${step.id}-${step.occurrenceKey ?? index}`} aria-current={isCurrent ? 'step' : undefined} className={`relative flex gap-3 border px-3 py-3 transition-colors ${style} ${isCurrent ? 'animate-pulse' : ''}`}>
                       <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${progress === 'completed' ? 'bg-emerald-600 text-white' : progress === 'failed' ? 'bg-rose-600 text-white' : progress === 'running' || progress === 'waiting' ? 'bg-amber-500 text-white' : 'bg-[#eef0f4] text-[#687386]'}`}>
                         {progress === 'completed' ? <Check className="h-4 w-4" />
                           : progress === 'failed' ? <XCircle className="h-4 w-4" />
@@ -739,15 +991,12 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
                         {progress === 'waiting' && <p className="mt-1 text-[11px] text-amber-800">Đang chờ dữ liệu</p>}
                         {(step.events?.length ?? 0) > 0 && (
                           <div className="mt-2 border-l-2 border-sky-200 pl-2.5">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-sky-800">Chi tiết event · {step.events!.length}</p>
-                            <ul className="mt-1.5 space-y-1.5">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-sky-800">Hoạt động</p>
+                            <ul className="mt-1 space-y-1">
                               {step.events!.map((event) => {
-                                const summary = jobStepEventSummary(event.data)
                                 return (
-                                  <li key={event.id} className="rounded bg-sky-50/70 px-2 py-1.5 text-[11px] text-[#465164]">
-                                    <span className="font-semibold text-sky-900">{displayName(event.eventType)}</span>
-                                    {event.eventTimeUtc && <span className="ml-1.5 text-[#718096]">· {formatProjectDateTime(event.eventTimeUtc)}</span>}
-                                    {summary && <span className="mt-0.5 block break-words text-[#5f6d7e]">{summary}</span>}
+                                  <li key={event.id} className="text-[11px] text-[#465164]">
+                                    {stepEventMessage(event, step, resourceNames)}
                                   </li>
                                 )
                               })}

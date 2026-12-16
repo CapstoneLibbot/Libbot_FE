@@ -16,6 +16,8 @@ import { extractStudioNodes } from '@/features/workflows/workflowGraphModel'
 import { WorkflowStateGraph } from '@/features/workflows/WorkflowStateGraph'
 import { shelfApi, type EndpointRecord, type InventoryShelfRecord } from '@/lib/shelfApi'
 import { apiPost, type BackendJob } from '@/lib/jobApi'
+import { bookApi } from '@/features/books/api/bookApi'
+import type { BookItemRecord, BookRecord } from '@/features/books/types/book'
 import {
   getWorkflowFromApi,
   getWorkflowsPageFromApi,
@@ -24,7 +26,7 @@ import {
 } from '@/lib/workflowApi'
 import { getWorkflowTypeLabel, WorkflowStatus } from '@/types/workflow'
 
-type WorkflowTargetType = 'BOOKSHELF_INVENTORY' | 'LIBRARY_PATROL' | null
+type WorkflowTargetType = 'BOOKSHELF_INVENTORY' | 'LIBRARY_PATROL' | 'SEARCH_AND_GUIDE_TO_BOOK' | 'SEARCH_AND_GUIDE_TO_FACILITY' | null
 type ShelfOption = InventoryShelfRecord & {
   startEndpoint: EndpointRecord | null
   endEndpoint: EndpointRecord | null
@@ -55,7 +57,8 @@ function getTargetType(
   // Detail is the source of truth. The list fallback keeps the target picker
   // available with APIs that omit `code` from the detail DTO.
   const code = (workflow?.code ?? workflowSummary?.code ?? workflow?.type ?? '').toUpperCase()
-  return code === 'BOOKSHELF_INVENTORY' || code === 'LIBRARY_PATROL' ? code : null
+  return ['BOOKSHELF_INVENTORY', 'LIBRARY_PATROL', 'SEARCH_AND_GUIDE_TO_BOOK', 'SEARCH_AND_GUIDE_TO_FACILITY'].includes(code)
+    ? code as WorkflowTargetType : null
 }
 
 function TaskCreate() {
@@ -78,6 +81,12 @@ function TaskCreate() {
   const [endpoints, setEndpoints] = useState<EndpointRecord[]>([])
   const [selectedShelfIds, setSelectedShelfIds] = useState<string[]>([])
   const [selectedEndpointIds, setSelectedEndpointIds] = useState<string[]>([])
+  const [books, setBooks] = useState<BookRecord[]>([])
+  const [selectedBookId, setSelectedBookId] = useState('')
+  const [selectedBookItemId, setSelectedBookItemId] = useState('')
+  const [bookItems, setBookItems] = useState<BookItemRecord[]>([])
+  const [shelfLevelLabels, setShelfLevelLabels] = useState<Map<string, string>>(new Map())
+  const [shelfLevelTargets, setShelfLevelTargets] = useState<Map<string, EndpointRecord>>(new Map())
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(null)
 
   const loadWorkflows = async () => {
@@ -166,6 +175,12 @@ function TaskCreate() {
     setEndpoints([])
     setSelectedShelfIds([])
     setSelectedEndpointIds([])
+    setBooks([])
+    setBookItems([])
+    setSelectedBookId('')
+    setSelectedBookItemId('')
+    setShelfLevelLabels(new Map())
+    setShelfLevelTargets(new Map())
 
     if (!targetType) {
       setLoadingTargets(false)
@@ -215,10 +230,39 @@ function TaskCreate() {
             && isSameId(shelf.endEndpoint?.mapId, SCOPE_MAP_ID)
           ))
           setShelves(availableShelves)
-        } else {
+        } else if (targetType === 'LIBRARY_PATROL') {
           const allEndpoints = await shelfApi.listEndpoints()
           if (!active) return
           setEndpoints(allEndpoints.filter((endpoint) => isSameId(endpoint.mapId, SCOPE_MAP_ID)))
+        } else if (targetType === 'SEARCH_AND_GUIDE_TO_BOOK') {
+          const [bookPage, allLevels, allShelves, allEndpoints] = await Promise.all([
+            bookApi.getBooks({ page: 1, pageSize: 100 }),
+            shelfApi.listInventoryShelfLevels(),
+            shelfApi.listInventoryShelves(),
+            shelfApi.listEndpoints(),
+          ])
+          const otherBookPages = await Promise.all(Array.from(
+            { length: Math.max(0, bookPage.totalPages - 1) },
+            (_, index) => bookApi.getBooks({ page: index + 2, pageSize: 100 }),
+          ))
+          if (!active) return
+          const shelfNameById = new Map(allShelves.map((shelf) => [shelf.id, shelf.name]))
+          setShelfLevelLabels(new Map(allLevels.map((level) => [
+            level.id,
+            `${shelfNameById.get(level.shelfId) ?? 'Kệ chưa xác định'} · tầng ${level.levelNumber}`,
+          ])))
+          const shelfById = new Map(allShelves.map((shelf) => [shelf.id, shelf]))
+          const endpointById = new Map(allEndpoints.map((endpoint) => [endpoint.id, endpoint]))
+          setShelfLevelTargets(new Map(allLevels.flatMap((level) => {
+            const shelf = shelfById.get(level.shelfId)
+            const endpoint = shelf ? endpointById.get(shelf.endEndpointId) ?? endpointById.get(shelf.startEndpointId) : null
+            return endpoint ? [[level.id, endpoint] as const] : []
+          })))
+          setBooks([bookPage, ...otherBookPages].flatMap((page) => page.items))
+        } else if (targetType === 'SEARCH_AND_GUIDE_TO_FACILITY') {
+          const allEndpoints = await shelfApi.listEndpoints()
+          if (!active) return
+          setEndpoints(allEndpoints)
         }
       } catch (cause) {
         if (active) setError(apiErrorMessage(cause, 'Không thể tải danh sách kệ hoặc endpoint.'))
@@ -229,6 +273,17 @@ function TaskCreate() {
     void loadTargets()
     return () => { active = false }
   }, [targetType, workflowId])
+
+  useEffect(() => {
+    let active = true
+    setBookItems([])
+    setSelectedBookItemId('')
+    if (targetType !== 'SEARCH_AND_GUIDE_TO_BOOK' || !selectedBookId) return () => { active = false }
+    void bookApi.getBookById(selectedBookId, 'items')
+      .then((book) => { if (active) setBookItems(book.items ?? []) })
+      .catch((cause: unknown) => { if (active) setError(apiErrorMessage(cause, 'Không thể tải bản sách.')) })
+    return () => { active = false }
+  }, [targetType, selectedBookId])
 
   const handleSelectWorkflow = (nextId: string) => {
     const workflow = workflows.find((item) => item.id === nextId)
@@ -255,6 +310,14 @@ function TaskCreate() {
     }
     if (targetType === 'LIBRARY_PATROL' && selectedEndpointIds.length === 0) {
       setError('Hãy chọn ít nhất một endpoint tuần tra.')
+      return
+    }
+    if (targetType === 'SEARCH_AND_GUIDE_TO_BOOK' && (!selectedBookId || !selectedBookItemId)) {
+      setError('Hãy chọn sách và một bản sách để hướng dẫn.')
+      return
+    }
+    if (targetType === 'SEARCH_AND_GUIDE_TO_FACILITY' && selectedEndpointIds.length !== 1) {
+      setError('Hãy chọn đúng một endpoint để hướng dẫn.')
       return
     }
 
@@ -287,6 +350,34 @@ function TaskCreate() {
         floor_id: SCOPE_FLOOR_ID,
         target_endpoints: selectedEndpointIds,
       }
+    } else if (targetType === 'SEARCH_AND_GUIDE_TO_BOOK') {
+      const item = bookItems.find((candidate) => candidate.id === selectedBookItemId)
+      const shelfLevelId = item?.currentShelfLevelId ?? item?.expectedShelfLevelId
+      const endpoint = shelfLevelId ? shelfLevelTargets.get(shelfLevelId) : null
+      if (!item || !endpoint) {
+        setError('Không xác định được endpoint của kệ chứa bản sách đã chọn.')
+        return
+      }
+      mapId = endpoint.mapId
+      scopeContext = {
+        scope_type: 'BOOK',
+        book_id: selectedBookId,
+        book_item_id: selectedBookItemId,
+        shelf_level_id: shelfLevelId,
+        target: { x: endpoint.positionX, y: endpoint.positionY, theta: endpoint.theta },
+      }
+    } else if (targetType === 'SEARCH_AND_GUIDE_TO_FACILITY') {
+      const endpoint = endpoints.find((candidate) => candidate.id === selectedEndpointIds[0])
+      if (!endpoint) {
+        setError('Endpoint được chọn không còn tồn tại.')
+        return
+      }
+      mapId = endpoint.mapId
+      scopeContext = {
+        scope_type: 'ENDPOINT',
+        endpoint_id: endpoint.id,
+        target: { x: endpoint.positionX, y: endpoint.positionY, theta: endpoint.theta },
+      }
     }
 
     setCreating(true)
@@ -318,6 +409,43 @@ function TaskCreate() {
 
   const renderTargetPicker = () => {
     if (!targetType) return null
+
+    if (targetType === 'SEARCH_AND_GUIDE_TO_BOOK') {
+      return (
+        <section className="flex h-full min-h-0 flex-col rounded-lg border border-[#d9dce5] bg-white p-4 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-[#252933]"><ClipboardCheck className="h-4 w-4 text-primary" />Chọn sách cần tìm</h2>
+            <span className="text-xs text-[#687386]">{books.length} đầu sách</span>
+          </div>
+          <p className="mt-1 text-xs text-[#687386]">Chọn đầu sách để xem và chọn bản sách cùng vị trí kệ/tầng.</p>
+          {loadingTargets ? <p className="mt-4 text-sm text-[#687386]">Đang tải danh sách sách...</p> : (
+            <div className="mt-3 min-h-0 flex-1 divide-y divide-[#e9ebef] overflow-y-auto border border-[#e2e5eb]">
+              {books.map((book) => {
+                const expanded = selectedBookId === book.id
+                return <div key={book.id}>
+                  <button type="button" onClick={() => setSelectedBookId(expanded ? '' : book.id)} className={`flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-[#f8f9fb] ${expanded ? 'bg-blue-50' : ''}`}>
+                    <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-[#252933]">{book.title}</span><span className="block truncate text-xs text-[#687386]">{book.author} · {book.isbn}</span></span>
+                    {expanded && <Check className="h-4 w-4 shrink-0 text-primary" />}
+                  </button>
+                  {expanded && <div className="border-t border-[#dbeafe] bg-[#f8fbff] px-3 py-2.5">
+                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-[#64748b]">Bản sách</p>
+                    {bookItems.length ? <div className="space-y-1.5">{bookItems.map((item) => {
+                      const levelId = item.currentShelfLevelId ?? item.expectedShelfLevelId
+                      const location = levelId ? shelfLevelLabels.get(levelId) : null
+                      return <label key={item.id} className="flex cursor-pointer items-center gap-2 rounded border border-[#d9e2f0] bg-white px-2.5 py-2 text-xs hover:border-primary">
+                        <input type="radio" name="book-item" checked={selectedBookItemId === item.id} onChange={() => setSelectedBookItemId(item.id)} className="h-3.5 w-3.5 accent-primary" />
+                        <span className="min-w-0 flex-1"><span className="block font-semibold text-[#252933]">{item.barcode}</span><span className="block truncate text-[#687386]">{location ?? 'Chưa gán kệ/tầng'}</span></span>
+                      </label>
+                    })}</div> : <p className="text-xs text-[#687386]">Sách này chưa có bản sách.</p>}
+                  </div>}
+                </div>
+              })}
+              {!books.length && <p className="px-4 py-6 text-center text-sm text-[#687386]">Chưa có đầu sách nào.</p>}
+            </div>
+          )}
+        </section>
+      )
+    }
 
     if (targetType === 'BOOKSHELF_INVENTORY') {
       return (
@@ -378,7 +506,8 @@ function TaskCreate() {
       )
     }
 
-    const activeEndpoints = endpoints.filter((endpoint) => endpoint.isActive)
+    const isFacilityGuidance = targetType === 'SEARCH_AND_GUIDE_TO_FACILITY'
+    const activeEndpoints = isFacilityGuidance ? endpoints : endpoints.filter((endpoint) => endpoint.isActive)
     return (
       <section className="flex h-full min-h-0 flex-col rounded-lg border border-[#d9dce5] bg-white p-4 shadow-xs">
         <div className="flex items-center justify-between gap-2">
@@ -396,9 +525,10 @@ function TaskCreate() {
             {activeEndpoints.map((endpoint) => (
               <label key={endpoint.id} className="flex cursor-pointer items-center gap-3 px-3 py-3 hover:bg-[#f8f9fb]">
                 <input
-                  type="checkbox"
+                  type={isFacilityGuidance ? 'radio' : 'checkbox'}
                   checked={selectedEndpointIds.includes(endpoint.id)}
-                  onChange={() => toggleId(endpoint.id, selectedEndpointIds, setSelectedEndpointIds)}
+                  name={isFacilityGuidance ? 'facility-endpoint' : undefined}
+                  onChange={() => isFacilityGuidance ? setSelectedEndpointIds([endpoint.id]) : toggleId(endpoint.id, selectedEndpointIds, setSelectedEndpointIds)}
                   className="h-4 w-4 accent-primary"
                 />
                 <span className="min-w-0 flex-1">

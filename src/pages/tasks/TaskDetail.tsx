@@ -61,7 +61,9 @@ function TaskDetail() {
   const inventoryReport = getInventoryReport(jobId)
   const workflow = job ? getWorkflows().find((item) => item.id === job.workflowId) : undefined
 
-  if (id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+  // Jobs created from the current create screen may use either a numeric or GUID ID.
+  // Both must use the live detail view; the numeric-ID branch below was legacy mock UI.
+  if (id) {
     return <LiveJobDetail jobId={id} />
   }
 

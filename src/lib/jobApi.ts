@@ -18,6 +18,8 @@ export type BackendJob = {
   robotName: string | null
   runtimeId: string | null
   execution_mode?: string | null
+  scopeContext?: Record<string, unknown> | null
+  scope_context?: Record<string, unknown> | null
 }
 
 export type BackendJobListItem = Pick<BackendJob, 'id' | 'workflowName' | 'status' | 'priority' | 'createdAt'>
@@ -53,7 +55,8 @@ export type BackendWorkflow = {
   type: string
   code?: string | null
   isActive: boolean
-  tasks: BackendWorkflowTask[]
+  tasks?: BackendWorkflowTask[]
+  steps?: BackendWorkflowStep[]
 }
 
 export type BackendJobStep = {
