@@ -264,27 +264,27 @@ main a:focus-visible {
   outline-offset: 2px;
 }
 
-aside nav a {
+.app-sidebar nav a {
   transition: transform 160ms ease, background-color 160ms ease, color 160ms ease;
 }
 
-aside nav a:hover {
+.app-sidebar nav a:hover {
   transform: translateX(2px);
 }
 
-aside {
+.app-sidebar {
   background: linear-gradient(180deg, #f9fbff 0%, #f5f4ff 100%) !important;
   border-color: #dce4f2 !important;
 }
 
-aside > div:first-child {
+.app-sidebar > div:first-child {
   position: relative;
   overflow: hidden;
   border-color: rgb(255 255 255 / 18%) !important;
   background: linear-gradient(135deg, #075ed3, #0b78d1 58%, #0f93a9) !important;
 }
 
-aside > div:first-child::after {
+.app-sidebar > div:first-child::after {
   position: absolute;
   right: -1.5rem;
   bottom: -3.5rem;
@@ -295,28 +295,28 @@ aside > div:first-child::after {
   border-radius: 999px;
 }
 
-aside > div:first-child h1,
-aside > div:first-child p {
+.app-sidebar > div:first-child h1,
+.app-sidebar > div:first-child p {
   position: relative;
   z-index: 1;
   color: #ffffff !important;
 }
 
-aside > div:first-child p {
+.app-sidebar > div:first-child p {
   color: rgb(255 255 255 / 76%) !important;
 }
 
-aside nav a[class~="bg-primary"] {
+.app-sidebar nav a[class~="bg-primary"] {
   background-image: linear-gradient(110deg, #075ed3, #0b78d1) !important;
   box-shadow: 0 4px 12px rgb(7 94 211 / 20%);
 }
 
-aside > div:last-child {
+.app-sidebar > div:last-child {
   border-color: #dce4f2 !important;
   background: rgb(255 255 255 / 42%);
 }
 
-aside > div:last-child > div > div:first-child {
+.app-sidebar > div:last-child > div > div:first-child {
   background: linear-gradient(135deg, #075ed3, #8b5cf6) !important;
   box-shadow: 0 4px 10px rgb(79 70 229 / 18%);
 }

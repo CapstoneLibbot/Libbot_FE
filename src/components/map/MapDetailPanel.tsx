@@ -142,8 +142,8 @@ function MapDetailPanel({
   onDrawZone,
 }: MapDetailPanelProps) {
   return (
-    <aside className="map-detail-panel flex h-[240px] w-full shrink-0 flex-col border-t border-[#e0e3e9] bg-white text-[#252933] xl:h-full xl:w-[360px] xl:border-l xl:border-t-0">
-      <div className="flex h-14 shrink-0 items-center border-b border-white/10 px-3">
+    <aside className="map-detail-panel flex h-[240px] w-full shrink-0 flex-col border-t border-white/10 bg-[#17181d] text-white shadow-[-10px_0_30px_rgba(0,0,0,0.16)] xl:h-full xl:w-[360px] xl:border-l xl:border-t-0">
+      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-white/10 bg-[#1d1f26] px-3">
         {[
           ['detail', 'Chi tiết'],
           ['endpoint', 'Điểm điều hướng'],
@@ -156,16 +156,16 @@ function MapDetailPanel({
               key={value}
               type="button"
               onClick={() => onTabChange(value as Tab)}
-              className={`relative h-full px-3 text-sm font-medium transition ${
+              className={`relative h-9 rounded-md px-3 text-sm font-semibold transition ${
                 active
-                  ? 'text-white'
-                  : 'text-white/40 hover:text-white/70'
+                  ? 'bg-primary/20 text-white shadow-sm'
+                  : 'text-white/75 hover:bg-white/8 hover:text-white'
               }`}
             >
               {label}
 
               {active && (
-                <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />
+                <span className="absolute inset-x-3 -bottom-[11px] h-0.5 rounded-full bg-primary" />
               )}
             </button>
           )

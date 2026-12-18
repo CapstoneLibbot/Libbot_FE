@@ -104,6 +104,7 @@ export default function LiveOccupancyMap({
   })
   const [drawStart, setDrawStart] = useState<{ x: number; y: number } | null>(null)
   const [drawCurrent, setDrawCurrent] = useState<{ x: number; y: number } | null>(null)
+  const [hoveredEndpointId, setHoveredEndpointId] = useState<string | null>(null)
   const orientationAngle = useMemo(
     () => (orientVertically && grid
       ? inferVerticalRotationAngle(grid.width, grid.height, (index) => (grid.data[index] ?? -1) >= 0)
@@ -450,13 +451,8 @@ export default function LiveOccupancyMap({
 
               {showEndpoints && endpoints.map((endpoint) => {
                 const point = toGridPoint(endpoint.positionX, endpoint.positionY)
-                const mapTheta = endpoint.theta - (grid?.originYaw ?? 0)
-                const headingLength = 4
-                const heading = {
-                  x: point.x + Math.cos(mapTheta) * headingLength,
-                  y: point.y - Math.sin(mapTheta) * headingLength,
-                }
                 const selected = endpoint.id === selectedEndpointId || selectedEndpointIds.includes(endpoint.id)
+                const showEndpointTooltip = hoveredEndpointId === endpoint.id
                 const selectedOrder = selectedEndpointIds.indexOf(endpoint.id)
                 const endpointColor = !endpoint.isActive
                   ? '#64748b'
@@ -465,19 +461,41 @@ export default function LiveOccupancyMap({
                     : endpoint.endpointType === 'PARK'
                       ? '#8b5cf6'
                       : '#047857'
+                const mapTheta = endpoint.theta - (grid?.originYaw ?? 0)
+                const headingLength = 3
+                const headingEnd = {
+                  x: point.x + Math.cos(mapTheta) * headingLength,
+                  y: point.y - Math.sin(mapTheta) * headingLength,
+                }
+                const arrowBase = {
+                  x: headingEnd.x - Math.cos(mapTheta) * 1.25,
+                  y: headingEnd.y + Math.sin(mapTheta) * 1.25,
+                }
+                const arrowWing = {
+                  x: Math.sin(mapTheta) * 0.65,
+                  y: Math.cos(mapTheta) * 0.65,
+                }
                 const endpointLabel = endpoint.name.trim().slice(0, 16)
-                const endpointLabelWidth = Math.max(10, Math.min(24, endpointLabel.length * 1.25 + 2))
-                const endpointLabelX = point.x > grid.width - endpointLabelWidth - 3
-                  ? point.x - endpointLabelWidth - 2
-                  : point.x + 2
-                const endpointLabelY = point.y < 6 ? point.y + 2.2 : point.y - 5
+                const endpointLabelWidth = Math.max(11, Math.min(25, endpointLabel.length * 1.25 + 4.4))
+                // Centre the tooltip on the endpoint coordinate itself, instead
+                // of offsetting its name to either side of the marker.
+                const endpointLabelX = Math.max(
+                  0.5,
+                  Math.min(grid.width - endpointLabelWidth - 0.5, point.x - endpointLabelWidth / 2),
+                )
+                const endpointLabelY = Math.max(0.5, Math.min(grid.height - 4.2, point.y - 1.85))
                 return (
                   <g
                     key={endpoint.id}
                     role="button"
                     tabIndex={0}
                     aria-label={selectedOrder >= 0 ? `Remove endpoint ${endpoint.name} at patrol order ${selectedOrder + 1}` : `Select endpoint ${endpoint.name}`}
-                    className="pointer-events-auto cursor-pointer"
+                    className="pointer-events-auto cursor-pointer focus:outline-none"
+                    onPointerDown={(event) => event.preventDefault()}
+                    onPointerEnter={() => setHoveredEndpointId(endpoint.id)}
+                    onPointerLeave={() => setHoveredEndpointId(null)}
+                    onFocus={() => setHoveredEndpointId(endpoint.id)}
+                    onBlur={() => setHoveredEndpointId(null)}
                     onClick={() => onEndpointSelect?.(endpoint.id)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' || event.key === ' ') onEndpointSelect?.(endpoint.id)
@@ -486,13 +504,16 @@ export default function LiveOccupancyMap({
                     <line
                       x1={point.x}
                       y1={point.y}
-                      x2={heading.x}
-                      y2={heading.y}
+                      x2={headingEnd.x}
+                      y2={headingEnd.y}
                       stroke={endpointColor}
-                      strokeWidth="0.7"
+                      strokeWidth="0.55"
                       strokeLinecap="round"
                     />
-                    <circle cx={heading.x} cy={heading.y} r="0.75" fill={endpointColor} />
+                    <path
+                      d={`M ${headingEnd.x} ${headingEnd.y} L ${arrowBase.x + arrowWing.x} ${arrowBase.y + arrowWing.y} L ${arrowBase.x - arrowWing.x} ${arrowBase.y - arrowWing.y} Z`}
+                      fill={endpointColor}
+                    />
                     <circle
                       cx={point.x}
                       cy={point.y}
@@ -504,9 +525,9 @@ export default function LiveOccupancyMap({
                       cx={point.x}
                       cy={point.y}
                       r={selected ? 1.5 : 1.1}
-                      fill={selected ? '#4f46e5' : endpoint.isActive ? '#ecfdf5' : '#f1f5f9'}
-                      stroke={selected ? '#ffffff' : endpointColor}
-                      strokeWidth={selected ? 0.8 : 0.55}
+                      fill={endpoint.isActive ? '#ecfdf5' : '#f1f5f9'}
+                      stroke={endpointColor}
+                      strokeWidth="0.55"
                     />
                     {selectedOrder >= 0 && <text
                       x={point.x}
@@ -519,25 +540,31 @@ export default function LiveOccupancyMap({
                     >
                       {selectedOrder + 1}
                     </text>}
-                    <rect
-                      x={endpointLabelX}
-                      y={endpointLabelY}
-                      width={endpointLabelWidth}
-                      height="3.7"
-                      rx="0.9"
-                      fill="#f0fdf4"
-                      stroke="#86efac"
-                      strokeWidth="0.22"
-                    />
-                    <text
-                      x={endpointLabelX + 1}
-                      y={endpointLabelY + 2.5}
-                      fill="#166534"
-                      fontSize="1.75"
-                      fontWeight="700"
+                    {showEndpointTooltip && <g
+                      transform={`rotate(${(-orientationAngle * 180) / Math.PI} ${endpointLabelX + endpointLabelWidth / 2} ${endpointLabelY + 1.85})`}
+                      pointerEvents="none"
                     >
-                      {endpointLabel}
-                    </text>
+                      <rect
+                        x={endpointLabelX}
+                        y={endpointLabelY}
+                        width={endpointLabelWidth}
+                        height="3.7"
+                        rx="0.9"
+                        fill="#172033"
+                        stroke={endpointColor}
+                        strokeWidth="0.28"
+                      />
+                      <text
+                        x={endpointLabelX + endpointLabelWidth / 2}
+                        y={endpointLabelY + 2.5}
+                        fill="#ffffff"
+                        fontSize="1.75"
+                        fontWeight="700"
+                        textAnchor="middle"
+                      >
+                        {endpointLabel}
+                      </text>
+                    </g>}
                   </g>
                 )
               })}

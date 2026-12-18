@@ -212,9 +212,20 @@ function RobotMapDetail() {
     .map((member) => endpointGroups.find((group) => group.id.toLowerCase() === member.endpointGroupId.toLowerCase()))
     .filter((group): group is SavedMapEndpointGroup => Boolean(group))
 
+  const selectedEndpoint = selectedEndpointId
+    ? endpoints.find((endpoint) => endpoint.id === selectedEndpointId) ?? null
+    : null
+
+  const selectEndpoint = (endpointId: string) => {
+    setSelectedEndpointId(endpointId)
+    setSelectedZoneId(null)
+    setActiveTab('endpoint')
+    setEndpointPlacementMode(false)
+  }
+
   return (
-    <div className="flex min-h-full flex-col bg-[#101014]">
-      <header className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-[#292930] bg-[#141419] px-4 py-3 text-white sm:px-6">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#101014]">
+      <header className="flex h-16 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#292930] bg-[#141419] px-4 py-3 text-white sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -252,8 +263,8 @@ function RobotMapDetail() {
         </div>
       </header>
 
-      <div className="flex min-h-[calc(100vh-4rem)] flex-1 flex-row">
-        <section className="flex min-h-[520px] min-w-0 flex-1 flex-col bg-[#0d0d11]">
+      <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#0d0d11]">
           <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-[#292930] px-4 py-2">
             <span className="rounded-md border border-primary bg-primary/10 px-3 py-1.5 text-sm font-medium text-white">
               Bản đồ 2D
@@ -273,7 +284,7 @@ function RobotMapDetail() {
               Hiển thị tất cả vùng và điểm điều hướng
             </label>
           </div>
-          <div className="flex min-h-0 flex-1 items-center justify-center p-3 sm:p-5">
+          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3 sm:p-5">
             {loading ? (
               <div className="text-sm text-[#a4a5ad]">Loading map data...</div>
             ) : error ? (
@@ -289,10 +300,11 @@ function RobotMapDetail() {
                 </button>
               </div>
             ) : grid ? (
-              <div className="w-full">
+              <div className="flex h-full min-h-0 w-full">
                 <LiveOccupancyMap
                   grid={grid}
                   orientVertically
+                  fitContainer
                   endpoints={mapEndpoints}
                   zones={mapZones}
                   showEndpoints={showAllMapResources || activeTab === 'endpoint'}
@@ -311,7 +323,7 @@ function RobotMapDetail() {
                   }}
                   selectedEndpointId={selectedEndpointId}
                   selectedZoneId={selectedZoneId}
-                  onEndpointSelect={setSelectedEndpointId}
+                  onEndpointSelect={selectEndpoint}
                   onZoneSelect={setSelectedZoneId}
                 />
               </div>
@@ -319,8 +331,8 @@ function RobotMapDetail() {
           </div>
         </section>
 
-        <aside className="flex max-h-[calc(100vh-4rem)] min-h-[420px] w-[320px] shrink-0 flex-col border-l border-[#dedee3] bg-white sm:w-[340px] xl:w-[360px]">
-          <div className="flex h-12 shrink-0 border-b border-[#e2e3e8] px-2">
+        <aside className="flex h-full min-h-0 w-[296px] shrink-0 flex-col border-l border-[#dedee3] bg-white sm:w-[310px] xl:w-[328px]">
+          <div className="flex h-12 shrink-0 items-center gap-1 border-b border-[#e2e3e8] bg-[#f7f8fc] px-2">
             <TabButton active={activeTab === 'detail'} onClick={() => { setActiveTab('detail'); setDrawZoneMode(false); setEndpointPlacementMode(false) }}>Detail</TabButton>
             <TabButton active={activeTab === 'endpoint'} onClick={() => { setActiveTab('endpoint'); setDrawZoneMode(false) }}>Endpoint</TabButton>
             <TabButton active={activeTab === 'zone'} onClick={() => { setActiveTab('zone'); setDrawZoneMode(false); setEndpointPlacementMode(false) }}>Zone</TabButton>
@@ -348,6 +360,59 @@ function RobotMapDetail() {
             {activeTab === 'endpoint' && (
               <div>
                 {actionError && <p className="m-3 rounded-md bg-rose-50 p-2.5 text-sm text-rose-700">{actionError}</p>}
+                {selectedEndpoint ? (
+                  <div className="px-4 py-4">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedEndpointId(null)}
+                      className="mb-4 inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/10"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" /> Back to endpoint list
+                    </button>
+                    <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">Selected endpoint</p>
+                      <div className="mt-1 flex items-center justify-between gap-3">
+                        <h2 className="min-w-0 break-words text-base font-semibold text-[#20232a]">{selectedEndpoint.name}</h2>
+                        <StatusBadge active={selectedEndpoint.isActive} />
+                      </div>
+                    </div>
+                    <div className="mt-4 divide-y divide-[#e5e6ea] border-y border-[#e5e6ea]">
+                      <DetailField label="Endpoint ID" value={selectedEndpoint.id} mono />
+                      <DetailField label="Map ID" value={selectedEndpoint.mapId} mono />
+                      <DetailField label="Name" value={selectedEndpoint.name} />
+                      <DetailField label="Type" value={selectedEndpoint.endpointType} />
+                      <DetailField label="Position X" value={selectedEndpoint.positionX.toFixed(3)} mono />
+                      <DetailField label="Position Y" value={selectedEndpoint.positionY.toFixed(3)} mono />
+                      <DetailField label="Direction" value={`${selectedEndpoint.theta.toFixed(4)} rad (${((selectedEndpoint.theta * 180) / Math.PI).toFixed(1)}°)`} mono />
+                      <DetailField label="Status" value={selectedEndpoint.isActive ? 'Active' : 'Inactive'} />
+                      <DetailField
+                        label="Endpoint groups"
+                        value={(() => {
+                          const groups = endpointGroupsFor(selectedEndpoint.id)
+                          return groups.length > 0 ? groups.map((group) => group.name).join(', ') : 'Ungrouped endpoint'
+                        })()}
+                      />
+                    </div>
+                    <div className="mt-4 flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setActionError(null); setEndpointEditTarget(selectedEndpoint) }}
+                        disabled={savingResource}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[#d9dce5] px-3 py-2 text-sm font-medium text-[#374151] transition hover:bg-[#f4f5f8] disabled:opacity-40"
+                      >
+                        <Pencil className="h-4 w-4" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteEndpoint(selectedEndpoint)}
+                        disabled={savingResource}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 px-3 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-50 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-4 w-4" /> Remove
+                      </button>
+                    </div>
+                  </div>
+                ) : <>
                 <div className="flex items-center justify-between border-b border-[#e2e3e8] p-4">
                   <div>
                     <p className="text-xs font-medium uppercase tracking-wide text-[#747b88]">Endpoints</p>
@@ -401,7 +466,7 @@ function RobotMapDetail() {
                         >
                           <button
                             type="button"
-                            onClick={() => setSelectedEndpointId(endpoint.id)}
+                            onClick={() => selectEndpoint(endpoint.id)}
                             className="flex min-w-0 flex-1 items-center gap-3 py-1 text-left transition hover:bg-[#f2f2f6]"
                           >
                             <MapPin className="h-4 w-4 shrink-0 text-emerald-500" />
@@ -441,6 +506,7 @@ function RobotMapDetail() {
                     })}
                   </div>
                 )}
+                </>}
               </div>
             )}
 
@@ -595,10 +661,10 @@ function TabButton({
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`relative px-3 text-sm transition ${active ? 'font-medium text-[#20232a]' : 'text-[#747b88] hover:text-[#20232a]'}`}
+      className={`relative h-8 rounded-md px-3 text-sm font-semibold transition ${active ? 'bg-primary/15 text-primary' : 'text-[#475569] hover:bg-white hover:text-[#20232a]'}`}
     >
       {children}
-      {active && <span className="absolute inset-x-3 bottom-0 h-0.5 bg-primary" />}
+      {active && <span className="absolute inset-x-3 -bottom-[9px] h-0.5 bg-primary" />}
     </button>
   )
 }

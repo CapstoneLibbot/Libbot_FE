@@ -109,7 +109,7 @@ function Sidebar() {
       : 'Chưa xác định vai trò'
 
   return (
-    <aside className="flex h-full w-[280px] shrink-0 flex-col border-r border-[#d9dce5] bg-[#f7f7fc]">
+    <aside className="app-sidebar flex h-full w-[280px] shrink-0 flex-col border-r border-[#d9dce5] bg-[#f7f7fc]">
       {/* Brand */}
       <div className="flex h-[150px] shrink-0 items-center justify-center border-b border-[#d9dce5] px-5 py-1">
         <h1 className="flex w-full justify-center">

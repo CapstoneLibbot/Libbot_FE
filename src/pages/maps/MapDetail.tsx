@@ -595,6 +595,7 @@ function MapDetail() {
               selectedZoneId={selectedZoneId}
               showEndpoints={activeTab === 'endpoint'}
               showZones={activeTab === 'zone'}
+              showEndpointLabels={activeTab === 'endpoint'}
               zoneDrawMode={zoneDrawMode}
               onEndpointSelect={handleEndpointSelect}
               onZoneSelect={handleZoneSelect}
@@ -617,6 +618,12 @@ function MapDetail() {
           zoneDrawMode={zoneDrawMode}
           onTabChange={(tab) => {
             setActiveTab(tab)
+
+            // Selecting a point on the map or in the list immediately opens
+            // its detail in the endpoint tab.
+            if (tab === 'endpoint') {
+              setSelectedZoneId(null)
+            }
 
             if (tab !== 'endpoint') {
               setCreateEndpointPosition(null)

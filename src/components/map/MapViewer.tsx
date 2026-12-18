@@ -104,6 +104,43 @@ type RenderTransform = {
   centerY: number
 }
 
+function drawEndpointLabel(
+  context: CanvasRenderingContext2D,
+  label: string,
+  centerX: number,
+  centerY: number,
+  selected: boolean,
+) {
+  context.save()
+  context.font = '600 11px Inter, sans-serif'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+
+  const horizontalPadding = 9
+  const height = 23
+  const width = Math.min(180, Math.max(52, context.measureText(label).width + horizontalPadding * 2))
+  const left = centerX - width / 2
+  const top = centerY - height / 2
+  const radius = height / 2
+
+  context.beginPath()
+  context.moveTo(left + radius, top)
+  context.arcTo(left + width, top, left + width, top + height, radius)
+  context.arcTo(left + width, top + height, left, top + height, radius)
+  context.arcTo(left, top + height, left, top, radius)
+  context.arcTo(left, top, left + width, top, radius)
+  context.closePath()
+  context.fillStyle = selected ? '#0056d2' : 'rgba(15, 23, 42, 0.92)'
+  context.fill()
+  context.strokeStyle = selected ? '#bfdbfe' : 'rgba(255, 255, 255, 0.8)'
+  context.lineWidth = selected ? 2 : 1
+  context.stroke()
+
+  context.fillStyle = '#ffffff'
+  context.fillText(label, centerX, centerY, width - horizontalPadding * 2)
+  context.restore()
+}
+
 function parseYaml(text: string): MapConfig {
   const parsed = load(text)
 
@@ -828,6 +865,18 @@ function MapViewer({
           const selected =
             endpoint.id === selectedEndpointId
 
+          if (showEndpointLabels) {
+            // The label is centred on the endpoint itself: it remains visually
+            // attached to the point and does not need a connector line.
+            drawEndpointLabel(
+              context,
+              endpoint.name || endpoint.code,
+              screenX,
+              screenY,
+              selected,
+            )
+          }
+
           context.beginPath()
           context.arc(
             screenX,
@@ -865,16 +914,6 @@ function MapViewer({
             context.stroke()
           }
 
-          if (showEndpointLabels) {
-            context.fillStyle = '#111827'
-            context.font = '600 11px Inter, sans-serif'
-            context.fillText(
-              endpoint.name || endpoint.code,
-              screenX + 10,
-              screenY - 10,
-              220,
-            )
-          }
         }
       }
       context.restore()
