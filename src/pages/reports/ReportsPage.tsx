@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { AlertTriangle, ChevronLeft, ChevronRight, ClipboardList, Eye, FileBarChart, RefreshCw, Route, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Eye, FileBarChart, MapPin, RefreshCw, Route, X } from 'lucide-react'
 import { formatProjectDateTime } from '@/lib/dateTime'
 import {
   inventoryDetailResultStatus,
   reportApi,
   type InventoryReportDetail,
+  type InventoryReportDetailItem,
   type InventoryReportListItem,
   type PatrolReportDetail,
   type PatrolReportListItem,
@@ -223,7 +224,15 @@ function PatrolReportList({
   </div>
 }
 
-export function InventoryReportView({ report }: { report: InventoryReportDetail }) {
+export function InventoryReportView({
+  report,
+  onUpdateMisplacedItem,
+  isUpdatingMisplaced,
+}: {
+  report: InventoryReportDetail
+  onUpdateMisplacedItem: (detail: InventoryReportDetailItem) => Promise<void>
+  isUpdatingMisplaced: boolean
+}) {
   const [selectedShelf, setSelectedShelf] = useState<ShelfReportSummary | null>(null)
   const shelfReports = summarizeInventoryByShelf(report.details)
   return <>
@@ -255,7 +264,14 @@ export function InventoryReportView({ report }: { report: InventoryReportDetail 
           </table>
         </div>}
     </div>
-    {selectedShelf && <ShelfReportDetailsDialog shelf={selectedShelf} onClose={() => setSelectedShelf(null)} />}
+    {selectedShelf && (
+      <ShelfReportDetailsDialog
+        shelf={selectedShelf}
+        onClose={() => setSelectedShelf(null)}
+        onUpdateMisplacedItem={onUpdateMisplacedItem}
+        isUpdatingMisplaced={isUpdatingMisplaced}
+      />
+    )}
   </>
 }
 
@@ -285,7 +301,34 @@ function summarizeInventoryByShelf(details: InventoryReportDetail['details']): S
   return [...shelves.values()].sort((first, second) => first.label.localeCompare(second.label, 'vi'))
 }
 
-function ShelfReportDetailsDialog({ shelf, onClose }: { shelf: ShelfReportSummary; onClose: () => void }) {
+function ShelfReportDetailsDialog({
+  shelf,
+  onClose,
+  onUpdateMisplacedItem,
+  isUpdatingMisplaced,
+}: {
+  shelf: ShelfReportSummary
+  onClose: () => void
+  onUpdateMisplacedItem: (detail: InventoryReportDetailItem) => Promise<void>
+  isUpdatingMisplaced: boolean
+}) {
+  const [updatingDetailId, setUpdatingDetailId] = useState<string | null>(null)
+  const [updatedDetailIds, setUpdatedDetailIds] = useState<Set<string>>(() => new Set())
+  const [updateError, setUpdateError] = useState('')
+
+  async function updateItemLocation(detail: InventoryReportDetailItem) {
+    setUpdatingDetailId(detail.id)
+    setUpdateError('')
+    try {
+      await onUpdateMisplacedItem(detail)
+      setUpdatedDetailIds((current) => new Set(current).add(detail.id))
+    } catch (cause) {
+      setUpdateError(cause instanceof Error ? cause.message : 'Không thể cập nhật vị trí sách.')
+    } finally {
+      setUpdatingDetailId(null)
+    }
+  }
+
   return <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" role="presentation" onMouseDown={onClose}>
     <section role="dialog" aria-modal="true" aria-labelledby="shelf-report-details-title" onMouseDown={(event) => event.stopPropagation()} className="max-h-[85vh] w-full max-w-5xl overflow-hidden border border-[#d9dce5] bg-white shadow-xl">
       <header className="flex items-start justify-between gap-4 border-b border-[#e4e6eb] px-5 py-4">
@@ -293,9 +336,44 @@ function ShelfReportDetailsDialog({ shelf, onClose }: { shelf: ShelfReportSummar
         <button type="button" aria-label="Đóng chi tiết kệ" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center text-[#596174] hover:bg-[#f2f1f6] hover:text-[#17181c]"><X className="h-4 w-4" /></button>
       </header>
       <div className="max-h-[calc(85vh-73px)] overflow-auto">
-        <table className="w-full min-w-[760px] text-left text-sm">
-          <thead className="sticky top-0 bg-[#fafafd] text-xs uppercase text-[#687386]"><tr><th className="px-5 py-3 font-medium">Mã QR</th><th className="px-4 py-3 font-medium">Kết quả</th><th className="px-4 py-3 font-medium">Vị trí dự kiến</th><th className="px-4 py-3 font-medium">Vị trí phát hiện</th></tr></thead>
-          <tbody className="divide-y divide-[#edf0f4]">{shelf.details.map((detail) => <tr key={detail.id}><td className="px-5 py-3 font-mono text-xs">{detail.qrCode || 'Không đọc được QR'}</td><td className="px-4 py-3"><StatusBadge status={inventoryResultLabel(inventoryDetailResultStatus(detail) || detail.status)} /></td><td className="px-4 py-3">{shelfLabel(detail.expectedShelf, detail.expectedLevelNumber)}</td><td className="px-4 py-3">{shelfLabel(detail.detectedShelf, detail.detectedLevelNumber)}</td></tr>)}</tbody>
+        {updateError && <p role="alert" className="border-b border-rose-200 bg-rose-50 px-5 py-2 text-sm text-rose-700">{updateError}</p>}
+        <table className="w-full min-w-[940px] text-left text-sm">
+          <thead className="sticky top-0 bg-[#fafafd] text-xs uppercase text-[#687386]"><tr><th className="px-5 py-3 font-medium">Mã QR</th><th className="px-4 py-3 font-medium">Kết quả</th><th className="px-4 py-3 font-medium">Vị trí dự kiến</th><th className="px-4 py-3 font-medium">Vị trí phát hiện</th><th className="px-4 py-3 font-medium">Thao tác</th></tr></thead>
+          <tbody className="divide-y divide-[#edf0f4]">
+            {shelf.details.map((detail) => {
+              const updated = updatedDetailIds.has(detail.id)
+              const resultStatus = updated ? 'AVAILABLE' : inventoryDetailResultStatus(detail) || detail.status
+              const canUpdate = !updated
+                && inventoryDetailResultStatus(detail) === 'MISPLACED'
+                && Boolean(detail.bookItemId)
+                && Boolean(detail.detectedShelfLevelId)
+              return (
+                <tr key={detail.id}>
+                  <td className="px-5 py-3 font-mono text-xs">{detail.qrCode || 'Không đọc được QR'}</td>
+                  <td className="px-4 py-3"><StatusBadge status={inventoryResultLabel(resultStatus)} /></td>
+                  <td className="px-4 py-3">{shelfLabel(updated ? detail.detectedShelf : detail.expectedShelf, updated ? detail.detectedLevelNumber : detail.expectedLevelNumber)}</td>
+                  <td className="px-4 py-3">{shelfLabel(detail.detectedShelf, detail.detectedLevelNumber)}</td>
+                  <td className="px-4 py-3">
+                    {canUpdate ? (
+                      <button
+                        type="button"
+                        disabled={isUpdatingMisplaced || updatingDetailId !== null}
+                        onClick={() => void updateItemLocation(detail)}
+                        className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap bg-primary px-2.5 text-xs font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {updatingDetailId === detail.id
+                          ? <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                          : <MapPin className="h-3.5 w-3.5" />}
+                        {updatingDetailId === detail.id ? 'Đang cập nhật…' : 'Cập nhật vị trí'}
+                      </button>
+                    ) : updated ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700"><CheckCircle2 className="h-4 w-4" />Đã cập nhật</span>
+                    ) : '—'}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
         </table>
       </div>
     </section>

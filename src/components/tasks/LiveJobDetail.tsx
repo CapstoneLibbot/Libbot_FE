@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, ArrowLeft, Check, Circle, Send, XCircle } from 'lucide-react'
+import { Activity, ArrowLeft, Check, Circle, FileBarChart, RefreshCw, Send, XCircle } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import { apiGet, apiPost, type BackendJob, type BackendJobStep, type BackendJobStepEvent, type BackendWorkflow, type JobExecutionState, type RobotRuntime } from '@/lib/jobApi'
 import { inventoryApi, type InventoryScanResult } from '@/lib/inventoryApi'
+import { reportApi } from '@/lib/reportApi'
 import { formatProjectDateTime } from '@/lib/dateTime'
 import OperationsMap2D from '@/features/maps/components/OperationsMap2D'
 import {
@@ -11,6 +12,7 @@ import {
 } from '@/features/maps/api/runtimeApi'
 import type { OccupancyMapMetadata } from '@/features/maps/types/runtime'
 import { occupancyGridToMapMetadata } from '@/features/maps/utils/occupancyGrid'
+import { SystemWorkflowCode } from '@/types/workflow'
 
 type StepEvent = JobExecutionState
 type StepProgress = 'pending' | 'running' | 'waiting' | 'completed' | 'failed'
@@ -428,6 +430,11 @@ function numericValue(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+function readReportId(report: Record<string, unknown> | null) {
+  const reportId = report?.reportId ?? report?.report_id ?? report?.ReportId
+  return typeof reportId === 'string' && reportId.trim() ? reportId : null
+}
+
 function LiveJobDetail({ jobId }: { jobId: string }) {
   const navigate = useNavigate()
   const [job, setJob] = useState<BackendJob | null>(null)
@@ -449,10 +456,12 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const [submittedWaitKey, setSubmittedWaitKey] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const workflowKey = (workflow?.code ?? workflow?.type ?? '').toUpperCase()
-  const isLibraryPatrol = workflowKey === 'LIBRARY_PATROL'
-  const isBookshelfInventory = workflowKey === 'BOOKSHELF_INVENTORY'
-  const isReturnAndCharging = workflowKey === 'ROBOT_RETURN_AND_CHARGING'
+  const [openingReport, setOpeningReport] = useState(false)
+  const [completingJob, setCompletingJob] = useState(false)
+  const workflowKey = (workflow?.code ?? workflow?.type ?? '').trim().toUpperCase()
+  const isLibraryPatrol = workflowKey === SystemWorkflowCode.LibraryPatrol
+  const isBookshelfInventory = workflowKey === SystemWorkflowCode.BookshelfInventory
+  const isReturnAndCharging = workflowKey === SystemWorkflowCode.RobotReturnAndCharging
   const runtimeId = 'real'
   const mapRuntimeId = 'real'
 
@@ -648,6 +657,18 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
   const terminalStatus = [job?.status, execution?.status].find(isTerminalStatus)
   const status = normalizeStatus(terminalStatus ?? job?.status ?? execution?.status)
   const successfulJob = ['COMPLETED', 'SUCCEEDED'].includes(normalizeStatus(terminalStatus))
+  const returnChargingSteps = orderedSteps.filter((step) =>
+    step.type.toUpperCase() !== 'END' || stepEndOutcome(step) !== 'failure',
+  )
+  const canCompleteReturnAndChargingJob = isReturnAndCharging
+    && Boolean(job)
+    && normalizeStatus(job?.status) === 'RUNNING'
+    && returnChargingSteps.length > 0
+    && returnChargingSteps.every((step) => {
+      let progress = progressForStep([stepIdentifier(step), String(step.id), step.name], events)
+      if (progress === 'pending') progress = progressFromJobStepStatus(step.status) ?? progress
+      return progress === 'completed'
+    })
   const visibleSteps = useMemo(() => orderedSteps.filter((step) => {
     if (step.type.toUpperCase() !== 'END') return true
     if (!terminalStatus) return false
@@ -701,6 +722,45 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
     .map((result) => asRecord(result.data))
     .find((result) => result !== null) ?? null
   const inventoryReportDetails = asRecord(inventoryReport?.details)
+  const taskReportType = isBookshelfInventory ? 'inventory' : isLibraryPatrol ? 'patrol' : null
+  const taskReportId = taskReportType === 'inventory'
+    ? readReportId(inventoryReport)
+    : taskReportType === 'patrol'
+      ? readReportId(patrolReport)
+      : null
+
+  const openTaskReport = async () => {
+    if (!job || !taskReportType || !successfulJob || openingReport) return
+    setOpeningReport(true)
+    setActionError(null)
+    try {
+      const reportId = taskReportId ?? (taskReportType === 'inventory'
+        ? await reportApi.findInventoryReportIdByJobId(jobId)
+        : await reportApi.findPatrolReportIdByJobId(jobId))
+      if (!reportId) throw new Error('Không tìm thấy báo cáo của nhiệm vụ đã hoàn thành.')
+      navigate(`/reports/${taskReportType}/${encodeURIComponent(reportId)}`)
+    } catch (requestError) {
+      setActionError(requestError instanceof Error ? requestError.message : 'Không thể mở báo cáo của nhiệm vụ.')
+    } finally {
+      setOpeningReport(false)
+    }
+  }
+
+  const completeReturnAndChargingJob = async () => {
+    if (!canCompleteReturnAndChargingJob || completingJob) return
+    setCompletingJob(true)
+    setActionError(null)
+    try {
+      await apiPost<void>(`/api/jobs/${encodeURIComponent(jobId)}/complete`)
+      setJob((current) => current
+        ? { ...current, status: 'COMPLETED', completedAt: new Date().toISOString() }
+        : current)
+    } catch (requestError) {
+      setActionError(requestError instanceof Error ? requestError.message : 'Không thể cập nhật trạng thái nhiệm vụ.')
+    } finally {
+      setCompletingJob(false)
+    }
+  }
 
   const submitWaitEvent = async (value: string) => {
     const selected = value.trim()
@@ -743,6 +803,28 @@ function LiveJobDetail({ jobId }: { jobId: string }) {
             <h1 className="truncate text-base font-semibold text-[#172033]">{job?.workflowName ?? 'Đang tải nhiệm vụ…'}</h1>
           </div>
         </div>
+        {successfulJob && taskReportType && (
+          <button
+            type="button"
+            disabled={openingReport}
+            onClick={() => void openTaskReport()}
+            className="ml-auto inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-primary px-3 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60 sm:px-4 sm:text-sm"
+          >
+            {openingReport ? <RefreshCw className="h-4 w-4 animate-spin" /> : <FileBarChart className="h-4 w-4" />}
+            {openingReport ? 'Đang mở báo cáo…' : 'Xem báo cáo của nhiệm vụ'}
+          </button>
+        )}
+        {canCompleteReturnAndChargingJob && (
+          <button
+            type="button"
+            disabled={completingJob}
+            onClick={() => void completeReturnAndChargingJob()}
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 sm:px-4 sm:text-sm"
+          >
+            {completingJob ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+            {completingJob ? 'Đang cập nhật…' : 'Đã sạc đầy pin cho Robot'}
+          </button>
+        )}
       </header>
 
       <div className="grid min-h-0 flex-1 overflow-hidden grid-rows-[minmax(360px,1fr)_minmax(420px,auto)_minmax(440px,auto)] lg:grid-cols-[320px_minmax(0,1fr)_430px] lg:grid-rows-1">

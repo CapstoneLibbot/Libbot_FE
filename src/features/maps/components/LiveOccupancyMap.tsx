@@ -49,6 +49,7 @@ export type OccupancyZoneBounds = {
 type LiveOccupancyMapProps = {
   grid: LiveOccupancyGrid | null
   orientVertically?: boolean
+  displayRotationOffset?: number
   fitContainer?: boolean
   robot?: Pose2D
   mappingActive?: boolean
@@ -77,6 +78,7 @@ type MapViewportSize = {
 export default function LiveOccupancyMap({
   grid,
   orientVertically = true,
+  displayRotationOffset = 0,
   fitContainer = false,
   robot,
   mappingActive = false,
@@ -105,12 +107,16 @@ export default function LiveOccupancyMap({
   const [drawStart, setDrawStart] = useState<{ x: number; y: number } | null>(null)
   const [drawCurrent, setDrawCurrent] = useState<{ x: number; y: number } | null>(null)
   const [hoveredEndpointId, setHoveredEndpointId] = useState<string | null>(null)
-  const orientationAngle = useMemo(
-    () => (orientVertically && grid
-      ? inferVerticalRotationAngle(grid.width, grid.height, (index) => (grid.data[index] ?? -1) >= 0)
-      : 0),
-    [grid, orientVertically],
-  )
+  const orientationAngle = useMemo(() => {
+    if (!grid) return 0
+    return (orientVertically
+      ? inferVerticalRotationAngle(
+        grid.width,
+        grid.height,
+        (index) => (grid.data[index] ?? -1) >= 0,
+      )
+      : 0) + displayRotationOffset
+  }, [displayRotationOffset, grid, orientVertically])
 
   useLayoutEffect(() => {
     const frame = frameRef.current

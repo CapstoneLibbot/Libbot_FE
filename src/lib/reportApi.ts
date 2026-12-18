@@ -40,10 +40,34 @@ export interface InventoryReportDetailItem {
 }
 
 export function inventoryDetailResultStatus(detail: InventoryReportDetailItem): string | null {
-  if (!detail.result || typeof detail.result !== 'object' || Array.isArray(detail.result)) return null
-  const result = detail.result as Record<string, unknown>
-  const status = result.status ?? result.Status ?? result.legacy_detail_status
-  return typeof status === 'string' ? status.toUpperCase() : null
+  return readInventoryDetailResult(detail.result)
+}
+
+function readInventoryDetailResult(value: unknown): string | null {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!trimmed) return null
+    try {
+      return readInventoryDetailResult(JSON.parse(trimmed))
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+      return trimmed.toUpperCase()
+    }
+  }
+
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value).toUpperCase()
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+
+  const record = value as Record<string, unknown>
+  const readProperty = (name: string) => Object.entries(record)
+    .find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1]
+  const nestedResult = readProperty('result')
+  if (nestedResult !== undefined) return readInventoryDetailResult(nestedResult)
+
+  const status = readProperty('status') ?? readProperty('legacy_detail_status')
+  return status === undefined ? null : readInventoryDetailResult(status)
 }
 
 export interface InventoryReportDetail extends InventoryReportListItem {
@@ -97,6 +121,22 @@ async function get<T>(path: string): Promise<T> {
   return payload as T
 }
 
+async function findReportIdByJobId(
+  jobId: string,
+  getReports: (page: number, pageSize: number) => Promise<ReportPage<{ reportId: string; jobId: string }>>,
+): Promise<string | null> {
+  const pageSize = 100
+  let page = 1
+
+  while (true) {
+    const result = await getReports(page, pageSize)
+    const report = result.items.find((item) => item.jobId.toLowerCase() === jobId.toLowerCase())
+    if (report) return report.reportId
+    if (result.items.length === 0 || page * result.pageSize >= result.total) return null
+    page += 1
+  }
+}
+
 export const reportApi = {
   getInventoryReports: (page: number, pageSize = 25) =>
     get<ReportPage<InventoryReportListItem>>(
@@ -104,12 +144,16 @@ export const reportApi = {
     ),
   getInventoryReport: (reportId: string) =>
     get<InventoryReportDetail>(`/api/reports/inventory/${encodeURIComponent(reportId)}`),
+  findInventoryReportIdByJobId: (jobId: string) =>
+    findReportIdByJobId(jobId, reportApi.getInventoryReports),
   getPatrolReports: (page: number, pageSize = 25) =>
     get<ReportPage<PatrolReportListItem>>(
       `/api/reports/patrol?page=${page}&pageSize=${pageSize}&sortBy=createdAtUtc&sortOrder=desc`,
     ),
   getPatrolReport: (reportId: string) =>
     get<PatrolReportDetail>(`/api/reports/patrol/${encodeURIComponent(reportId)}`),
+  findPatrolReportIdByJobId: (jobId: string) =>
+    findReportIdByJobId(jobId, reportApi.getPatrolReports),
   getPatrolImageUrl: (jobId: string, evidenceId: string) =>
     get<{ downloadUrl: string }>(`/api/workflow-data/patrol/evidence/${encodeURIComponent(evidenceId)}/download-url?jobId=${encodeURIComponent(jobId)}`),
 }

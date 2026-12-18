@@ -5,7 +5,7 @@ import {
   InventoryReportView,
   PatrolReportView,
 } from '@/pages/reports/ReportsPage'
-import { inventoryDetailResultStatus, reportApi, type InventoryReportDetail, type PatrolReportDetail } from '@/lib/reportApi'
+import { inventoryDetailResultStatus, reportApi, type InventoryReportDetail, type InventoryReportDetailItem, type PatrolReportDetail } from '@/lib/reportApi'
 import { bookItemApi } from '@/features/book-items/api/bookItemApi'
 
 const panelClass = 'border border-[#d9dce5] bg-white'
@@ -17,6 +17,7 @@ function ReportDetailPage() {
   const [patrolReport, setPatrolReport] = useState<PatrolReportDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [updatingMisplaced, setUpdatingMisplaced] = useState(false)
+  const [updatingItemId, setUpdatingItemId] = useState<string | null>(null)
   const [updateMessage, setUpdateMessage] = useState<{ text: string; isError: boolean } | null>(null)
   const [error, setError] = useState('')
   const validReportType = reportType === 'inventory' || reportType === 'patrol'
@@ -26,23 +27,73 @@ function ReportDetailPage() {
       && Boolean(detail.detectedShelfLevelId),
   ) ?? []
 
+  function applyUpdatedMisplacedItems(updatedDetailIds: Set<string>) {
+    setInventoryReport((current) => {
+      if (!current) return current
+
+      const newlyUpdated = current.details.filter((detail) =>
+        updatedDetailIds.has(detail.id) && inventoryDetailResultStatus(detail) === 'MISPLACED',
+      )
+      if (newlyUpdated.length === 0) return current
+
+      const newlyUpdatedIds = new Set(newlyUpdated.map((detail) => detail.id))
+      return {
+        ...current,
+        totalAvailable: current.totalAvailable + newlyUpdatedIds.size,
+        totalMisplaced: Math.max(0, current.totalMisplaced - newlyUpdatedIds.size),
+        details: current.details.map((detail) => newlyUpdatedIds.has(detail.id)
+          ? {
+              ...detail,
+              expectedShelfLevelId: detail.detectedShelfLevelId,
+              expectedShelf: detail.detectedShelf,
+              expectedLevelNumber: detail.detectedLevelNumber,
+              result: { ...(typeof detail.result === 'object' && detail.result !== null ? detail.result : {}), status: 'AVAILABLE' },
+            }
+          : detail),
+      }
+    })
+  }
+
+  async function persistMisplacedBookLocation(detail: InventoryReportDetailItem, inventoryUpdatedAtUtc: string) {
+    if (!detail.bookItemId || !detail.detectedShelfLevelId) {
+      throw new Error('Thiếu mã bản sách hoặc vị trí phát hiện để cập nhật.')
+    }
+
+    const bookItem = await bookItemApi.getBookItemById(detail.bookItemId)
+    await bookItemApi.updateBookItem(bookItem.id, {
+      bookId: bookItem.bookId,
+      barcode: bookItem.barcode,
+      expectedShelfLevelId: detail.detectedShelfLevelId,
+      currentShelfLevelId: detail.detectedShelfLevelId,
+      lastInventoryAtUtc: inventoryUpdatedAtUtc,
+      status: 'AVAILABLE',
+    })
+  }
+
+  async function updateMisplacedBookLocation(detail: InventoryReportDetailItem) {
+    if (updatingMisplaced || updatingItemId) {
+      throw new Error('Một yêu cầu cập nhật vị trí khác đang được xử lý.')
+    }
+    if (!inventoryReport) throw new Error('Không tìm thấy báo cáo kiểm kê.')
+
+    setUpdatingItemId(detail.id)
+    setUpdateMessage(null)
+    try {
+      await persistMisplacedBookLocation(detail, inventoryReport.createdAtUtc)
+      applyUpdatedMisplacedItems(new Set([detail.id]))
+    } finally {
+      setUpdatingItemId(null)
+    }
+  }
+
   async function updateMisplacedBooks() {
-    if (!inventoryReport || misplacedItems.length === 0 || updatingMisplaced) return
+    if (!inventoryReport || misplacedItems.length === 0 || updatingMisplaced || updatingItemId) return
 
     setUpdatingMisplaced(true)
     setUpdateMessage(null)
-    const inventoryUpdatedAtUtc = inventoryReport.createdAtUtc
 
     const results = await Promise.allSettled(misplacedItems.map(async (detail) => {
-      const bookItem = await bookItemApi.getBookItemById(detail.bookItemId!)
-      await bookItemApi.updateBookItem(bookItem.id, {
-        bookId: bookItem.bookId,
-        barcode: bookItem.barcode,
-        expectedShelfLevelId: detail.detectedShelfLevelId!,
-        currentShelfLevelId: detail.detectedShelfLevelId!,
-        lastInventoryAtUtc: inventoryUpdatedAtUtc,
-        status: 'AVAILABLE',
-      })
+      await persistMisplacedBookLocation(detail, inventoryReport.createdAtUtc)
       return detail.id
     }))
 
@@ -52,22 +103,7 @@ function ReportDetailPage() {
     const successCount = updatedDetailIds.size
     const failureCount = results.length - successCount
 
-    if (successCount > 0) {
-      setInventoryReport((current) => current ? {
-        ...current,
-        totalAvailable: current.totalAvailable + successCount,
-        totalMisplaced: Math.max(0, current.totalMisplaced - successCount),
-        details: current.details.map((detail) => updatedDetailIds.has(detail.id)
-          ? {
-              ...detail,
-              expectedShelfLevelId: detail.detectedShelfLevelId,
-              expectedShelf: detail.detectedShelf,
-              expectedLevelNumber: detail.detectedLevelNumber,
-              result: { ...(typeof detail.result === 'object' && detail.result !== null ? detail.result : {}), status: 'AVAILABLE' },
-            }
-          : detail),
-      } : current)
-    }
+    if (successCount > 0) applyUpdatedMisplacedItems(updatedDetailIds)
 
     setUpdateMessage({
       text: failureCount === 0
@@ -113,10 +149,10 @@ function ReportDetailPage() {
       <div className="mx-auto max-w-[1280px] space-y-5">
         <button
           type="button"
-          onClick={() => navigate(`/reports${reportType === 'inventory' ? '?tab=inventory' : ''}`)}
+          onClick={() => navigate(-1)}
           className="inline-flex h-9 items-center gap-2 text-sm font-medium text-primary hover:underline"
         >
-          <ArrowLeft className="h-4 w-4" /> Quay lại danh sách báo cáo
+          <ArrowLeft className="h-4 w-4" /> Quay lại
         </button>
 
         <header className="flex items-center gap-3">
@@ -154,17 +190,25 @@ function ReportDetailPage() {
             </div>
             <button
               type="button"
-              disabled={updatingMisplaced}
+              disabled={updatingMisplaced || Boolean(updatingItemId)}
               onClick={() => void updateMisplacedBooks()}
               className="inline-flex h-9 items-center gap-2 bg-primary px-3 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {updatingMisplaced ? <RefreshCw className="h-4 w-4 animate-spin" /> : <MapPin className="h-4 w-4" />}
-              {updatingMisplaced ? 'Đang cập nhật…' : `Cập nhật vị trí (${misplacedItems.length})`}
+              {updatingMisplaced || updatingItemId ? <RefreshCw className="h-4 w-4 animate-spin" /> : <MapPin className="h-4 w-4" />}
+              {updatingMisplaced || updatingItemId ? 'Đang cập nhật…' : `Cập nhật vị trí (${misplacedItems.length})`}
             </button>
           </section>
         )}
 
-        {inventoryReport && <section className={`${panelClass} overflow-hidden`}><InventoryReportView report={inventoryReport} /></section>}
+        {inventoryReport && (
+          <section className={`${panelClass} overflow-hidden`}>
+            <InventoryReportView
+              report={inventoryReport}
+              onUpdateMisplacedItem={updateMisplacedBookLocation}
+              isUpdatingMisplaced={updatingMisplaced || Boolean(updatingItemId)}
+            />
+          </section>
+        )}
         {patrolReport && <section className={`${panelClass} overflow-hidden`}><PatrolReportView report={patrolReport} /></section>}
       </div>
     </main>

@@ -304,6 +304,7 @@ function RobotMapDetail() {
                 <LiveOccupancyMap
                   grid={grid}
                   orientVertically
+                  displayRotationOffset={Math.PI / 180}
                   fitContainer
                   endpoints={mapEndpoints}
                   zones={mapZones}
