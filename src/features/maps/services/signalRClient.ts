@@ -8,6 +8,7 @@ import { getSignalRAccessToken } from '@/services/http/authTokens'
 
 type SignalREventName =
   | 'RobotTelemetryUpdated'
+  | 'RobotSessionUpdated'
   | 'RobotMapUpdated'
   | 'JobStatusChanged'
   | 'JobStepChanged'
@@ -24,6 +25,7 @@ class SignalRClient {
   > = {}
 
   private runtimeSubscriptions = new Set<string>()
+  private robotSubscriptions = new Set<string>()
   private librarianSubscriptionCount = 0
 
   async start(): Promise<void> {
@@ -47,6 +49,9 @@ class SignalRClient {
       this.connection.on('RobotTelemetryUpdated', (payload) => {
         this.emit('RobotTelemetryUpdated', payload)
       })
+      this.connection.on('RobotSessionUpdated', (payload) => {
+        this.emit('RobotSessionUpdated', payload)
+      })
       this.connection.on('RobotMapUpdated', (payload) => {
         this.emit('RobotMapUpdated', payload)
       })
@@ -65,6 +70,9 @@ class SignalRClient {
       this.connection.onreconnected(() => {
         this.runtimeSubscriptions.forEach((runtimeId) => {
           void this.connection?.invoke('SubscribeRuntime', runtimeId)
+        })
+        this.robotSubscriptions.forEach((robotId) => {
+          void this.connection?.invoke('SubscribeRobot', robotId)
         })
         if (this.librarianSubscriptionCount > 0) {
           void this.connection?.invoke('SubscribeLibrarian')
@@ -85,11 +93,31 @@ class SignalRClient {
       for (const runtimeId of this.runtimeSubscriptions) {
         await this.connection.invoke('SubscribeRuntime', runtimeId)
       }
+      for (const robotId of this.robotSubscriptions) {
+        await this.connection.invoke('SubscribeRobot', robotId)
+      }
       if (this.librarianSubscriptionCount > 0) {
         await this.connection.invoke('SubscribeLibrarian')
       }
     } catch (error) {
       console.warn('Không thể kết nối SignalR.', error)
+    }
+  }
+
+  async subscribeRobot(robotId: string): Promise<void> {
+    if (!robotId) return
+    this.robotSubscriptions.add(robotId)
+    await this.start()
+
+    if (this.connection?.state === HubConnectionState.Connected) {
+      await this.connection.invoke('SubscribeRobot', robotId)
+    }
+  }
+
+  async unsubscribeRobot(robotId: string): Promise<void> {
+    this.robotSubscriptions.delete(robotId)
+    if (this.connection?.state === HubConnectionState.Connected) {
+      await this.connection.invoke('UnsubscribeRobot', robotId)
     }
   }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   Activity,
   AlertOctagon,
@@ -18,24 +18,22 @@ import {
   Radio,
   RotateCcw,
   RotateCw,
-  ShieldCheck,
   Square,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
 
-import { authenticatedFetch } from '@/services/http/authTokens'
 import { formatProjectTime } from '@/lib/dateTime'
 import { listInventoryShelvesOnMap, type InventoryShelfOnMapRecord } from '@/lib/shelfApi'
 import { bookApi } from '@/features/books/api/bookApi'
 import type { BookItemRecord, BookRecord } from '@/features/books/types/book'
+import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
+import type { RobotSessionSnapshot, RobotSummaryRecord } from '@/features/robots/types/robotAdmin'
 
 import OperationsMap2D from '../maps/components/OperationsMap2D'
 import {
   apiClient,
-  armRuntime,
   cancelNavigationGoal,
-  disarmRuntime,
   getRobotRuntimes,
   getSavedMapEndpoints,
   getSavedMapZones,
@@ -246,10 +244,11 @@ function isFacilityInput(name: string) {
 }
 
 export default function OperationsPage() {
-  const runtimeId: DispatchRuntimeId = 'real'
+  const [activeRobots, setActiveRobots] = useState<RobotSummaryRecord[]>([])
+  const [selectedRobotId, setSelectedRobotId] = useState('')
+  const [robotSession, setRobotSession] = useState<RobotSessionSnapshot | null>(null)
   const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
-  const [leaseId, setLeaseId] = useState<string | null>(null)
-  const leaseRef = useRef<string | null>(null)
+  const runtimeId: DispatchRuntimeId = (selectedRobotId || 'real') as DispatchRuntimeId
 
   const [maps, setMaps] = useState<MapListItem[]>([])
   const [selectedMapId, setSelectedMapId] = useState('')
@@ -298,11 +297,26 @@ export default function OperationsPage() {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
+  const selectedRobot = useMemo(
+    () => activeRobots.find((r) => r.id === selectedRobotId) ?? null,
+    [activeRobots, selectedRobotId],
+  )
   const telemetry = runtime?.telemetry ?? null
-  const isReal = runtimeId === 'real'
-  const online = Boolean(runtime?.connected && !runtime.stale)
-  const localized = telemetry?.localizationState === 'LOCALIZED'
-  const navReady = Boolean(telemetry?.navigationReady)
+  const online = robotSession
+    ? robotSession.connectionState === 'ONLINE'
+    : selectedRobot
+      ? selectedRobot.connection_state === 'ONLINE'
+      : Boolean(runtime?.connected && !runtime.stale)
+  const localized = robotSession
+    ? robotSession.localizationState === 'LOCALIZED'
+    : selectedRobot
+      ? selectedRobot.localization_state === 'LOCALIZED'
+      : telemetry?.localizationState === 'LOCALIZED'
+  const navReady = robotSession
+    ? robotSession.navigationReady
+    : selectedRobot
+      ? selectedRobot.navigation_ready
+      : Boolean(telemetry?.navigationReady)
   const isNavigating = ['SENDING', 'NAVIGATING', 'CANCELING'].includes(telemetry?.navigationState ?? '')
 
   const activeMapId =
@@ -367,24 +381,29 @@ export default function OperationsPage() {
 
   const terminalJob = isTerminalJobStatus(execution?.status)
   const cancellationPending = execution?.status?.toUpperCase() === 'CANCEL_REQUESTED'
-  const armedOk = !isReal || Boolean(runtime?.armed && leaseId)
-  const canDispatch = Boolean(selectedWorkflow && inputSelectionsReady && online && localized && navReady && armedOk)
-  const canSetInitialPose = Boolean(draft && isReal && online && runtime?.navigationActive && armedOk)
-  const canSendGoal = Boolean(draft && online && localized && navReady && !isNavigating && armedOk)
+  const canDispatch = Boolean(selectedWorkflow && inputSelectionsReady && online && localized && navReady)
+  const canSetInitialPose = Boolean(draft && online && (robotSession?.navigationActive ?? runtime?.navigationActive))
+  const canSendGoal = Boolean(draft && online && localized && navReady && !isNavigating)
 
   const refreshRuntimes = useCallback(async () => {
     try {
-      const next = await getRobotRuntimes()
-      setRuntime(next.find((item) => item.id.toLowerCase() === runtimeId) ?? null)
+      const [robotsList, runtimeList] = await Promise.all([
+        robotAdminApi.listRobots({ provisioningState: 'ACTIVE' }).catch(() => []),
+        getRobotRuntimes().catch(() => []),
+      ])
+      setActiveRobots(robotsList)
+      if (!selectedRobotId && robotsList.length > 0) {
+        const preferred = robotsList.find((r) => r.connection_state === 'ONLINE') ?? robotsList[0]
+        setSelectedRobotId(preferred.id)
+      }
+      setRuntime(runtimeList.find((item) => item.id.toLowerCase() === 'real') ?? runtimeList[0] ?? null)
     } catch {
-      /* ignore transient poll error */
+      /* ignore transient fetch error */
     }
-  }, [runtimeId])
+  }, [selectedRobotId])
 
   useEffect(() => {
     void refreshRuntimes()
-    const timer = window.setInterval(() => void refreshRuntimes(), 2500)
-    return () => window.clearInterval(timer)
   }, [refreshRuntimes])
 
   useEffect(() => {
@@ -612,14 +631,28 @@ export default function OperationsPage() {
   }, [runtimeId, jobId])
 
   useEffect(() => {
+    if (!selectedRobotId) return
+    void signalRClient.subscribeRobot(selectedRobotId)
+    const offSession = signalRClient.subscribe<RobotSessionSnapshot>('RobotSessionUpdated', (snapshot) => {
+      if (snapshot.robotId === selectedRobotId) {
+        setRobotSession(snapshot)
+      }
+    })
+    return () => {
+      offSession()
+      void signalRClient.unsubscribeRobot(selectedRobotId)
+    }
+  }, [selectedRobotId])
+
+  useEffect(() => {
     void signalRClient.subscribeLibrarian()
     const offAutoCharge = signalRClient.subscribe<AutoChargeStartedEvent>('AutoChargeStarted', (payload) => {
-      if (payload.runtimeId.toLowerCase() !== 'real') return
+      if (selectedRobotId && payload.runtimeId && payload.runtimeId !== selectedRobotId && payload.runtimeId.toLowerCase() !== 'real') return
       setJobId(payload.jobId)
       setExecution({
         jobId: payload.jobId,
         executionId: payload.executionId ?? undefined,
-        runtimeId: 'real',
+        runtimeId,
         status: payload.status ?? (payload.queued ? 'QUEUED' : 'ACCEPTED'),
       })
       setError('')
@@ -628,7 +661,7 @@ export default function OperationsPage() {
       )
     })
     const offNoti = signalRClient.subscribe<LibrarianNotificationEvent>('LibrarianNotification', (payload) => {
-      if (payload.runtimeId && payload.runtimeId.toLowerCase() !== 'real') return
+      if (selectedRobotId && payload.runtimeId && payload.runtimeId !== selectedRobotId && payload.runtimeId.toLowerCase() !== 'real') return
       if (payload.type === 'LOW_BATTERY_RETURN_BLOCKED') setError(payload.message)
       else setNotice(payload.message)
     })
@@ -637,47 +670,23 @@ export default function OperationsPage() {
       offNoti()
       void signalRClient.unsubscribeLibrarian()
     }
-  }, [])
+  }, [selectedRobotId, runtimeId])
 
-  // Job execution polling
+  // Initial job execution fetch (realtime updates arrive via SignalR JobStatusChanged/JobStepChanged)
   useEffect(() => {
-    if (!jobId || terminalJob) return
+    if (!jobId) return
     let active = true
-    const poll = async () => {
-      try {
-        const next = await getJobExecution(jobId)
+    void getJobExecution(jobId)
+      .then((next) => {
         if (active) setExecution(next)
-      } catch {
-        /* ignore transient poll error */
-      }
-    }
-    void poll()
-    const timer = window.setInterval(() => void poll(), 1500)
+      })
+      .catch(() => {
+        /* ignore transient fetch error */
+      })
     return () => {
       active = false
-      window.clearInterval(timer)
     }
-  }, [jobId, terminalJob])
-
-  // Lease cleanup on unload/unmount
-  useEffect(() => {
-    leaseRef.current = leaseId
-  }, [leaseId])
-
-  useEffect(() => {
-    const release = () => {
-      if (!leaseRef.current) return
-      void authenticatedFetch('/api/robot-runtimes/real/arm', {
-        method: 'DELETE',
-        keepalive: true,
-      })
-    }
-    window.addEventListener('beforeunload', release)
-    return () => {
-      window.removeEventListener('beforeunload', release)
-      if (leaseRef.current) void disarmRuntime('real')
-    }
-  }, [])
+  }, [jobId])
 
   const runAction = async (tag: string, fn: () => Promise<void>) => {
     setBusy(tag)
@@ -692,27 +701,11 @@ export default function OperationsPage() {
     }
   }
 
-  const handleArm = () =>
-    runAction('arm', async () => {
-      const lease = await armRuntime(runtimeId)
-      setLeaseId(lease.leaseId)
-      await refreshRuntimes()
-      setNotice(`Đã cho phép điều khiển robot đến ${formatProjectTime(lease.expiresAt)}.`)
-    })
-
-  const handleDisarm = () =>
-    runAction('disarm', async () => {
-      await disarmRuntime(runtimeId)
-      setLeaseId(null)
-      await refreshRuntimes()
-      setNotice('Đã khóa điều khiển robot thực.')
-    })
-
   const handleEStop = () =>
     runAction('estop', async () => {
       await stopManual(runtimeId)
       if (telemetry?.activeGoalId) {
-        await cancelNavigationGoal(runtimeId, telemetry.activeGoalId, leaseId).catch(() => {})
+        await cancelNavigationGoal(runtimeId, telemetry.activeGoalId, '').catch(() => {})
       }
       setNotice('Đã gửi lệnh DỪNG KHẨN CẤP.')
     })
@@ -720,15 +713,14 @@ export default function OperationsPage() {
   const handleStopNavigation = () =>
     runAction('stop-nav', async () => {
       if (!telemetry?.activeGoalId) return
-      await cancelNavigationGoal(runtimeId, telemetry.activeGoalId, leaseId)
+      await cancelNavigationGoal(runtimeId, telemetry.activeGoalId, '')
       setNotice('Đã gửi yêu cầu hủy điều hướng.')
     })
 
   const handleStartNav2 = () =>
     runAction('nav2', async () => {
       if (!activeMapId) throw new Error('Chưa chọn bản đồ.')
-      if (!leaseId) throw new Error('Vui lòng bấm "Cho phép điều khiển" trước khi bật Nav2.')
-      await startNavigationMode(activeMapId, leaseId)
+      await startNavigationMode(activeMapId, '')
       await refreshRuntimes()
       setNotice('Đã bật Nav2. Robot đang tự động định vị.')
     })
@@ -737,10 +729,10 @@ export default function OperationsPage() {
     runAction('map-cmd', async () => {
       if (!draft) return
       if (mapMode === 'INITIAL_POSE') {
-        await setInitialPose(runtimeId, draft, leaseId)
+        await setInitialPose(runtimeId, draft, '')
         setNotice('Đã gửi vị trí ban đầu. Robot sẽ chờ định vị ổn định.')
       } else {
-        const res = await sendNavigationGoal(runtimeId, draft, leaseId)
+        const res = await sendNavigationGoal(runtimeId, draft, '')
         setNotice(`Đã gửi điểm đích điều hướng (${res.commandId.slice(0, 8)}).`)
       }
       setDraft(null)
@@ -750,7 +742,7 @@ export default function OperationsPage() {
     void sendManualVelocity(
       runtimeId,
       { linearX: vx, linearY: vy, angularZ: wz },
-      leaseId ?? '',
+      '',
     ).catch((cause) => setError(apiErrorMessage(cause, 'Không gửi được lệnh lái tay.')))
   }
 
@@ -812,9 +804,9 @@ export default function OperationsPage() {
       })
       setJobId(job.id)
       try {
-        await startJob(job.id, runtimeId, leaseId)
+        await startJob(job.id, runtimeId, null)
         setExecution({ jobId: job.id, runtimeId, status: 'ACCEPTED' })
-        setNotice(`Đã điều phối nhiệm vụ ${job.id.slice(0, 8)} đến ${runtimeId.toUpperCase()}.`)
+        setNotice(`Đã điều phối nhiệm vụ ${job.id.slice(0, 8)} đến ${selectedRobot?.name ?? runtimeId}.`)
       } catch (cause) {
         setExecution({
           jobId: job.id,
@@ -862,9 +854,26 @@ export default function OperationsPage() {
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-base font-bold tracking-tight text-foreground">Vận hành</span>
 
-          <span className="rounded border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
-            {runtime?.displayName ?? 'REAL'}
-          </span>
+          {activeRobots.length > 0 ? (
+            <select
+              value={selectedRobotId}
+              onChange={(e) => {
+                setSelectedRobotId(e.target.value)
+                setRobotSession(null)
+              }}
+              className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1 text-xs font-semibold text-foreground outline-none focus:border-primary"
+            >
+              {activeRobots.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} ({r.serial_number}) • {r.connection_state}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="rounded border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
+              {runtime?.displayName ?? 'Chưa có robot ACTIVE'}
+            </span>
+          )}
 
           <span
             className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${
@@ -897,30 +906,6 @@ export default function OperationsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isReal && (
-            runtime?.armed && leaseId ? (
-              <button
-                type="button"
-                onClick={() => void handleDisarm()}
-                disabled={Boolean(busy)}
-                className="flex items-center gap-1.5 rounded-md border border-border bg-secondary px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
-              >
-                <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                Ngắt điều khiển
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void handleArm()}
-                disabled={!online || Boolean(busy)}
-                className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                Cho phép điều khiển
-              </button>
-            )
-          )}
-
           {telemetry?.activeGoalId && (
             <button
               type="button"
@@ -968,7 +953,7 @@ export default function OperationsPage() {
                 </span>
               )}
 
-              {isReal && online && (!navReady || (activeMapId && telemetry?.activeMapId !== activeMapId)) && (
+              {online && (!navReady || (activeMapId && telemetry?.activeMapId !== activeMapId)) && (
                 <button
                   type="button"
                   onClick={() => void handleStartNav2()}
@@ -1059,7 +1044,7 @@ export default function OperationsPage() {
               </button>
               <button
                 type="button"
-                disabled={!isReal}
+                disabled={!online}
                 onClick={() => {
                   setMapMode('INITIAL_POSE')
                   setDraft(null)
@@ -1493,8 +1478,7 @@ export default function OperationsPage() {
 
             {!canDispatch && (
               <p className="text-[11px] text-amber-700">
-                Robot cần trực tuyến, đã định vị và sẵn sàng Nav2
-                {isReal ? ', đồng thời đã cấp quyền điều khiển' : ''}.
+                Robot cần trực tuyến, đã định vị và sẵn sàng Nav2.
               </p>
             )}
           </section>
@@ -1603,16 +1587,16 @@ export default function OperationsPage() {
             </button>
             {showManualControls && (
               <div className="grid grid-cols-3 gap-1.5 border-t border-border p-3 text-xs text-foreground">
-                <DriveBtn onClick={() => handleDrive(0, 0, 0.45)} title="Xoay trái" disabled={!online || !armedOk}>
+                <DriveBtn onClick={() => handleDrive(0, 0, 0.45)} title="Xoay trái" disabled={!online}>
                   <RotateCcw className="h-4 w-4" />
                 </DriveBtn>
-                <DriveBtn onClick={() => handleDrive(0.18, 0, 0)} title="Tiến" disabled={!online || !armedOk}>
+                <DriveBtn onClick={() => handleDrive(0.18, 0, 0)} title="Tiến" disabled={!online}>
                   <ArrowUp className="h-4 w-4" />
                 </DriveBtn>
-                <DriveBtn onClick={() => handleDrive(0, 0, -0.45)} title="Xoay phải" disabled={!online || !armedOk}>
+                <DriveBtn onClick={() => handleDrive(0, 0, -0.45)} title="Xoay phải" disabled={!online}>
                   <RotateCw className="h-4 w-4" />
                 </DriveBtn>
-                <DriveBtn onClick={() => handleDrive(0, 0.16, 0)} title="Ngang trái" disabled={!online || !armedOk}>
+                <DriveBtn onClick={() => handleDrive(0, 0.16, 0)} title="Ngang trái" disabled={!online}>
                   <ArrowLeft className="h-4 w-4" />
                 </DriveBtn>
                 <button
@@ -1624,11 +1608,11 @@ export default function OperationsPage() {
                 >
                   <Square className="h-4 w-4" />
                 </button>
-                <DriveBtn onClick={() => handleDrive(0, -0.16, 0)} title="Ngang phải" disabled={!online || !armedOk}>
+                <DriveBtn onClick={() => handleDrive(0, -0.16, 0)} title="Ngang phải" disabled={!online}>
                   <ArrowRight className="h-4 w-4" />
                 </DriveBtn>
                 <div />
-                <DriveBtn onClick={() => handleDrive(-0.18, 0, 0)} title="Lùi" disabled={!online || !armedOk}>
+                <DriveBtn onClick={() => handleDrive(-0.18, 0, 0)} title="Lùi" disabled={!online}>
                   <ArrowDown className="h-4 w-4" />
                 </DriveBtn>
                 <div />

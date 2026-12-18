@@ -47,6 +47,11 @@ const menuItems = [
     path: '/operations',
   },
   {
+    label: 'Quản lý Robot',
+    icon: Bot,
+    path: '/robots',
+  },
+  {
     label: 'Quy trình',
     icon: Activity,
     path: '/workflows',
@@ -99,7 +104,7 @@ function Sidebar() {
   const isLibrarian = isLibrarianRole(session?.role ?? null)
   const visibleMenuItems = menuItems.filter(
     (item) => (item.path !== '/accounts' || isAdmin)
-      && (!isLibrarian || !['/dispatch', '/camera-test'].includes(item.path)),
+      && (!isLibrarian || !['/dispatch', '/camera-test', '/robots'].includes(item.path)),
   )
   const username = session?.username || session?.fullName || 'Người dùng'
   const roleLabel = isAdmin
