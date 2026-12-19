@@ -201,7 +201,7 @@ export default function OperationsMap2D({
           const pt = mapToPixel(ep.positionX, ep.positionY, map)
           const color = endpointColor(ep.endpointType)
           const hovered = hoveredEpId === ep.id
-          const isPrimary = ['WAIT', 'WAIT POINT', 'CHARGER', 'PARK'].includes(ep.endpointType.toUpperCase())
+          const isPrimary = ['CHARGER', 'PARK'].includes(ep.endpointType.toUpperCase())
           const wantsLabel = hovered || isPrimary || showAllLabels
 
           let labelOffset = offsets[idx % offsets.length]

@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Camera, RefreshCw, ScanSearch } from 'lucide-react'
 
-import { authenticatedFetch } from '@/services/http/authTokens'
 import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
-import { getCameraStreamUrl, inspectRobotShelf, type ShelfInspectionResult } from '../api/runtimeApi'
+import { inspectRobotShelf, type ShelfInspectionResult } from '../api/runtimeApi'
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -38,10 +37,6 @@ export default function RealtimeCamera({
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const isRobotUuid = UUID_REGEX.test(runtimeId)
-  const streamUrl = useMemo(
-    () => getCameraStreamUrl(runtimeId, attempt),
-    [runtimeId, attempt],
-  )
 
   useEffect(() => {
     setOverlayActive(enableShelfOverlay)
@@ -83,7 +78,6 @@ export default function RealtimeCamera({
     }
 
     const controller = new AbortController()
-    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
     let peerConnection: RTCPeerConnection | null = null
     setFailed(false)
 
@@ -115,79 +109,16 @@ export default function RealtimeCamera({
       await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp })
     }
 
-    const renderFrame = async (frame: Uint8Array) => {
-      const frameBuffer = frame.buffer.slice(
-        frame.byteOffset,
-        frame.byteOffset + frame.byteLength,
-      ) as ArrayBuffer
-      const bitmap = await createImageBitmap(new Blob([frameBuffer], { type: 'image/jpeg' }))
-      if (controller.signal.aborted) {
-        bitmap.close()
+    const consumeStream = async () => {
+      if (!isRobotUuid) {
+        setWebrtcActive(false)
+        setFailed(true)
         return
       }
-
-      const canvas = canvasRef.current
-      const context = canvas?.getContext('2d')
-      if (!canvas || !context) {
-        bitmap.close()
-        throw new Error('Camera canvas is unavailable.')
-      }
-      if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-        canvas.width = bitmap.width
-        canvas.height = bitmap.height
-      }
-      context.drawImage(bitmap, 0, 0)
-      bitmap.close()
-      setFailed(false)
-    }
-
-    const consumeStream = async () => {
-      if (isRobotUuid) {
-        try {
-          await startWebRtcWhep()
-          return
-        } catch {
-          setWebrtcActive(false)
-        }
-      }
       try {
-        const response = await authenticatedFetch(streamUrl, { signal: controller.signal })
-        if (!response.ok || !response.body) {
-          throw new Error(`Camera stream returned HTTP ${response.status}.`)
-        }
-
-        reader = response.body.getReader()
-        let pending = new Uint8Array(0)
-        while (!controller.signal.aborted) {
-          const { value, done } = await reader.read()
-          if (done) break
-          if (!value) continue
-
-          const joined = new Uint8Array(pending.length + value.length)
-          joined.set(pending)
-          joined.set(value, pending.length)
-          pending = joined
-
-          while (!controller.signal.aborted) {
-            const start = findJpegStart(pending)
-            if (start < 0) {
-              pending = pending.slice(Math.max(0, pending.length - 1))
-              break
-            }
-
-            const end = findJpegEnd(pending, start + 2)
-            if (end < 0) {
-              if (start > 0) pending = pending.slice(start)
-              break
-            }
-
-            await renderFrame(pending.slice(start, end + 2))
-            pending = pending.slice(end + 2)
-          }
-        }
-
-        if (!controller.signal.aborted) throw new Error('Camera stream ended.')
+        await startWebRtcWhep()
       } catch {
+        setWebrtcActive(false)
         if (!controller.signal.aborted) setFailed(true)
       }
     }
@@ -196,9 +127,8 @@ export default function RealtimeCamera({
     return () => {
       controller.abort()
       if (peerConnection) peerConnection.close()
-      if (reader) void reader.cancel().catch(() => undefined)
     }
-  }, [streamUrl, connected, isRobotUuid, runtimeId, attempt])
+  }, [connected, isRobotUuid, runtimeId, attempt])
 
   const reconnect = () => {
     setFailed(false)
@@ -353,18 +283,4 @@ export default function RealtimeCamera({
       </div>
     </section>
   )
-}
-
-function findJpegStart(bytes: Uint8Array): number {
-  for (let index = 0; index < bytes.length - 1; index += 1) {
-    if (bytes[index] === 0xff && bytes[index + 1] === 0xd8) return index
-  }
-  return -1
-}
-
-function findJpegEnd(bytes: Uint8Array, from: number): number {
-  for (let index = from; index < bytes.length - 1; index += 1) {
-    if (bytes[index] === 0xff && bytes[index + 1] === 0xd9) return index
-  }
-  return -1
 }

@@ -248,7 +248,7 @@ export default function OperationsPage() {
   const [selectedRobotId, setSelectedRobotId] = useState('')
   const [robotSession, setRobotSession] = useState<RobotSessionSnapshot | null>(null)
   const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
-  const runtimeId: DispatchRuntimeId = (selectedRobotId || 'real') as DispatchRuntimeId
+  const runtimeId: DispatchRuntimeId = selectedRobotId
 
   const [maps, setMaps] = useState<MapListItem[]>([])
   const [selectedMapId, setSelectedMapId] = useState('')
@@ -396,7 +396,11 @@ export default function OperationsPage() {
         const preferred = robotsList.find((r) => r.connection_state === 'ONLINE') ?? robotsList[0]
         setSelectedRobotId(preferred.id)
       }
-      setRuntime(runtimeList.find((item) => item.id.toLowerCase() === 'real') ?? runtimeList[0] ?? null)
+      setRuntime(
+        (selectedRobotId
+          ? runtimeList.find((item) => item.id.toLowerCase() === selectedRobotId.toLowerCase())
+          : null) ?? null,
+      )
     } catch {
       /* ignore transient fetch error */
     }
@@ -647,7 +651,7 @@ export default function OperationsPage() {
   useEffect(() => {
     void signalRClient.subscribeLibrarian()
     const offAutoCharge = signalRClient.subscribe<AutoChargeStartedEvent>('AutoChargeStarted', (payload) => {
-      if (selectedRobotId && payload.runtimeId && payload.runtimeId !== selectedRobotId && payload.runtimeId.toLowerCase() !== 'real') return
+      if (selectedRobotId && payload.runtimeId && payload.runtimeId !== selectedRobotId) return
       setJobId(payload.jobId)
       setExecution({
         jobId: payload.jobId,
@@ -661,7 +665,7 @@ export default function OperationsPage() {
       )
     })
     const offNoti = signalRClient.subscribe<LibrarianNotificationEvent>('LibrarianNotification', (payload) => {
-      if (selectedRobotId && payload.runtimeId && payload.runtimeId !== selectedRobotId && payload.runtimeId.toLowerCase() !== 'real') return
+      if (selectedRobotId && payload.runtimeId && payload.runtimeId !== selectedRobotId) return
       if (payload.type === 'LOW_BATTERY_RETURN_BLOCKED') setError(payload.message)
       else setNotice(payload.message)
     })

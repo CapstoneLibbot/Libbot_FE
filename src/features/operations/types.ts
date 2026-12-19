@@ -1,4 +1,4 @@
-export type DispatchRuntimeId = 'real'
+export type DispatchRuntimeId = string
 
 export type DispatchWorkflowStep = {
   id: string
