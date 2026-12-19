@@ -3,7 +3,7 @@ import { AlertTriangle, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { apiClient } from '@/features/maps/api/runtimeApi'
 import { signalRClient } from '@/features/maps/services/signalRClient'
-import type { LibrarianNotificationEvent } from '@/features/dispatch/types'
+import type { LibrarianNotificationEvent } from '@/features/operations/types'
 
 type PatrolAlert = LibrarianNotificationEvent & {
   evidenceId?: string

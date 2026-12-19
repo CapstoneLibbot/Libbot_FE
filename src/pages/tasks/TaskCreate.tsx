@@ -11,7 +11,7 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { apiErrorMessage } from '@/features/dispatch/api'
+import { apiErrorMessage } from '@/features/operations/api'
 import { extractStudioNodes } from '@/features/workflows/workflowGraphModel'
 import { WorkflowStateGraph } from '@/features/workflows/WorkflowStateGraph'
 import { shelfApi, type EndpointRecord, type InventoryShelfRecord } from '@/lib/shelfApi'

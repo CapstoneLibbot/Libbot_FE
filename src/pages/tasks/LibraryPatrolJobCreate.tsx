@@ -4,8 +4,8 @@ import { useNavigate } from 'react-router'
 import { apiClient, getRobotRuntimes, getSavedMapEndpoints, type SavedMapEndpoint } from '@/features/maps/api/runtimeApi'
 import LiveOccupancyMap from '@/features/maps/components/LiveOccupancyMap'
 import type { LiveOccupancyGrid, RobotRuntime } from '@/features/maps/types/runtime'
-import { apiErrorMessage, createJob, getDispatchWorkflows } from '@/features/dispatch/api'
-import type { DispatchWorkflow } from '@/features/dispatch/types'
+import { apiErrorMessage, createJob, getDispatchWorkflows } from '@/features/operations/api'
+import type { DispatchWorkflow } from '@/features/operations/types'
 
 type MapDetails = {
   id: string

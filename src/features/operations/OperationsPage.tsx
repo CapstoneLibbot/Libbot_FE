@@ -58,7 +58,7 @@ import {
   getJobExecution,
   startJob,
   submitJobEvent,
-} from '../dispatch/api'
+} from './api'
 import type {
   AutoChargeStartedEvent,
   DispatchRuntimeId,
@@ -66,8 +66,8 @@ import type {
   DispatchWorkflowStep,
   JobExecution,
   LibrarianNotificationEvent,
-} from '../dispatch/types'
-import { isTerminalJobStatus, parseInitialContext } from '../dispatch/utils'
+} from './types'
+import { isTerminalJobStatus, parseInitialContext } from './utils'
 
 type SelectionMode = 'INITIAL_POSE' | 'GOAL'
 type MapListItem = { id: string; name: string; version: string | number; status?: string }

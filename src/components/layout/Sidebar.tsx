@@ -9,7 +9,6 @@ import {
   Layers3,
   Route,
   ScanSearch,
-  Send,
   Tags,
   Warehouse,
   UsersRound,
@@ -35,11 +34,6 @@ const menuItems = [
     label: 'Nhiệm vụ',
     icon: ClipboardList,
     path: '/tasks',
-  },
-  {
-    label: 'Dispatch Workflow',
-    icon: Send,
-    path: '/dispatch',
   },
   {
     label: 'Vận hành',

@@ -14,7 +14,6 @@ import LibrarianPatrolAlert from '../components/notifications/LibrarianPatrolAle
 import AccountList from '../pages/Account/AccountList'
 import AccountDetail from '../pages/Account/AccountDetail'
 import AccountProfile from '../pages/Account/AccountProfile'
-import DispatchWorkflowPage from '../features/dispatch/DispatchWorkflowPage'
 import OperationsPage from '../features/operations/OperationsPage'
 import RobotManagementPage from '../pages/robots/RobotManagementPage'
 import AisleDetail from '../pages/aisles/AisleDetail'
@@ -189,15 +188,6 @@ function AppRouter() {
           <Route
             path="/tasks"
             element={<TaskList />}
-          />
-
-          <Route
-            path="/dispatch"
-            element={
-              <LibrarianRestrictedRoute>
-                <DispatchWorkflowPage />
-              </LibrarianRestrictedRoute>
-            }
           />
 
           <Route

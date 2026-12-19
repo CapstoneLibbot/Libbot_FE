@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { CheckSquare, Plus, RotateCcw } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import LiveJobList from '@/components/tasks/LiveJobList'
-import { resetStuckJobs } from '@/features/dispatch/api'
+import { resetStuckJobs } from '@/features/operations/api'
 
 function TaskList() {
   const navigate = useNavigate()

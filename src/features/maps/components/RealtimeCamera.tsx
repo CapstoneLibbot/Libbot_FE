@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, RefreshCw, ScanSearch } from 'lucide-react'
 
 import { authenticatedFetch } from '@/services/http/authTokens'
+import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
 import { getCameraStreamUrl, inspectRobotShelf, type ShelfInspectionResult } from '../api/runtimeApi'
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 type RealtimeCameraProps = {
   runtimeId: string
@@ -31,7 +34,10 @@ export default function RealtimeCamera({
   const [failed, setFailed] = useState(false)
   const [overlayActive, setOverlayActive] = useState(enableShelfOverlay)
   const [inspection, setInspection] = useState<ShelfInspectionResult | null>(null)
+  const [webrtcActive, setWebrtcActive] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const isRobotUuid = UUID_REGEX.test(runtimeId)
   const streamUrl = useMemo(
     () => getCameraStreamUrl(runtimeId, attempt),
     [runtimeId, attempt],
@@ -71,11 +77,43 @@ export default function RealtimeCamera({
   }, [connected, overlayActive, runtimeId])
 
   useEffect(() => {
-    if (!connected) return
+    if (!connected) {
+      setWebrtcActive(false)
+      return
+    }
 
     const controller = new AbortController()
     let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
+    let peerConnection: RTCPeerConnection | null = null
     setFailed(false)
+
+    const startWebRtcWhep = async () => {
+      const { whepUrl } = await robotAdminApi.issueStreamToken(runtimeId)
+      if (controller.signal.aborted) return
+
+      const pc = new RTCPeerConnection()
+      peerConnection = pc
+      pc.addTransceiver('video', { direction: 'recvonly' })
+      pc.ontrack = (event) => {
+        if (videoRef.current && event.streams[0]) {
+          videoRef.current.srcObject = event.streams[0]
+          setWebrtcActive(true)
+          setFailed(false)
+        }
+      }
+
+      const offer = await pc.createOffer()
+      await pc.setLocalDescription(offer)
+      const whepRes = await fetch(whepUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/sdp' },
+        body: offer.sdp,
+        signal: controller.signal,
+      })
+      if (!whepRes.ok) throw new Error(`WHEP returned HTTP ${whepRes.status}.`)
+      const answerSdp = await whepRes.text()
+      await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp })
+    }
 
     const renderFrame = async (frame: Uint8Array) => {
       const frameBuffer = frame.buffer.slice(
@@ -104,6 +142,14 @@ export default function RealtimeCamera({
     }
 
     const consumeStream = async () => {
+      if (isRobotUuid) {
+        try {
+          await startWebRtcWhep()
+          return
+        } catch {
+          setWebrtcActive(false)
+        }
+      }
       try {
         const response = await authenticatedFetch(streamUrl, { signal: controller.signal })
         if (!response.ok || !response.body) {
@@ -149,9 +195,10 @@ export default function RealtimeCamera({
     void consumeStream()
     return () => {
       controller.abort()
+      if (peerConnection) peerConnection.close()
       if (reader) void reader.cancel().catch(() => undefined)
     }
-  }, [streamUrl, connected])
+  }, [streamUrl, connected, isRobotUuid, runtimeId, attempt])
 
   const reconnect = () => {
     setFailed(false)
@@ -208,12 +255,23 @@ export default function RealtimeCamera({
             className="h-full min-h-[280px] w-full object-contain"
           />
         ) : connected ? (
-          <canvas
-            ref={canvasRef}
-            key={attempt}
-            aria-label="Live camera stream from robot"
-            className="h-full min-h-[280px] w-full object-contain"
-          />
+          <>
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className={webrtcActive ? 'h-full min-h-[280px] w-full object-contain' : 'hidden'}
+            />
+            {!webrtcActive && (
+              <canvas
+                ref={canvasRef}
+                key={attempt}
+                aria-label="Live camera stream from robot"
+                className="h-full min-h-[280px] w-full object-contain"
+              />
+            )}
+          </>
         ) : (
           <Camera className="h-10 w-10 text-slate-500" />
         )}

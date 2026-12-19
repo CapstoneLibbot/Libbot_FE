@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Activity, ChevronDown, Plus, Search, X } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import { apiErrorMessage } from '@/features/dispatch/api'
+import { apiErrorMessage } from '@/features/operations/api'
 import { getWorkflowsPageFromApi, type WorkflowListItem } from '@/lib/workflowApi'
 import {
   getWorkflowTypeLabel,

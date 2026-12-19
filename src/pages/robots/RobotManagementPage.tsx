@@ -486,6 +486,26 @@ export default function RobotManagementPage() {
                   />
                 </div>
                 <div>
+                  <label className="mb-1 block text-xs">Max Angular Speed (rad/s)</label>
+                  <input
+                    type="number"
+                    step="0.05"
+                    value={modelParams.max_angular_speed}
+                    onChange={(e) => setModelParams({ ...modelParams, max_angular_speed: Number(e.target.value) })}
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs">Footprint Radius (m)</label>
+                  <input
+                    type="number"
+                    step="0.05"
+                    value={modelParams.footprint_radius}
+                    onChange={(e) => setModelParams({ ...modelParams, footprint_radius: Number(e.target.value) })}
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
                   <label className="mb-1 block text-xs">Battery Low (%)</label>
                   <input
                     type="number"
@@ -500,6 +520,48 @@ export default function RobotManagementPage() {
                     type="number"
                     value={modelParams.telemetry_hz}
                     onChange={(e) => setModelParams({ ...modelParams, telemetry_hz: Number(e.target.value) })}
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs">Book Detect Conf (0–1)</label>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0"
+                    max="1"
+                    value={modelParams.book_detect_conf_threshold}
+                    onChange={(e) => setModelParams({ ...modelParams, book_detect_conf_threshold: Number(e.target.value) })}
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs">Shelf Clearance (m)</label>
+                  <input
+                    type="number"
+                    step="0.05"
+                    value={modelParams.shelf_clearance_m}
+                    onChange={(e) => setModelParams({ ...modelParams, shelf_clearance_m: Number(e.target.value) })}
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs">AMCL Timeout (s)</label>
+                  <input
+                    type="number"
+                    step="1"
+                    value={modelParams.amcl_localization_timeout_sec}
+                    onChange={(e) => setModelParams({ ...modelParams, amcl_localization_timeout_sec: Number(e.target.value) })}
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs">Idle Return PARK (s)</label>
+                  <input
+                    type="number"
+                    step="1"
+                    value={modelParams.idle_return_park_sec}
+                    onChange={(e) => setModelParams({ ...modelParams, idle_return_park_sec: Number(e.target.value) })}
                     className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
                   />
                 </div>

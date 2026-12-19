@@ -26,6 +26,7 @@ class SignalRClient {
 
   private runtimeSubscriptions = new Set<string>()
   private robotSubscriptions = new Set<string>()
+  private mapSubscriptions = new Set<string>()
   private librarianSubscriptionCount = 0
 
   async start(): Promise<void> {
@@ -74,6 +75,9 @@ class SignalRClient {
         this.robotSubscriptions.forEach((robotId) => {
           void this.connection?.invoke('SubscribeRobot', robotId)
         })
+        this.mapSubscriptions.forEach((mapId) => {
+          void this.connection?.invoke('SubscribeMap', mapId)
+        })
         if (this.librarianSubscriptionCount > 0) {
           void this.connection?.invoke('SubscribeLibrarian')
         }
@@ -95,6 +99,9 @@ class SignalRClient {
       }
       for (const robotId of this.robotSubscriptions) {
         await this.connection.invoke('SubscribeRobot', robotId)
+      }
+      for (const mapId of this.mapSubscriptions) {
+        await this.connection.invoke('SubscribeMap', mapId)
       }
       if (this.librarianSubscriptionCount > 0) {
         await this.connection.invoke('SubscribeLibrarian')
@@ -119,6 +126,33 @@ class SignalRClient {
     if (this.connection?.state === HubConnectionState.Connected) {
       await this.connection.invoke('UnsubscribeRobot', robotId)
     }
+  }
+
+  async subscribeMap(mapId: string): Promise<void> {
+    if (!mapId) return
+    this.mapSubscriptions.add(mapId)
+    await this.start()
+
+    if (this.connection?.state === HubConnectionState.Connected) {
+      await this.connection.invoke('SubscribeMap', mapId)
+    }
+  }
+
+  async unsubscribeMap(mapId: string): Promise<void> {
+    this.mapSubscriptions.delete(mapId)
+    if (this.connection?.state === HubConnectionState.Connected) {
+      await this.connection.invoke('UnsubscribeMap', mapId)
+    }
+  }
+
+  async sendManualVelocity(
+    robotId: string,
+    linearX: number,
+    linearY: number,
+    angularZ: number,
+  ): Promise<void> {
+    if (!robotId || this.connection?.state !== HubConnectionState.Connected) return
+    await this.connection.invoke('SendManualVelocity', robotId, linearX, linearY, angularZ)
   }
 
   async subscribeRuntime(runtimeId: string): Promise<void> {

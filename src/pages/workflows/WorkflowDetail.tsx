@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import { apiErrorMessage } from '@/features/dispatch/api'
+import { apiErrorMessage } from '@/features/operations/api'
 import {
   addStepToWorkflow,
   applyStepDetailUpdateToWorkflow,

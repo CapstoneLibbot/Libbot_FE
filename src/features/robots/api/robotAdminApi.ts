@@ -93,6 +93,33 @@ export const robotAdminApi = {
     requestJson<RobotSummaryRecord>(`/api/robots/${id}/decommission`, {
       method: 'POST',
     }),
+
+  setActiveMap: (id: string, mapId: string) =>
+    requestJson<{ robotId: string; desiredActiveMapId: string; warnings: string[] }>(
+      `/api/robots/${id}/active-map`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ mapId }),
+      },
+    ),
+
+  startMapping: (id: string, mapId: string) =>
+    requestJson<{ robotId: string; mapId: string }>(`/api/robots/${id}/mapping/start`, {
+      method: 'POST',
+      body: JSON.stringify({ mapId }),
+    }),
+
+  finishMapping: (id: string, mapId: string) =>
+    requestJson<{ robotId: string; mapId: string }>(`/api/robots/${id}/mapping/finish`, {
+      method: 'POST',
+      body: JSON.stringify({ mapId }),
+    }),
+
+  issueStreamToken: (id: string) =>
+    requestJson<{ robotId: string; streamToken: string; expiresAtUtc: string; whepUrl: string }>(
+      `/api/robots/${id}/stream-token`,
+      { method: 'POST' },
+    ),
 }
 
 export function downloadDeviceJsonFile(deviceJson: DeviceJsonPayload, serialNumber?: string): void {
