@@ -25,17 +25,37 @@ function OperationBanner() {
       }
     }
 
-    const offTel = signalRClient.subscribe('RobotTelemetryUpdated', () => {
-      void refresh()
+    const offTel = signalRClient.subscribe('RobotTelemetryUpdated', (payload) => {
+      if (!active || !payload || typeof payload !== 'object') return
+      const p = payload as Record<string, unknown>
+      const rid = String(p.robotId ?? p.robot_id ?? '')
+      if (!rid) return
+      const batteryVal = typeof p.battery === 'number' ? p.battery : typeof p.batteryPct === 'number' ? p.batteryPct : undefined
+      const locState = typeof p.localizationState === 'string' ? p.localizationState : undefined
+      setRobots((prev) =>
+        prev.map((r) =>
+          r.id === rid
+            ? {
+                ...r,
+                connection_state: 'ONLINE',
+                ...(batteryVal !== undefined ? { battery_pct: batteryVal } : {}),
+                ...(locState ? { localization_state: locState as RobotSummaryRecord['localization_state'] } : {}),
+              }
+            : r,
+        ),
+      )
     })
+    let sessionTimer: number | null = null
     const offSession = signalRClient.subscribe('RobotSessionUpdated', () => {
-      void refresh()
+      if (sessionTimer) window.clearTimeout(sessionTimer)
+      sessionTimer = window.setTimeout(() => void refresh(), 800)
     })
     void signalRClient.subscribeLibrarian()
     void refresh()
 
     return () => {
       active = false
+      if (sessionTimer) window.clearTimeout(sessionTimer)
       offTel()
       offSession()
       void signalRClient.unsubscribeLibrarian()

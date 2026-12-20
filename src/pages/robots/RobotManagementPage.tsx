@@ -119,14 +119,36 @@ export default function RobotManagementPage() {
       void signalRClient.subscribeRobot(id)
     })
 
-    const offTelemetry = signalRClient.subscribe('RobotTelemetryUpdated', () => {
-      void loadRobots()
+    const offTelemetry = signalRClient.subscribe('RobotTelemetryUpdated', (payload) => {
+      if (!payload || typeof payload !== 'object') return
+      const p = payload as Record<string, unknown>
+      const rid = String(p.robotId ?? p.robot_id ?? '')
+      if (!rid) return
+      const batteryVal = typeof p.battery === 'number' ? p.battery : typeof p.batteryPct === 'number' ? p.batteryPct : undefined
+      const locState = typeof p.localizationState === 'string' ? p.localizationState : undefined
+      const activeMap = typeof p.activeMapId === 'string' ? p.activeMapId : typeof p.reportedActiveMapId === 'string' ? p.reportedActiveMapId : undefined
+      setRobots((prev) =>
+        prev.map((r) =>
+          r.id === rid
+            ? {
+                ...r,
+                connection_state: 'ONLINE',
+                ...(batteryVal !== undefined ? { battery_pct: batteryVal } : {}),
+                ...(locState ? { localization_state: locState as RobotSummaryRecord['localization_state'] } : {}),
+                ...(activeMap ? { reported_active_map_id: activeMap } : {}),
+              }
+            : r,
+        ),
+      )
     })
+    let sessionTimer: number | null = null
     const offSession = signalRClient.subscribe('RobotSessionUpdated', () => {
-      void loadRobots()
+      if (sessionTimer) window.clearTimeout(sessionTimer)
+      sessionTimer = window.setTimeout(() => void loadRobots(), 800)
     })
 
     return () => {
+      if (sessionTimer) window.clearTimeout(sessionTimer)
       offTelemetry()
       offSession()
       ids.forEach((id) => {
