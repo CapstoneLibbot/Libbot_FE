@@ -141,13 +141,13 @@ export default function OperationsPage() {
       setJobs(jobList)
       setError('')
       const online = snap.robots.filter((r) => r.connectionState === 'ONLINE')
-      if (online.length > 0 && !online.some((r) => r.id === selectedRobotId)) {
-        setSelectedRobotId(online[0].id)
+      if (online.length > 0) {
+        setSelectedRobotId((prev) => (prev && online.some((r) => r.id === prev) ? prev : online[0].id))
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể tải trạng thái bản đồ.')
     }
-  }, [selectedMapId, selectedRobotId])
+  }, [selectedMapId])
 
   useEffect(() => {
     void loadMapSnapshot()
@@ -232,14 +232,23 @@ export default function OperationsPage() {
       },
     )
 
+    let refreshTimer: number | null = null
+    const scheduleRefresh = (delayMs = 500) => {
+      if (refreshTimer) window.clearTimeout(refreshTimer)
+      refreshTimer = window.setTimeout(() => {
+        void loadMapSnapshot()
+      }, delayMs)
+    }
+
     const offJob = signalRClient.subscribe('JobStatusChanged', () => {
-      void loadMapSnapshot()
+      scheduleRefresh(400)
     })
     const offSession = signalRClient.subscribe('RobotSessionUpdated', () => {
-      void loadMapSnapshot()
+      scheduleRefresh(800)
     })
 
     return () => {
+      if (refreshTimer) window.clearTimeout(refreshTimer)
       offTel()
       offJob()
       offSession()
