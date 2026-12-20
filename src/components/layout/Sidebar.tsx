@@ -5,107 +5,119 @@ import {
   Bot,
   ClipboardList,
   FileBarChart,
-  Map,
   Layers3,
+  Map,
   Route,
-  ScanSearch,
   Tags,
-  Warehouse,
   UsersRound,
+  Warehouse,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import {
   getAuthSession,
   isAdminRole,
   isLibrarianRole,
 } from '@/services/http/authTokens'
 
-const menuItems = [
+interface SidebarItem {
+  label: string
+  icon: LucideIcon
+  path: string
+}
+
+interface SidebarGroup {
+  title: string
+  items: SidebarItem[]
+}
+
+const menuGroups: SidebarGroup[] = [
   {
-    label: 'LibBot',
-    icon: Bot,
-    path: '/libbot',
+    title: 'VẬN HÀNH',
+    items: [
+      {
+        label: 'Trung tâm vận hành',
+        icon: Activity,
+        path: '/operations',
+      },
+      {
+        label: 'Nhiệm vụ & Báo cáo',
+        icon: FileBarChart,
+        path: '/reports',
+      },
+    ],
   },
   {
-    label: 'Quản lý tài khoản',
-    icon: UsersRound,
-    path: '/accounts',
-  },
-  {
-    label: 'Nhiệm vụ',
-    icon: ClipboardList,
-    path: '/tasks',
-  },
-  {
-    label: 'Vận hành',
-    icon: Activity,
-    path: '/operations',
-  },
-  {
-    label: 'Quản lý Robot',
-    icon: Bot,
-    path: '/robots',
-  },
-  {
-    label: 'Quy trình',
-    icon: Activity,
-    path: '/workflows',
-  },
-  {
-    label: 'Bản đồ',
-    icon: Map,
-    path: '/maps',
-  },
-  {
-    label: 'Test Camera Kệ',
-    icon: ScanSearch,
-    path: '/camera-test',
-  },
-  {
-    label: 'Lầu',
-    icon: Layers3,
-    path: '/floors',
-  },
-  {
-    label: 'Dãy',
-    icon: Route,
-    path: '/aisles',
-  },
-  {
-    label: 'Kệ',
-    icon: Warehouse,
-    path: '/shelves',
-  },
-  {
-    label: 'Sách',
-    icon: BookOpen,
-    path: '/book',
-  },
-  {
-    label: 'Thể loại sách',
-    icon: Tags,
-    path: '/book-categories',
-  },
-  {
-    label: 'Báo cáo',
-    icon: FileBarChart,
-    path: '/reports',
+    title: 'THIẾT LẬP HỆ THỐNG',
+    items: [
+      {
+        label: 'Quản lý Robot',
+        icon: Bot,
+        path: '/robots',
+      },
+      {
+        label: 'Quản lý Bản đồ',
+        icon: Map,
+        path: '/maps',
+      },
+      {
+        label: 'Quy trình',
+        icon: Activity,
+        path: '/workflows',
+      },
+      {
+        label: 'Nhiệm vụ',
+        icon: ClipboardList,
+        path: '/tasks',
+      },
+      {
+        label: 'Kệ & Đầu sách',
+        icon: Warehouse,
+        path: '/shelves',
+      },
+      {
+        label: 'Tầng thư viện',
+        icon: Layers3,
+        path: '/floors',
+      },
+      {
+        label: 'Dãy kệ',
+        icon: Route,
+        path: '/aisles',
+      },
+      {
+        label: 'Đầu sách',
+        icon: BookOpen,
+        path: '/book',
+      },
+      {
+        label: 'Thể loại sách',
+        icon: Tags,
+        path: '/book-categories',
+      },
+      {
+        label: 'Tài khoản',
+        icon: UsersRound,
+        path: '/accounts',
+      },
+    ],
   },
 ]
 
 function Sidebar() {
   const session = getAuthSession()
   const isAdmin = isAdminRole(session?.role ?? null)
-  const isLibrarian = isLibrarianRole(session?.role ?? null)
-  const visibleMenuItems = menuItems.filter(
-    (item) => (item.path !== '/accounts' || isAdmin)
-      && (!isLibrarian || !['/dispatch', '/camera-test', '/robots'].includes(item.path)),
-  )
+  const visibleGroups = menuGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.path !== '/accounts' || isAdmin),
+    }))
+    .filter((group) => group.items.length > 0)
   const username = session?.username || session?.fullName || 'Người dùng'
   const roleLabel = isAdmin
     ? 'Quản trị viên'
     : isLibrarianRole(session?.role ?? null)
       ? 'Thủ thư'
-      : 'Chưa xác định vai trò'
+      : 'Người vận hành'
 
   return (
     <aside className="app-sidebar flex h-full w-[280px] shrink-0 flex-col border-r border-[#d9dce5] bg-[#f7f7fc]">
@@ -122,43 +134,52 @@ function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto px-3 py-4">
-        <div className="space-y-1">
-          {visibleMenuItems.map((item) => {
-            const Icon = item.icon
+        <div className="space-y-5">
+          {visibleGroups.map((group) => (
+            <div key={group.title}>
+              <p className="mb-1.5 px-3.5 text-[11px] font-semibold tracking-wider text-[#8a92a4] uppercase">
+                {group.title}
+              </p>
+              <div className="space-y-1">
+                {group.items.map((item) => {
+                  const Icon = item.icon
 
-            return (
-              <NavLink
-                key={item.label}
-                to={item.path}
-                end={item.path === '/'}
-                className={({ isActive }) =>
-                  [
-                    'group flex h-[43px] w-full items-center gap-3 rounded-lg px-3.5',
-                    'text-[14px] font-medium transition-all duration-150',
-                    isActive
-                      ? 'bg-primary text-white shadow-sm'
-                      : 'text-[#596174] hover:bg-[#ececf4] hover:text-[#17181c]',
-                  ].join(' ')
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    <Icon
-                      className={[
-                        'h-[17px] w-[17px] shrink-0',
-                        isActive
-                          ? 'text-white'
-                          : 'text-[#737b8c] group-hover:text-[#3f4654]',
-                      ].join(' ')}
-                      strokeWidth={1.8}
-                    />
+                  return (
+                    <NavLink
+                      key={item.path}
+                      to={item.path}
+                      end={item.path === '/'}
+                      className={({ isActive }) =>
+                        [
+                          'group flex h-[40px] w-full items-center gap-3 rounded-lg px-3.5',
+                          'text-[14px] font-medium transition-all duration-150',
+                          isActive
+                            ? 'bg-primary text-white shadow-sm'
+                            : 'text-[#596174] hover:bg-[#ececf4] hover:text-[#17181c]',
+                        ].join(' ')
+                      }
+                    >
+                      {({ isActive }) => (
+                        <>
+                          <Icon
+                            className={[
+                              'h-[17px] w-[17px] shrink-0',
+                              isActive
+                                ? 'text-white'
+                                : 'text-[#737b8c] group-hover:text-[#3f4654]',
+                            ].join(' ')}
+                            strokeWidth={1.8}
+                          />
 
-                    <span>{item.label}</span>
-                  </>
-                )}
-              </NavLink>
-            )
-          })}
+                          <span className="truncate">{item.label}</span>
+                        </>
+                      )}
+                    </NavLink>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       </nav>
 

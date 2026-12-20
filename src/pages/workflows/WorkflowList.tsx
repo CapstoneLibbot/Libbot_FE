@@ -153,7 +153,7 @@ function WorkflowList() {
               value={status}
               onChange={(event) => {
                 const value = event.target.value
-                setStatus(value === 'All' ? 'All' : (Number(value) as WorkflowStatus))
+                setStatus(value === 'All' ? 'All' : (value as WorkflowStatus))
                 setCurrentPage(1)
               }}
               aria-label="Lọc quy trình theo trạng thái"

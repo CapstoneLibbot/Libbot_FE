@@ -4,7 +4,7 @@ import { useNavigate, useParams } from 'react-router'
 import {
   InventoryReportView,
   PatrolReportView,
-} from '@/pages/reports/ReportsPage'
+} from '@/features/reports/ReportDetailViews'
 import { inventoryDetailResultStatus, reportApi, type InventoryReportDetail, type InventoryReportDetailItem, type PatrolReportDetail } from '@/lib/reportApi'
 import { bookItemApi } from '@/features/book-items/api/bookItemApi'
 

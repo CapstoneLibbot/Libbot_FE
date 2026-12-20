@@ -1,4 +1,5 @@
 import { authenticatedFetch } from '@/services/http/authTokens'
+import { unwrapBaseResponse } from '@/services/http/unwrapBaseResponse'
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '')
   .replace(/\/$/, '')
@@ -21,6 +22,7 @@ export interface InventoryReportListItem {
   totalAvailable: number
   totalMisplaced: number
   totalMissing: number
+  totalTilted?: number
   createdAtUtc: string
   status?: number | string
 }
@@ -118,7 +120,7 @@ async function get<T>(path: string): Promise<T> {
     message = errorPayload.message ?? errorPayload.detail ?? errorPayload.title ?? message
     throw new Error(message)
   }
-  return payload as T
+  return unwrapBaseResponse<T>(payload)
 }
 
 async function findReportIdByJobId(
@@ -137,23 +139,74 @@ async function findReportIdByJobId(
   }
 }
 
+export interface ReportQueryFilters {
+  robotId?: string
+  mapId?: string
+  floorId?: string
+  fromUtc?: string
+  toUtc?: string
+}
+
+export interface JobHistoryFilters extends ReportQueryFilters {
+  status?: string
+  search?: string
+}
+
+export interface JobHistoryPage {
+  items: Array<{
+    id: string
+    name: string
+    status: string
+    priority: number | string
+    robotId?: string
+    mapId?: string | null
+    workflowId?: string
+    createdAtUtc: string
+  }>
+  page: number
+  pageSize: number
+  totalCount: number
+  totalPages: number
+}
+
+function buildQuery(
+  page: number,
+  pageSize: number,
+  filters?: ReportQueryFilters & { status?: string; search?: string },
+): string {
+  const params = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  })
+  if (filters?.robotId) params.set('robotId', filters.robotId)
+  if (filters?.mapId) params.set('mapId', filters.mapId)
+  if (filters?.floorId) params.set('floorId', filters.floorId)
+  if (filters?.fromUtc) params.set('fromUtc', filters.fromUtc)
+  if (filters?.toUtc) params.set('toUtc', filters.toUtc)
+  if (filters?.status) params.set('status', filters.status)
+  if (filters?.search?.trim()) params.set('search', filters.search.trim())
+  return params.toString()
+}
+
 export const reportApi = {
-  getInventoryReports: (page: number, pageSize = 25) =>
+  getInventoryReports: (page: number, pageSize = 25, filters?: ReportQueryFilters) =>
     get<ReportPage<InventoryReportListItem>>(
-      `/api/reports/inventory?page=${page}&pageSize=${pageSize}&sortBy=createdAtUtc&sortOrder=desc`,
+      `/api/reports/inventory?${buildQuery(page, pageSize, filters)}`,
     ),
   getInventoryReport: (reportId: string) =>
     get<InventoryReportDetail>(`/api/reports/inventory/${encodeURIComponent(reportId)}`),
   findInventoryReportIdByJobId: (jobId: string) =>
-    findReportIdByJobId(jobId, reportApi.getInventoryReports),
-  getPatrolReports: (page: number, pageSize = 25) =>
+    findReportIdByJobId(jobId, (p, ps) => reportApi.getInventoryReports(p, ps)),
+  getPatrolReports: (page: number, pageSize = 25, filters?: ReportQueryFilters) =>
     get<ReportPage<PatrolReportListItem>>(
-      `/api/reports/patrol?page=${page}&pageSize=${pageSize}&sortBy=createdAtUtc&sortOrder=desc`,
+      `/api/reports/patrol?${buildQuery(page, pageSize, filters)}`,
     ),
   getPatrolReport: (reportId: string) =>
     get<PatrolReportDetail>(`/api/reports/patrol/${encodeURIComponent(reportId)}`),
   findPatrolReportIdByJobId: (jobId: string) =>
-    findReportIdByJobId(jobId, reportApi.getPatrolReports),
+    findReportIdByJobId(jobId, (p, ps) => reportApi.getPatrolReports(p, ps)),
   getPatrolImageUrl: (jobId: string, evidenceId: string) =>
     get<{ downloadUrl: string }>(`/api/workflow-data/patrol/evidence/${encodeURIComponent(evidenceId)}/download-url?jobId=${encodeURIComponent(jobId)}`),
+  getJobsHistory: (page: number, pageSize = 20, filters?: JobHistoryFilters) =>
+    get<JobHistoryPage>(`/api/jobs?${buildQuery(page, pageSize, filters)}`),
 }

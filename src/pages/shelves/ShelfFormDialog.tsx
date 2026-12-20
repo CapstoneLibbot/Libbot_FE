@@ -11,8 +11,6 @@ import { getErrorMessage } from '@/services/http/error'
 
 interface ShelfFormState {
   aisleId: string
-  startEndpointId: string
-  endEndpointId: string
   name: string
   description: string
   status: ShelfStatus
@@ -21,7 +19,7 @@ interface ShelfFormState {
 interface ShelfFormDialogProps {
   title: string
   aisles?: AisleOptionRecord[]
-  endpoints: EndpointOptionRecord[]
+  endpoints?: EndpointOptionRecord[]
   fixedAisle?: Pick<AisleOptionRecord, 'id' | 'name'>
   initial?: ShelfWriteRequest
   optionsLoading?: boolean
@@ -39,20 +37,16 @@ const selectClassName = `${inputClassName} appearance-none`
 export function ShelfFormDialog({
   title,
   aisles = [],
-  endpoints,
   fixedAisle,
   initial,
   optionsLoading = false,
   aislesError,
-  endpointsError,
   onRetryOptions,
   onClose,
   onSubmit,
 }: ShelfFormDialogProps) {
   const [form, setForm] = useState<ShelfFormState>(() => ({
     aisleId: fixedAisle?.id ?? initial?.aisleId ?? aisles[0]?.id ?? '',
-    startEndpointId: initial?.startEndpointId ?? endpoints[0]?.id ?? '',
-    endEndpointId: initial?.endEndpointId ?? endpoints[1]?.id ?? endpoints[0]?.id ?? '',
     name: initial?.name ?? '',
     description: initial?.description ?? '',
     status: initial?.status ?? 'ACTIVE',
@@ -65,11 +59,8 @@ export function ShelfFormDialog({
     setForm((current) => ({
       ...current,
       aisleId: fixedAisle?.id || current.aisleId || aisles[0]?.id || '',
-      startEndpointId: current.startEndpointId || endpoints[0]?.id || '',
-      endEndpointId:
-        current.endEndpointId || endpoints[1]?.id || endpoints[0]?.id || '',
     }))
-  }, [aisles, endpoints, fixedAisle?.id, initial])
+  }, [aisles, fixedAisle?.id, initial])
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -77,15 +68,13 @@ export function ShelfFormDialog({
 
     const payload: ShelfWriteRequest = {
       aisleId: fixedAisle?.id ?? form.aisleId,
-      startEndpointId: form.startEndpointId,
-      endEndpointId: form.endEndpointId,
       name: form.name.trim(),
       description: form.description.trim() || null,
       status: initial ? form.status : 'ACTIVE',
     }
 
-    if (!payload.aisleId || !payload.startEndpointId || !payload.endEndpointId) {
-      setFormError('Vui lòng chọn dãy sách và đầy đủ điểm điều hướng.')
+    if (!payload.aisleId) {
+      setFormError('Vui lòng chọn dãy sách.')
       return
     }
 
@@ -99,12 +88,7 @@ export function ShelfFormDialog({
     }
   }
 
-  const optionsError = [
-    !fixedAisle && aislesError,
-    endpointsError,
-  ]
-    .filter(Boolean)
-    .join(' ')
+  const optionsError = !fixedAisle && aislesError ? aislesError : ''
 
   return (
     <div
@@ -200,49 +184,10 @@ export function ShelfFormDialog({
               </label>
             )}
 
-            <label className="block space-y-1.5 text-sm font-medium">
-              Điểm bắt đầu <span className="text-[#b42318]">*</span>
-              <select
-                required
-                disabled={optionsLoading || endpoints.length === 0}
-                value={form.startEndpointId}
-                onChange={(event) =>
-                  setForm({ ...form, startEndpointId: event.target.value })
-                }
-                className={selectClassName}
-              >
-                <option value="">
-                  {optionsLoading ? 'Đang tải điểm điều hướng...' : 'Chọn điểm bắt đầu'}
-                </option>
-                {endpoints.map((endpoint) => (
-                  <option key={endpoint.id} value={endpoint.id}>
-                    {endpoint.name} ({endpoint.endpointType})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="block space-y-1.5 text-sm font-medium">
-              Điểm kết thúc <span className="text-[#b42318]">*</span>
-              <select
-                required
-                disabled={optionsLoading || endpoints.length === 0}
-                value={form.endEndpointId}
-                onChange={(event) =>
-                  setForm({ ...form, endEndpointId: event.target.value })
-                }
-                className={selectClassName}
-              >
-                <option value="">
-                  {optionsLoading ? 'Đang tải điểm điều hướng...' : 'Chọn điểm kết thúc'}
-                </option>
-                {endpoints.map((endpoint) => (
-                  <option key={endpoint.id} value={endpoint.id}>
-                    {endpoint.name} ({endpoint.endpointType})
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="sm:col-span-2 rounded-md border border-[#d7d9e2] bg-[#f8f9fc] px-3.5 py-2.5 text-xs text-[#596174]">
+              Vị trí trên bản đồ (Điểm bắt đầu & Điểm kết thúc) sẽ được gán sau tại mục{' '}
+              <span className="font-semibold text-[#17181c]">Quản lý Bản đồ → Tab Kệ sách</span>.
+            </div>
 
             <label className="block space-y-1.5 text-sm font-medium sm:col-span-2">
               Mô tả

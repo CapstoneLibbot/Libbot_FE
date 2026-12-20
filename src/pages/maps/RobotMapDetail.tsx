@@ -1,934 +1,1351 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Map as MapIcon, MapPin, Pencil, Plus, RefreshCw, SquareDashed, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { formatProjectDateTime } from '@/lib/dateTime'
-import LiveOccupancyMap, {
-  type OccupancyEndpointPlacement,
-  type OccupancyZoneBounds,
-} from '../../features/maps/components/LiveOccupancyMap'
 import {
-  createSavedMapEndpoint,
-  createSavedMapZone,
-  deleteSavedMapEndpoint,
-  deleteSavedMapZone,
-  getSavedMapEndpointGroupMembers,
-  getSavedMapEndpointGroups,
-  getSavedMapEndpoints,
-  getSavedMapZones,
-  getSavedRobotMapDetails,
-  updateSavedMapEndpoint,
-  updateSavedMapZone,
-  type SavedMapEndpoint,
-  type SavedMapEndpointGroup,
-  type SavedMapEndpointGroupMember,
-  type SavedMapZone,
-  type SavedRobotMapDetails,
-} from '../../features/maps/api/runtimeApi'
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Crosshair,
+  Maximize2,
+  MousePointer2,
+  Navigation,
+  Pencil,
+  Square,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
+import {
+  mapAdminApi,
+  type MapDetailRecord,
+  type MapEndpointRecord,
+  type MapZoneRecord,
+  type ShelfAnchorRecord,
+} from '@/features/maps/api/mapAdminApi'
+import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
+import { MapVectorOverlay } from '@/features/maps/components/MapVectorOverlay'
+import { signalRClient } from '@/features/maps/services/signalRClient'
+import type { MapReadinessSummary, RobotSummaryRecord } from '@/features/robots/types/robotAdmin'
+import {
+  ENDPOINT_TYPE_LABELS,
+  MAP_STATUS_META,
+  UI_ACTION_LABELS,
+  ZONE_TYPE_LABELS,
+  getMetaLabel,
+} from '@/shared/constants/libbotLabels'
 
-type MapTab = 'detail' | 'endpoint' | 'zone'
+type ToolMode = 'VIEW' | 'PLACE_ENDPOINT' | 'DRAW_ZONE'
 
-function RobotMapDetail() {
-  const { id } = useParams()
+interface WorldPoint {
+  x: number
+  y: number
+}
+
+const ROBOT_RADIUS_M = 0.3
+
+export default function RobotMapDetail() {
+  const { id: mapId = '' } = useParams()
   const navigate = useNavigate()
-  const [savedMap, setSavedMap] = useState<SavedRobotMapDetails | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<MapTab>('detail')
-  const [endpoints, setEndpoints] = useState<SavedMapEndpoint[]>([])
-  const [zones, setZones] = useState<SavedMapZone[]>([])
-  const [endpointGroups, setEndpointGroups] = useState<SavedMapEndpointGroup[]>([])
-  const [endpointGroupMembers, setEndpointGroupMembers] = useState<SavedMapEndpointGroupMember[]>([])
-  const [endpointsLoading, setEndpointsLoading] = useState(true)
-  const [zonesLoading, setZonesLoading] = useState(true)
-  const [endpointsError, setEndpointsError] = useState<string | null>(null)
-  const [zonesError, setZonesError] = useState<string | null>(null)
-  const [endpointGroupFilterId, setEndpointGroupFilterId] = useState('')
-  const [zoneTypeFilter, setZoneTypeFilter] = useState('')
-  const [showAllMapResources, setShowAllMapResources] = useState(false)
-  const [selectedEndpointId, setSelectedEndpointId] = useState<string | null>(null)
-  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
-  const [endpointPlacementMode, setEndpointPlacementMode] = useState(false)
-  const [endpointDraft, setEndpointDraft] = useState<OccupancyEndpointPlacement | null>(null)
-  const [endpointEditTarget, setEndpointEditTarget] = useState<SavedMapEndpoint | null>(null)
-  const [drawZoneMode, setDrawZoneMode] = useState(false)
-  const [zoneDraft, setZoneDraft] = useState<OccupancyZoneBounds | null>(null)
-  const [zoneEditTarget, setZoneEditTarget] = useState<SavedMapZone | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [savingResource, setSavingResource] = useState(false)
 
-  const loadMap = useCallback(async () => {
-    if (!id) {
-      setError('Map ID is missing.')
+  const [map, setMap] = useState<MapDetailRecord | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [previewImg, setPreviewImg] = useState<HTMLImageElement | null>(null)
+  const [endpoints, setEndpoints] = useState<MapEndpointRecord[]>([])
+  const [zones, setZones] = useState<MapZoneRecord[]>([])
+  const [anchors, setAnchors] = useState<ShelfAnchorRecord[]>([])
+  const [readiness, setReadiness] = useState<MapReadinessSummary | null>(null)
+  const [robots, setRobots] = useState<RobotSummaryRecord[]>([])
+  const [selectedRobotId, setSelectedRobotId] = useState('')
+  const [robotPoses, setRobotPoses] = useState<Record<string, { x: number; y: number; yaw: number }>>({})
+
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  // Editor state
+  const [panelTab, setPanelTab] = useState<'readiness' | 'points' | 'zones' | 'shelves'>('readiness')
+  const [toolMode, setToolMode] = useState<ToolMode>('VIEW')
+  const [showLabels, setShowLabels] = useState(true)
+  const [highlightedEndpointId, setHighlightedEndpointId] = useState<string | null>(null)
+  const [highlightedZoneId, setHighlightedZoneId] = useState<string | null>(null)
+  const [highlightedShelfId, setHighlightedShelfId] = useState<string | null>(null)
+
+  // Canvas Zoom & Pan
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
+
+  // Endpoint draft & edit
+  const [editingEndpointId, setEditingEndpointId] = useState<string | null>(null)
+  const [epType, setEpType] = useState<'CHARGER' | 'PARK' | 'WAYPOINT'>('CHARGER')
+  const [epName, setEpName] = useState('')
+  const [epIsActive, setEpIsActive] = useState(true)
+  const [epDraft, setEpDraft] = useState<{ x: number; y: number; theta: number } | null>(null)
+  const [epWallCollision, setEpWallCollision] = useState(false)
+  const [savingEp, setSavingEp] = useState(false)
+
+  // Zone draft & edit
+  const [editingZoneId, setEditingZoneId] = useState<string | null>(null)
+  const [zoneType, setZoneType] = useState<'KEEP_OUT' | 'SPEED_LIMIT'>('KEEP_OUT')
+  const [zoneName, setZoneName] = useState('')
+  const [zoneMaxSpeed, setZoneMaxSpeed] = useState(0.25)
+  const [zoneCorner1, setZoneCorner1] = useState<WorldPoint | null>(null)
+  const [zoneCorner2, setZoneCorner2] = useState<WorldPoint | null>(null)
+  const [savingZone, setSavingZone] = useState(false)
+
+  // Shelf anchor draft
+  const [selectedShelfId, setSelectedShelfId] = useState('')
+  const [startEndpointId, setStartEndpointId] = useState('')
+  const [endEndpointId, setEndEndpointId] = useState('')
+  const [pickingAnchorSlot, setPickingAnchorSlot] = useState<'start' | 'end' | null>(null)
+  const [savingAnchor, setSavingAnchor] = useState(false)
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const offscreenWallCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const dragModeRef = useRef<'endpoint' | 'zone' | null>(null)
+  const dragAnchorRef = useRef<WorldPoint | null>(null)
+
+  const loadAll = useCallback(async () => {
+    if (!mapId) return
+    setError('')
+    try {
+      const [mapData, eps, zns, anchs, ready, robotList] = await Promise.all([
+        mapAdminApi.getMap(mapId),
+        mapAdminApi.getEndpoints(mapId),
+        mapAdminApi.getZones(mapId),
+        mapAdminApi.getShelfAnchors(mapId),
+        mapAdminApi.getReadiness(mapId),
+        robotAdminApi.listRobots({ provisioningState: 'ACTIVE', connectionState: 'ONLINE' }),
+      ])
+      setMap(mapData)
+      setEndpoints(Array.isArray(eps) ? eps : [])
+      setZones(Array.isArray(zns) ? zns : [])
+      setAnchors(Array.isArray(anchs) ? anchs : [])
+      setReadiness(ready ?? null)
+      const online = Array.isArray(robotList) ? robotList : []
+      setRobots(online)
+      if (!selectedRobotId && online.length > 0) setSelectedRobotId(online[0].id)
+      const checklist = Array.isArray(ready?.shelves) ? ready.shelves : []
+      if (!selectedShelfId && checklist.length > 0) {
+        setSelectedShelfId(checklist[0].shelfId)
+      }
+      if (!startEndpointId && Array.isArray(eps) && eps.length > 0) setStartEndpointId(eps[0].id)
+      if (!endEndpointId && Array.isArray(eps) && eps.length > 0) setEndEndpointId(eps[0].id)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu bản đồ.')
+    } finally {
       setLoading(false)
+    }
+  }, [mapId, selectedRobotId, selectedShelfId, startEndpointId, endEndpointId])
+
+  useEffect(() => {
+    void loadAll()
+  }, [loadAll])
+
+  // Load preview.png with auth token
+  useEffect(() => {
+    if (!mapId) return
+    let activeUrl: string | null = null
+    mapAdminApi
+      .fetchPreviewUrl(mapId)
+      .then((url) => {
+        activeUrl = url
+        setPreviewUrl(url)
+      })
+      .catch(() => setPreviewUrl(null))
+    return () => {
+      if (activeUrl) URL.revokeObjectURL(activeUrl)
+    }
+  }, [mapId])
+
+  useEffect(() => {
+    if (!previewUrl) {
+      setPreviewImg(null)
       return
     }
-
-    setLoading(true)
-    setError(null)
-    try {
-      setSavedMap(await getSavedRobotMapDetails(id))
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load this robot map.')
-    } finally {
-      setLoading(false)
+    const img = new Image()
+    img.onload = () => {
+      setPreviewImg(img)
+      const wallCanvas = document.createElement('canvas')
+      wallCanvas.width = img.width
+      wallCanvas.height = img.height
+      const ctx = wallCanvas.getContext('2d')
+      if (ctx) {
+        ctx.drawImage(img, 0, 0)
+        offscreenWallCanvasRef.current = wallCanvas
+      }
     }
-  }, [id])
+    img.src = previewUrl
+  }, [previewUrl])
 
+  // Subscribe SignalR for live robot poses
   useEffect(() => {
-    void loadMap()
-  }, [loadMap])
-
-  const refreshMapResources = useCallback(async () => {
-    if (!id) return
-    setEndpointsLoading(true)
-    setZonesLoading(true)
-    setEndpointsError(null)
-    setZonesError(null)
-
-    const [endpointResult, zoneResult, groupResult, memberResult] = await Promise.allSettled([
-      getSavedMapEndpoints(id),
-      getSavedMapZones(id),
-      getSavedMapEndpointGroups(),
-      getSavedMapEndpointGroupMembers(),
-    ])
-
-    if (endpointResult.status === 'fulfilled') setEndpoints(endpointResult.value)
-    else setEndpointsError(endpointResult.reason instanceof Error ? endpointResult.reason.message : 'Could not load endpoints.')
-    if (zoneResult.status === 'fulfilled') setZones(zoneResult.value)
-    else setZonesError(zoneResult.reason instanceof Error ? zoneResult.reason.message : 'Could not load zones.')
-    if (groupResult.status === 'fulfilled') setEndpointGroups(groupResult.value)
-    if (memberResult.status === 'fulfilled') setEndpointGroupMembers(memberResult.value)
-    setEndpointsLoading(false)
-    setZonesLoading(false)
-  }, [id])
-
-  useEffect(() => {
-    void refreshMapResources()
-  }, [refreshMapResources])
-
-  const handleCreateEndpoint = async (input: { name: string; endpointType: 'WAYPOINT' | 'CHARGER' | 'PARK'; positionX: number; positionY: number; theta: number }) => {
-    if (!id || !endpointDraft) return
-    setSavingResource(true)
-    setActionError(null)
-    try {
-      await createSavedMapEndpoint({ mapId: id, ...input })
-      setEndpointDraft(null)
-      await refreshMapResources()
-    } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not create endpoint.')
-    } finally {
-      setSavingResource(false)
+    if (!mapId) return
+    void signalRClient.subscribeMap(mapId)
+    const offTel = signalRClient.subscribe<Record<string, unknown>>(
+      'RobotTelemetryUpdated',
+      (payload) => {
+        const rid = String(payload.robotId ?? '')
+        const pose = payload.pose as { x?: number; y?: number; yaw?: number } | undefined
+        if (rid && pose && typeof pose.x === 'number' && typeof pose.y === 'number') {
+          setRobotPoses((prev) => ({
+            ...prev,
+            [rid]: { x: pose.x!, y: pose.y!, yaw: Number(pose.yaw ?? 0) },
+          }))
+        }
+      },
+    )
+    return () => {
+      offTel()
+      void signalRClient.unsubscribeMap(mapId)
     }
-  }
+  }, [mapId])
 
-  const handleUpdateEndpoint = async (endpoint: SavedMapEndpoint, input: EndpointCreateInput) => {
-    if (!id) return
-    setSavingResource(true)
-    setActionError(null)
-    try {
-      await updateSavedMapEndpoint(endpoint.id, { mapId: id, ...input, isActive: endpoint.isActive })
-      setEndpointEditTarget(null)
-      await refreshMapResources()
-    } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not update endpoint.')
-    } finally {
-      setSavingResource(false)
-    }
-  }
+  const resolution = map?.resolution || 0.05
+  const originX = map?.originX ?? 0
+  const originY = map?.originY ?? 0
 
-  const handleDeleteEndpoint = async (endpoint: SavedMapEndpoint) => {
-    if (!window.confirm(`Remove endpoint "${endpoint.name}"?`)) return
-    setSavingResource(true)
-    setActionError(null)
-    try {
-      await deleteSavedMapEndpoint(endpoint.id)
-      if (selectedEndpointId === endpoint.id) setSelectedEndpointId(null)
-      await refreshMapResources()
-    } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not remove endpoint.')
-    } finally {
-      setSavingResource(false)
-    }
-  }
-
-  const handleCreateZone = async (input: ZoneWriteInput) => {
-    if (!id || !zoneDraft) return
-    setSavingResource(true)
-    setActionError(null)
-    try {
-      await createSavedMapZone({ mapId: id, ...input })
-      setZoneDraft(null)
-      await refreshMapResources()
-    } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not create zone.')
-    } finally {
-      setSavingResource(false)
-    }
-  }
-
-  const handleUpdateZone = async (zone: SavedMapZone, input: ZoneWriteInput) => {
-    if (!id) return
-    setSavingResource(true)
-    setActionError(null)
-    try {
-      await updateSavedMapZone(zone.id, { mapId: id, ...input, isActive: zone.isActive })
-      setZoneEditTarget(null)
-      await refreshMapResources()
-    } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not update zone.')
-    } finally {
-      setSavingResource(false)
-    }
-  }
-
-  const handleDeleteZone = async (zone: SavedMapZone) => {
-    if (!window.confirm(`Remove zone ${zone.zoneType.replaceAll('_', ' ')}?`)) return
-    setSavingResource(true)
-    setActionError(null)
-    try {
-      await deleteSavedMapZone(zone.id)
-      if (selectedZoneId === zone.id) setSelectedZoneId(null)
-      await refreshMapResources()
-    } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not remove zone.')
-    } finally {
-      setSavingResource(false)
-    }
-  }
-
-  const map = savedMap?.map
-  const grid = savedMap?.grid
-  const filteredEndpoints = endpoints.filter((endpoint) =>
-    !endpointGroupFilterId || endpointGroupMembers.some((member) =>
-      member.endpointId.toLowerCase() === endpoint.id.toLowerCase() &&
-      member.endpointGroupId.toLowerCase() === endpointGroupFilterId.toLowerCase()),
+  const worldToPixel = useCallback(
+    (wx: number, wy: number, imgHeight: number) => ({
+      px: (wx - originX) / resolution,
+      py: imgHeight - (wy - originY) / resolution,
+    }),
+    [originX, originY, resolution],
   )
-  const filteredZones = zones.filter((zone) => !zoneTypeFilter || zone.zoneType === zoneTypeFilter)
-  const mapEndpoints = showAllMapResources ? endpoints : filteredEndpoints
-  const mapZones = showAllMapResources ? zones : filteredZones
 
-  const endpointGroupsFor = (endpointId: string) => endpointGroupMembers
-    .filter((member) => member.endpointId.toLowerCase() === endpointId.toLowerCase())
-    .map((member) => endpointGroups.find((group) => group.id.toLowerCase() === member.endpointGroupId.toLowerCase()))
-    .filter((group): group is SavedMapEndpointGroup => Boolean(group))
+  const pixelToWorld = useCallback(
+    (px: number, py: number, imgHeight: number): WorldPoint => ({
+      x: Number((originX + px * resolution).toFixed(3)),
+      y: Number((originY + (imgHeight - py) * resolution).toFixed(3)),
+    }),
+    [originX, originY, resolution],
+  )
 
-  const selectedEndpoint = selectedEndpointId
-    ? endpoints.find((endpoint) => endpoint.id === selectedEndpointId) ?? null
-    : null
+  // Check if a 0.3m footprint circle touches dark wall pixels (< 80 brightness)
+  useEffect(() => {
+    if (!epDraft || !offscreenWallCanvasRef.current || !previewImg) {
+      setEpWallCollision(false)
+      return
+    }
+    const ctx = offscreenWallCanvasRef.current.getContext('2d')
+    if (!ctx) return
+    const { px, py } = worldToPixel(epDraft.x, epDraft.y, previewImg.height)
+    const rPx = Math.ceil(ROBOT_RADIUS_M / resolution)
+    const x0 = Math.max(0, Math.floor(px - rPx))
+    const y0 = Math.max(0, Math.floor(py - rPx))
+    const x1 = Math.min(previewImg.width - 1, Math.ceil(px + rPx))
+    const y1 = Math.min(previewImg.height - 1, Math.ceil(py + rPx))
+    if (x1 <= x0 || y1 <= y0) {
+      setEpWallCollision(true)
+      return
+    }
+    const data = ctx.getImageData(x0, y0, x1 - x0 + 1, y1 - y0 + 1).data
+    let hitWall = false
+    for (let y = y0; y <= y1 && !hitWall; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if ((x - px) ** 2 + (y - py) ** 2 > rPx ** 2) continue
+        const idx = ((y - y0) * (x1 - x0 + 1) + (x - x0)) * 4
+        const lum = (data[idx] + data[idx + 1] + data[idx + 2]) / 3
+        if (lum < 80) {
+          hitWall = true
+          break
+        }
+      }
+    }
+    setEpWallCollision(hitWall)
+  }, [epDraft, previewImg, resolution, worldToPixel])
 
-  const selectEndpoint = (endpointId: string) => {
-    setSelectedEndpointId(endpointId)
-    setSelectedZoneId(null)
-    setActiveTab('endpoint')
-    setEndpointPlacementMode(false)
+  // Render 2D map canvas (re-run when loading finishes and <canvas> mounts)
+  useEffect(() => {
+    if (loading) return
+    const canvas = canvasRef.current
+    if (!canvas || !previewImg) return
+    canvas.width = previewImg.width
+    canvas.height = previewImg.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(previewImg, 0, 0)
+  }, [previewImg, loading])
+
+  const eventToWorld = (e: React.MouseEvent<HTMLCanvasElement>): WorldPoint | null => {
+    const canvas = canvasRef.current
+    if (!canvas || !previewImg) return null
+    const rect = canvas.getBoundingClientRect()
+    const px = ((e.clientX - rect.left) / rect.width) * canvas.width
+    const py = ((e.clientY - rect.top) / rect.height) * canvas.height
+    return pixelToWorld(px, py, canvas.height)
+  }
+
+  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (toolMode === 'VIEW' || e.button === 1 || e.button === 2) {
+      panDragRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: pan.x,
+        origY: pan.y,
+      }
+      return
+    }
+    const pt = eventToWorld(e)
+    if (!pt) return
+    if (toolMode === 'PLACE_ENDPOINT') {
+      dragModeRef.current = 'endpoint'
+      dragAnchorRef.current = pt
+      setEpDraft((prev) => ({ x: pt.x, y: pt.y, theta: prev?.theta ?? 0 }))
+    } else if (toolMode === 'DRAW_ZONE') {
+      dragModeRef.current = 'zone'
+      dragAnchorRef.current = pt
+      setZoneCorner1(pt)
+      setZoneCorner2(pt)
+    }
+  }
+
+  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (panDragRef.current) {
+      setPan({
+        x: panDragRef.current.origX + (e.clientX - panDragRef.current.startX),
+        y: panDragRef.current.origY + (e.clientY - panDragRef.current.startY),
+      })
+      return
+    }
+    if (!dragModeRef.current) return
+    const pt = eventToWorld(e)
+    if (!pt) return
+
+    if (dragModeRef.current === 'endpoint' && dragAnchorRef.current) {
+      const dx = pt.x - dragAnchorRef.current.x
+      const dy = pt.y - dragAnchorRef.current.y
+      if (Math.hypot(dx, dy) > 0.08) {
+        const theta = Number(Math.atan2(dy, dx).toFixed(3))
+        setEpDraft({ x: dragAnchorRef.current.x, y: dragAnchorRef.current.y, theta })
+      }
+    } else if (dragModeRef.current === 'zone') {
+      setZoneCorner2(pt)
+    }
+  }
+
+  const handleCanvasMouseUp = () => {
+    panDragRef.current = null
+    dragModeRef.current = null
+    dragAnchorRef.current = null
+  }
+
+  const clearDrafts = useCallback(() => {
+    panDragRef.current = null
+    dragModeRef.current = null
+    dragAnchorRef.current = null
+    setEditingEndpointId(null)
+    setEpName('')
+    setEpIsActive(true)
+    setEpDraft(null)
+    setEpWallCollision(false)
+    setEditingZoneId(null)
+    setZoneName('')
+    setZoneCorner1(null)
+    setZoneCorner2(null)
+    setPickingAnchorSlot(null)
+    setHighlightedEndpointId(null)
+    setHighlightedZoneId(null)
+    setHighlightedShelfId(null)
+  }, [])
+
+  const startEditEndpoint = (ep: MapEndpointRecord) => {
+    setError('')
+    setNotice('')
+    setPanelTab('points')
+    setToolMode('PLACE_ENDPOINT')
+    setEditingEndpointId(ep.id)
+    setEpName(ep.name)
+    setEpType((ep.endpointType as 'CHARGER' | 'PARK' | 'WAYPOINT') || 'WAYPOINT')
+    setEpIsActive(ep.isActive)
+    setEpDraft({ x: ep.positionX, y: ep.positionY, theta: ep.theta })
+    setHighlightedEndpointId(ep.id)
+  }
+
+  const startEditZone = (z: MapZoneRecord) => {
+    setError('')
+    setNotice('')
+    setPanelTab('zones')
+    setToolMode('DRAW_ZONE')
+    setEditingZoneId(z.id)
+    setZoneName(z.name)
+    setZoneType(z.zoneType === 'SPEED_LIMIT' ? 'SPEED_LIMIT' : 'KEEP_OUT')
+    setZoneMaxSpeed(z.maxSpeed || 0.25)
+    setZoneCorner1({ x: z.minX, y: z.minY })
+    setZoneCorner2({ x: z.maxX, y: z.maxY })
+    setHighlightedZoneId(z.id)
+  }
+
+  const startEditAnchor = (a: ShelfAnchorRecord) => {
+    setError('')
+    setNotice('')
+    setPanelTab('shelves')
+    setToolMode('VIEW')
+    setSelectedShelfId(a.shelfId)
+    setStartEndpointId(a.startEndpointId)
+    setEndEndpointId(a.endEndpointId)
+    setHighlightedShelfId(a.shelfId)
+  }
+
+  const handleEndpointClickOnMap = (ep: MapEndpointRecord) => {
+    if (panelTab === 'shelves' && pickingAnchorSlot) {
+      if (pickingAnchorSlot === 'start') {
+        setStartEndpointId(ep.id)
+        setNotice(`Đã chọn Điểm đầu: ${ep.name}`)
+      } else {
+        setEndEndpointId(ep.id)
+        setNotice(`Đã chọn Điểm cuối: ${ep.name}`)
+      }
+      setPickingAnchorSlot(null)
+      return
+    }
+    startEditEndpoint(ep)
+  }
+
+  const handleTabChange = (nextTab: 'readiness' | 'points' | 'zones' | 'shelves') => {
+    if (nextTab === panelTab) return
+    clearDrafts()
+    setError('')
+    setNotice('')
+    setPanelTab(nextTab)
+    setToolMode(
+      nextTab === 'points' ? 'PLACE_ENDPOINT' : nextTab === 'zones' ? 'DRAW_ZONE' : 'VIEW',
+    )
+  }
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') clearDrafts()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [clearDrafts])
+
+  const handleUseCurrentRobotPose = () => {
+    const pose = robotPoses[selectedRobotId]
+    if (!pose) {
+      setError('Chưa nhận được tọa độ hiện tại từ robot đã chọn.')
+      return
+    }
+    setError('')
+    setToolMode('PLACE_ENDPOINT')
+    setPanelTab('points')
+    setEpDraft({ x: Number(pose.x.toFixed(3)), y: Number(pose.y.toFixed(3)), theta: Number(pose.yaw.toFixed(3)) })
+    setNotice('Đã lấy tọa độ hiện tại của robot.')
+  }
+
+  const handleTestMove = async () => {
+    if (!selectedRobotId || !epDraft) return
+    setError('')
+    try {
+      await robotAdminApi.navigateToGoal(selectedRobotId, {
+        x: epDraft.x,
+        y: epDraft.y,
+        yaw: epDraft.theta,
+      })
+      setNotice('Đã gửi lệnh chạy thử tới vị trí vừa đặt.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể chạy thử tới điểm này.')
+    }
+  }
+
+  const handleSaveEndpoint = async () => {
+    if (!epDraft || !epName.trim()) {
+      setError('Vui lòng nhập tên điểm và chấm vị trí trên bản đồ.')
+      return
+    }
+    setSavingEp(true)
+    setError('')
+    try {
+      const payload = {
+        mapId,
+        name: epName.trim(),
+        endpointType: epType,
+        positionX: epDraft.x,
+        positionY: epDraft.y,
+        theta: epDraft.theta,
+        isActive: epIsActive,
+      }
+      if (editingEndpointId) {
+        await mapAdminApi.updateEndpoint(editingEndpointId, payload)
+        setNotice('Đã cập nhật điểm trên bản đồ.')
+      } else {
+        await mapAdminApi.createEndpoint(payload)
+        setNotice('Đã lưu điểm lên bản đồ.')
+      }
+      clearDrafts()
+      setToolMode('VIEW')
+      await loadAll()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể lưu điểm.')
+    } finally {
+      setSavingEp(false)
+    }
+  }
+
+  const handleDeleteEndpoint = async (ep: MapEndpointRecord) => {
+    setError('')
+    setNotice('')
+    try {
+      await mapAdminApi.deleteEndpoint(ep.id)
+      if (editingEndpointId === ep.id) clearDrafts()
+      setNotice(`Đã xóa điểm "${ep.name}".`)
+      await loadAll()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể xóa điểm (có thể đang gắn với kệ sách hoặc là trạm sạc/điểm đỗ cuối cùng).')
+    }
+  }
+
+  const handleSaveZone = async () => {
+    if (!zoneCorner1 || !zoneCorner2 || !zoneName.trim()) {
+      setError('Vui lòng nhập tên vùng và chọn 2 góc trên bản đồ.')
+      return
+    }
+    const minX = Math.min(zoneCorner1.x, zoneCorner2.x)
+    const minY = Math.min(zoneCorner1.y, zoneCorner2.y)
+    const maxX = Math.max(zoneCorner1.x, zoneCorner2.x)
+    const maxY = Math.max(zoneCorner1.y, zoneCorner2.y)
+    if (maxX - minX < 0.05 || maxY - minY < 0.05) {
+      setError('Vùng chọn quá nhỏ, vui lòng kéo rộng hơn trên bản đồ.')
+      return
+    }
+    setSavingZone(true)
+    setError('')
+    try {
+      const payload = {
+        mapId,
+        name: zoneName.trim(),
+        zoneType,
+        maxSpeed: zoneType === 'KEEP_OUT' ? 0 : Number(zoneMaxSpeed),
+        minX,
+        minY,
+        maxX,
+        maxY,
+        isActive: true,
+      }
+      if (editingZoneId) {
+        await mapAdminApi.updateZone(editingZoneId, payload)
+        setNotice('Đã cập nhật vùng trên bản đồ.')
+      } else {
+        await mapAdminApi.createZone(payload)
+        setNotice('Đã lưu vùng lên bản đồ.')
+      }
+      clearDrafts()
+      setToolMode('VIEW')
+      await loadAll()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể lưu vùng.')
+    } finally {
+      setSavingZone(false)
+    }
+  }
+
+  const handleSaveAnchor = async () => {
+    if (!selectedShelfId || !startEndpointId || !endEndpointId) return
+    setSavingAnchor(true)
+    setError('')
+    try {
+      await mapAdminApi.upsertShelfAnchor(mapId, selectedShelfId, {
+        startEndpointId,
+        endEndpointId,
+      })
+      setNotice('Đã gắn vị trí kệ sách lên bản đồ.')
+      await loadAll()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể gắn vị trí kệ.')
+    } finally {
+      setSavingAnchor(false)
+    }
+  }
+
+  const statusMeta = getMetaLabel(MAP_STATUS_META, map?.status)
+  const anchoredCount = useMemo(
+    () => (Array.isArray(readiness?.shelves) ? readiness.shelves.filter((s) => s.anchored).length : 0),
+    [readiness],
+  )
+  const totalShelves = Array.isArray(readiness?.shelves) ? readiness.shelves.length : 0
+
+  if (loading) {
+    return <div className="p-8 text-sm text-slate-500">Đang tải trình chỉnh sửa bản đồ...</div>
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#101014]">
-      <header className="flex h-16 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#292930] bg-[#141419] px-4 py-3 text-white sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
+    <div className="flex h-full flex-col bg-[#f8f9fc]">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
+        <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => navigate('/maps')}
-            aria-label="Back to maps"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[#c4c5cc] transition hover:bg-white/10 hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Quay lại
           </button>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/15">
-            <MapIcon className="h-5 w-5 text-primary" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="truncate text-base font-semibold">{map?.name ?? 'Robot map'}</h1>
-            <p className="truncate text-xs text-[#9a9ba5]">
-              {map ? `Map ${map.id} · Version ${map.version}` : 'Occupancy grid detail'}
-            </p>
-          </div>
+          <h1 className="text-base font-semibold text-slate-900">{map?.name ?? 'Bản đồ'}</h1>
+          <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusMeta.toneClass}`}>
+            {statusMeta.label}
+          </span>
         </div>
-        <div className="flex items-center gap-3">
-          {map && (
-            <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300">
-              Saved
-            </span>
-          )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={selectedRobotId}
+            onChange={(e) => setSelectedRobotId(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700"
+          >
+            {robots.length === 0 ? (
+              <option value="">Không có robot trực tuyến</option>
+            ) : (
+              robots.map((r) => (
+                <option key={r.id} value={r.id}>
+                  Robot kiểm thử: {r.name}
+                </option>
+              ))
+            )}
+          </select>
+
           <button
             type="button"
-            onClick={() => void loadMap()}
-            disabled={loading}
-            className="flex h-9 items-center gap-2 rounded-md border border-[#35353e] px-3 text-sm text-[#dedee3] transition hover:bg-white/10 disabled:opacity-50"
+            disabled={!selectedRobotId}
+            onClick={handleUseCurrentRobotPose}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            <Crosshair className="h-3.5 w-3.5" />
+            {UI_ACTION_LABELS.USE_ROBOT_POSE}
           </button>
-        </div>
-      </header>
 
-      <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#0d0d11]">
-          <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-[#292930] px-4 py-2">
-            <span className="rounded-md border border-primary bg-primary/10 px-3 py-1.5 text-sm font-medium text-white">
-              Bản đồ 2D
-            </span>
-            <span className="text-xs text-[#92939c]">Lưới chiếm dụng</span>
-            <label
-              className="ml-auto inline-flex cursor-pointer select-none items-center gap-2 text-xs font-medium text-[#d1d2d8]"
-              title="Hiển thị mọi vùng và điểm điều hướng, không phụ thuộc bộ lọc danh sách."
+          {epDraft && (
+            <button
+              type="button"
+              disabled={!selectedRobotId}
+              onClick={handleTestMove}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
             >
-              <input
-                type="checkbox"
-                checked={showAllMapResources}
-                onChange={(event) => setShowAllMapResources(event.target.checked)}
-                className="h-4 w-4 rounded border-[#686974] accent-primary"
-                aria-label="Hiển thị tất cả vùng và điểm điều hướng trên bản đồ"
+              <Navigation className="h-3.5 w-3.5" />
+              {UI_ACTION_LABELS.TEST_MOVE}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Split: 75% Map / 25% Inspector */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
+        {/* Left 75% Canvas */}
+        <div
+          className="relative flex items-center justify-center overflow-hidden bg-slate-100 p-4 lg:col-span-9"
+          onWheel={(e) => {
+            if (!previewImg) return
+            const delta = e.deltaY < 0 ? 0.15 : -0.15
+            setZoom((z) => Math.min(4, Math.max(0.6, Number((z + delta).toFixed(2)))))
+          }}
+        >
+          {/* Floating Canvas Toolbar (Top-Left) */}
+          <div className="absolute top-4 left-4 z-20 flex items-center gap-1 rounded-xl border border-slate-200 bg-white/95 p-1 text-xs shadow-sm backdrop-blur">
+            <button
+              type="button"
+              onClick={() => setToolMode('VIEW')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium transition ${
+                toolMode === 'VIEW' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <MousePointer2 className="h-3.5 w-3.5" />
+              Chọn / Kéo
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPanelTab('points')
+                setToolMode('PLACE_ENDPOINT')
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium transition ${
+                toolMode === 'PLACE_ENDPOINT'
+                  ? 'bg-primary text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <Navigation className="h-3.5 w-3.5" />
+              Đặt điểm
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPanelTab('zones')
+                setToolMode('DRAW_ZONE')
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium transition ${
+                toolMode === 'DRAW_ZONE'
+                  ? 'bg-primary text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <Square className="h-3.5 w-3.5" />
+              Khoanh vùng
+            </button>
+            <div className="mx-1 h-4 w-px bg-slate-200" />
+            <button
+              type="button"
+              title="Thu nhỏ"
+              onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.2).toFixed(2))))}
+              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <span className="min-w-[40px] text-center font-mono text-[11px] text-slate-600">
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              title="Phóng to"
+              onClick={() => setZoom((z) => Math.min(4, Number((z + 0.2).toFixed(2))))}
+              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Vừa khung"
+              onClick={() => {
+                setZoom(1)
+                setPan({ x: 0, y: 0 })
+              }}
+              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {/* Mode instruction banner (adapted from Operations UI) */}
+          {(toolMode !== 'VIEW' || pickingAnchorSlot) && (
+            <div className="absolute top-16 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-200 bg-white/95 px-4 py-1.5 text-xs font-medium text-slate-700 shadow-sm backdrop-blur">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  pickingAnchorSlot
+                    ? 'bg-teal-600'
+                    : toolMode === 'PLACE_ENDPOINT'
+                      ? epType === 'CHARGER'
+                        ? 'bg-emerald-600'
+                        : epType === 'PARK'
+                          ? 'bg-[#075ed3]'
+                          : 'bg-slate-600'
+                      : zoneType === 'KEEP_OUT'
+                        ? 'bg-rose-600'
+                        : 'bg-amber-500'
+                }`}
               />
-              Hiển thị tất cả vùng và điểm điều hướng
-            </label>
-          </div>
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3 sm:p-5">
-            {loading ? (
-              <div className="text-sm text-[#a4a5ad]">Loading map data...</div>
-            ) : error ? (
-              <div className="max-w-md text-center">
-                <p className="font-medium text-rose-400">Could not load map</p>
-                <p className="mt-1 text-sm text-[#a4a5ad]">{error}</p>
-                <button
-                  type="button"
-                  onClick={() => void loadMap()}
-                  className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
-                >
-                  Try again
-                </button>
-              </div>
-            ) : grid ? (
-              <div className="flex h-full min-h-0 w-full">
-                <LiveOccupancyMap
-                  grid={grid}
-                  orientVertically
-                  displayRotationOffset={Math.PI / 180}
-                  fitContainer
-                  endpoints={mapEndpoints}
-                  zones={mapZones}
-                  showEndpoints={showAllMapResources || activeTab === 'endpoint'}
-                  showZones={showAllMapResources || activeTab === 'zone'}
-                  drawZoneMode={drawZoneMode && activeTab === 'zone'}
-                  endpointPlacementMode={endpointPlacementMode && activeTab === 'endpoint'}
-                  onEndpointPlace={(position) => {
-                    setEndpointDraft(position)
-                    setEndpointPlacementMode(false)
-                    setActionError(null)
-                  }}
-                  onZoneDraw={(bounds) => {
-                    setZoneDraft(bounds)
-                    setDrawZoneMode(false)
-                    setActionError(null)
-                  }}
-                  selectedEndpointId={selectedEndpointId}
-                  selectedZoneId={selectedZoneId}
-                  onEndpointSelect={selectEndpoint}
-                  onZoneSelect={setSelectedZoneId}
-                />
-              </div>
-            ) : null}
-          </div>
-        </section>
+              {pickingAnchorSlot
+                ? `Click lên một điểm trên bản đồ để chọn ${pickingAnchorSlot === 'start' ? 'Điểm đầu' : 'Điểm cuối'} cho kệ`
+                : toolMode === 'PLACE_ENDPOINT'
+                  ? editingEndpointId
+                    ? 'Kéo trên bản đồ để dời vị trí hoặc xoay lại hướng điểm đang sửa'
+                    : 'Nhấn giữ & kéo trên bản đồ để đặt điểm và xoay hướng robot'
+                  : zoneType === 'KEEP_OUT'
+                    ? 'Nhấn giữ & kéo trên bản đồ để khoanh Vùng cấm (Đỏ)'
+                    : 'Nhấn giữ & kéo trên bản đồ để khoanh Vùng chạy chậm (Vàng)'}
+            </div>
+          )}
 
-        <aside className="flex h-full min-h-0 w-[296px] shrink-0 flex-col border-l border-[#dedee3] bg-white sm:w-[310px] xl:w-[328px]">
-          <div className="flex h-12 shrink-0 items-center gap-1 border-b border-[#e2e3e8] bg-[#f7f8fc] px-2">
-            <TabButton active={activeTab === 'detail'} onClick={() => { setActiveTab('detail'); setDrawZoneMode(false); setEndpointPlacementMode(false) }}>Detail</TabButton>
-            <TabButton active={activeTab === 'endpoint'} onClick={() => { setActiveTab('endpoint'); setDrawZoneMode(false) }}>Endpoint</TabButton>
-            <TabButton active={activeTab === 'zone'} onClick={() => { setActiveTab('zone'); setDrawZoneMode(false); setEndpointPlacementMode(false) }}>Zone</TabButton>
+          {/* Floating Legend & Label Toggle */}
+          <div className="absolute bottom-4 left-4 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2 text-[11px] text-slate-700 shadow-sm backdrop-blur">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> Trạm sạc
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#075ed3]" /> Điểm đỗ
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-slate-600" /> Điểm đi
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-xs border border-rose-600 bg-rose-500/30" /> Vùng cấm
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-xs border border-amber-600 bg-amber-500/30" /> Chạy chậm
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-3 bg-teal-600" /> Kệ sách
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowLabels((v) => !v)}
+              className={`ml-1 rounded-md border px-2 py-0.5 font-medium transition ${
+                showLabels
+                  ? 'border-primary/30 bg-primary/10 text-primary'
+                  : 'border-slate-200 bg-white text-slate-500'
+              }`}
+            >
+              {showLabels ? 'Hiện tên' : 'Ẩn tên'}
+            </button>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {activeTab === 'detail' && map && grid && (
-              <div className="px-4 py-4 sm:px-5">
-                <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-[#747b88]">Map</p>
-                <h2 className="break-words text-sm font-semibold text-[#20232a]">{map.name}</h2>
-                <div className="mt-4 divide-y divide-[#e5e6ea] border-t border-[#e5e6ea]">
-                  <DetailField label="ID" value={map.id} mono />
-                  <DetailField label="Name" value={map.name} />
-                  <DetailField label="Version" value={`v${map.version}`} />
-                  <DetailField label="Width" value={`${map.width} px`} />
-                  <DetailField label="Height" value={`${map.height} px`} />
-                  <DetailField label="Resolution" value={`${grid.resolution.toFixed(3)} m/px`} />
-                  <DetailField label="Origin" value={`${grid.originX.toFixed(3)}, ${grid.originY.toFixed(3)}`} />
-                  <DetailField label="Origin yaw" value={`${grid.originYaw.toFixed(3)} rad`} />
-                  <DetailField label="Updated" value={formatProjectDateTime(grid.timestamp)} />
-                </div>
+          {previewImg ? (
+            <div
+              className="relative inline-block h-[72vh] w-[72vh] max-h-full max-w-full overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm transition-transform duration-75"
+              style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+            >
+              <canvas
+                ref={canvasRef}
+                onMouseDown={handleCanvasMouseDown}
+                onMouseMove={handleCanvasMouseMove}
+                onMouseUp={handleCanvasMouseUp}
+                onMouseLeave={handleCanvasMouseUp}
+                className={`block h-full w-full select-none ${
+                  toolMode === 'VIEW' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+                }`}
+                style={{ imageRendering: 'pixelated' }}
+              />
+              <MapVectorOverlay
+                width={previewImg.width}
+                height={previewImg.height}
+                resolution={resolution}
+                originX={originX}
+                originY={originY}
+                zones={zones}
+                zoneDraft={
+                  panelTab === 'zones' && zoneCorner1 && zoneCorner2
+                    ? {
+                        x1: zoneCorner1.x,
+                        y1: zoneCorner1.y,
+                        x2: zoneCorner2.x,
+                        y2: zoneCorner2.y,
+                        zoneType,
+                      }
+                    : null
+                }
+                endpoints={endpoints}
+                shelfAnchors={anchors}
+                draftPose={
+                  panelTab === 'points' && epDraft
+                    ? {
+                        x: epDraft.x,
+                        y: epDraft.y,
+                        theta: epDraft.theta,
+                        wallCollision: epWallCollision,
+                        color:
+                          epType === 'CHARGER'
+                            ? '#16a34a'
+                            : epType === 'PARK'
+                              ? '#075ed3'
+                              : '#475569',
+                      }
+                    : null
+                }
+                showLabels={showLabels}
+                highlightedEndpointId={highlightedEndpointId}
+                highlightedZoneId={highlightedZoneId}
+                highlightedShelfId={highlightedShelfId}
+                onSelectEndpoint={handleEndpointClickOnMap}
+                onSelectZone={startEditZone}
+                onSelectShelfAnchor={startEditAnchor}
+                robots={Object.entries(robotPoses).map(([rid, pose]) => ({
+                  id: rid,
+                  pose,
+                }))}
+              />
+            </div>
+          ) : (
+            <p className="text-sm text-slate-500">Chưa có ảnh nền bản đồ.</p>
+          )}
+        </div>
+
+        {/* Right 25% Panel */}
+        <div className="flex flex-col border-l border-slate-200 bg-white lg:col-span-3">
+          {/* Tabs */}
+          <div className="grid grid-cols-4 border-b border-slate-200 text-xs font-medium">
+            {[
+              { key: 'readiness', label: 'Sẵn sàng' },
+              { key: 'points', label: 'Điểm' },
+              { key: 'zones', label: 'Vùng' },
+              { key: 'shelves', label: 'Kệ sách' },
+            ].map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => handleTabChange(t.key as typeof panelTab)}
+                className={`border-b-2 py-2.5 text-center transition ${
+                  panelTab === t.key
+                    ? 'border-primary text-primary'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex-1 space-y-4 overflow-y-auto p-4 text-sm">
+            {error && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                {error}
+              </div>
+            )}
+            {notice && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                {notice}
               </div>
             )}
 
-            {activeTab === 'endpoint' && (
-              <div>
-                {actionError && <p className="m-3 rounded-md bg-rose-50 p-2.5 text-sm text-rose-700">{actionError}</p>}
-                {selectedEndpoint ? (
-                  <div className="px-4 py-4">
+            {panelTab === 'readiness' && readiness && (
+              <div className="space-y-3">
+                <h2 className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                  Kiểm tra sẵn sàng
+                </h2>
+                <div className="space-y-2 rounded-xl border border-slate-200 p-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span>Trạm sạc (tối thiểu 1)</span>
+                    <span
+                      className={`font-semibold ${
+                        readiness.chargerCount >= 1 ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {readiness.chargerCount}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Điểm đỗ (tối thiểu 1)</span>
+                    <span
+                      className={`font-semibold ${
+                        readiness.parkCount >= 1 ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {readiness.parkCount}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Kệ sách đã gắn</span>
+                    <span className="font-semibold text-slate-800">
+                      {anchoredCount}/{totalShelves}
+                    </span>
+                  </div>
+                </div>
+
+                {readiness.canActivate ? (
+                  <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <span>Bản đồ đã đủ điều kiện tối thiểu để gán cho robot.</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>Cần đặt ít nhất 1 Trạm sạc và 1 Điểm đỗ ở tab Điểm.</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {panelTab === 'points' && (
+              <div className="space-y-4">
+                <div className="space-y-2.5 rounded-xl border border-slate-200 p-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold text-slate-800">
+                      {editingEndpointId
+                        ? 'Chỉnh sửa điểm'
+                        : 'Đặt điểm mới (Nhấn giữ & kéo để xoay hướng)'}
+                    </p>
+                  </div>
+                  <select
+                    value={epType}
+                    onChange={(e) => setEpType(e.target.value as typeof epType)}
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="CHARGER">{ENDPOINT_TYPE_LABELS.CHARGER}</option>
+                    <option value="PARK">{ENDPOINT_TYPE_LABELS.PARK}</option>
+                    <option value="WAYPOINT">{ENDPOINT_TYPE_LABELS.WAYPOINT}</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={epName}
+                    onChange={(e) => setEpName(e.target.value)}
+                    placeholder="Tên điểm (vd: Trạm sạc A)"
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                  />
+                  {editingEndpointId && (
+                    <label className="flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={epIsActive}
+                        onChange={(e) => setEpIsActive(e.target.checked)}
+                      />
+                      Đang hoạt động
+                    </label>
+                  )}
+                  {epDraft && (
+                    <div className="space-y-2 text-xs text-slate-600">
+                      <div>
+                        Tọa độ: ({epDraft.x}, {epDraft.y}) • Góc: {epDraft.theta} rad
+                      </div>
+                      <input
+                        type="range"
+                        min={-3.14}
+                        max={3.14}
+                        step={0.05}
+                        value={epDraft.theta}
+                        onChange={(e) =>
+                          setEpDraft({ ...epDraft, theta: Number(e.target.value) })
+                        }
+                        className="w-full"
+                      />
+                      {epWallCollision && (
+                        <p className="font-medium text-rose-600">
+                          Vị trí quá sát tường, robot có thể bị kẹt!
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() => setSelectedEndpointId(null)}
-                      className="mb-4 inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/10"
+                      disabled={savingEp || !epDraft}
+                      onClick={handleSaveEndpoint}
+                      className="flex-1 rounded-lg bg-primary py-2 text-xs font-medium text-white hover:bg-primary/90 disabled:opacity-50"
                     >
-                      <ArrowLeft className="h-3.5 w-3.5" /> Back to endpoint list
+                      {savingEp ? 'Đang lưu...' : editingEndpointId ? 'Cập nhật điểm' : 'Lưu điểm'}
                     </button>
-                    <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-3">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">Selected endpoint</p>
-                      <div className="mt-1 flex items-center justify-between gap-3">
-                        <h2 className="min-w-0 break-words text-base font-semibold text-[#20232a]">{selectedEndpoint.name}</h2>
-                        <StatusBadge active={selectedEndpoint.isActive} />
-                      </div>
-                    </div>
-                    <div className="mt-4 divide-y divide-[#e5e6ea] border-y border-[#e5e6ea]">
-                      <DetailField label="Endpoint ID" value={selectedEndpoint.id} mono />
-                      <DetailField label="Map ID" value={selectedEndpoint.mapId} mono />
-                      <DetailField label="Name" value={selectedEndpoint.name} />
-                      <DetailField label="Type" value={selectedEndpoint.endpointType} />
-                      <DetailField label="Position X" value={selectedEndpoint.positionX.toFixed(3)} mono />
-                      <DetailField label="Position Y" value={selectedEndpoint.positionY.toFixed(3)} mono />
-                      <DetailField label="Direction" value={`${selectedEndpoint.theta.toFixed(4)} rad (${((selectedEndpoint.theta * 180) / Math.PI).toFixed(1)}°)`} mono />
-                      <DetailField label="Status" value={selectedEndpoint.isActive ? 'Active' : 'Inactive'} />
-                      <DetailField
-                        label="Endpoint groups"
-                        value={(() => {
-                          const groups = endpointGroupsFor(selectedEndpoint.id)
-                          return groups.length > 0 ? groups.map((group) => group.name).join(', ') : 'Ungrouped endpoint'
-                        })()}
-                      />
-                    </div>
-                    <div className="mt-4 flex gap-2">
+                    {(epDraft || editingEndpointId) && (
                       <button
                         type="button"
-                        onClick={() => { setActionError(null); setEndpointEditTarget(selectedEndpoint) }}
-                        disabled={savingResource}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-[#d9dce5] px-3 py-2 text-sm font-medium text-[#374151] transition hover:bg-[#f4f5f8] disabled:opacity-40"
+                        onClick={clearDrafts}
+                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
                       >
-                        <Pencil className="h-4 w-4" /> Edit
+                        Hủy
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteEndpoint(selectedEndpoint)}
-                        disabled={savingResource}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 px-3 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-50 disabled:opacity-40"
-                      >
-                        <Trash2 className="h-4 w-4" /> Remove
-                      </button>
-                    </div>
+                    )}
                   </div>
-                ) : <>
-                <div className="flex items-center justify-between border-b border-[#e2e3e8] p-4">
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-[#747b88]">Endpoints</p>
-                    <p className="mt-1 text-xs text-[#747b88]">{endpoints.length} endpoints</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActionError(null)
-                      setEndpointDraft(null)
-                      setEndpointPlacementMode(true)
-                    }}
-                    disabled={endpointPlacementMode}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
-                  >
-                    <Plus className="h-4 w-4" /> {endpointPlacementMode ? 'Drag on map' : 'Create'}
-                  </button>
                 </div>
-                {endpointPlacementMode && (
-                  <p className="border-b border-[#e2e3e8] bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
-                    Drag from the endpoint position toward the direction the robot should face.
+
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-slate-500 uppercase">
+                    Danh sách điểm ({endpoints.length})
                   </p>
-                )}
-                <label className="block border-b border-[#e2e3e8] px-4 py-3 text-xs text-[#596174]">
-                  Filter by endpoint group
-                  <select
-                    value={endpointGroupFilterId}
-                    onChange={(event) => setEndpointGroupFilterId(event.target.value)}
-                    className="mt-1.5 h-9 w-full rounded-md border border-[#dfe1e7] bg-white px-3 text-sm text-[#303640] outline-none focus:border-primary"
-                  >
-                    <option value="">All groups</option>
-                    {endpointGroups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-                  </select>
-                </label>
-                {endpointsLoading ? (
-                  <p className="py-8 text-center text-sm text-[#747b88]">Loading endpoints...</p>
-                ) : endpointsError ? (
-                  <p className="m-4 rounded-md bg-rose-50 p-3 text-sm text-rose-700">{endpointsError}</p>
-                ) : filteredEndpoints.length === 0 ? (
-                  <p className="px-4 py-8 text-center text-sm text-[#747b88]">
-                    {endpoints.length === 0 ? 'No endpoints are assigned to this map.' : 'No endpoints in this group.'}
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[#e2e3e8]">
-                    {filteredEndpoints.map((endpoint) => {
-                      const groups = endpointGroupsFor(endpoint.id)
-                      return (
-                        <div
-                          key={endpoint.id}
-                          className={`flex items-center gap-2 px-3 py-2 ${selectedEndpointId === endpoint.id ? 'bg-[#eeeef5]' : 'bg-[#f7f7fa]'}`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => selectEndpoint(endpoint.id)}
-                            className="flex min-w-0 flex-1 items-center gap-3 py-1 text-left transition hover:bg-[#f2f2f6]"
-                          >
-                            <MapPin className="h-4 w-4 shrink-0 text-emerald-500" />
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-medium text-[#424650]">{endpoint.name}</p>
-                              <p className="truncate text-xs text-[#69717e]">{endpoint.endpointType} · X {endpoint.positionX.toFixed(2)}, Y {endpoint.positionY.toFixed(2)}</p>
-                              <p className="mt-1 truncate text-[11px] text-[#747b88]">
-                                {groups.length > 0 ? groups.map((group) => group.name).join(', ') : 'Ungrouped endpoint'}
-                              </p>
-                            </div>
-                            <StatusBadge active={endpoint.isActive} />
-                          </button>
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              title="Edit endpoint"
-                              aria-label={`Edit endpoint ${endpoint.name}`}
-                              onClick={() => { setActionError(null); setEndpointEditTarget(endpoint) }}
-                              disabled={savingResource}
-                              className="rounded p-2 text-[#69717e] hover:bg-white hover:text-primary disabled:opacity-40"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              title="Remove endpoint"
-                              aria-label={`Remove endpoint ${endpoint.name}`}
-                              onClick={() => void handleDeleteEndpoint(endpoint)}
-                              disabled={savingResource}
-                              className="rounded p-2 text-[#69717e] hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                  {endpoints.map((ep) => {
+                    const badgeClass =
+                      ep.endpointType === 'CHARGER'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : ep.endpointType === 'PARK'
+                          ? 'bg-blue-50 text-[#075ed3]'
+                          : 'bg-slate-100 text-slate-700'
+                    return (
+                      <div
+                        key={ep.id}
+                        onMouseEnter={() => setHighlightedEndpointId(ep.id)}
+                        onMouseLeave={() => setHighlightedEndpointId(null)}
+                        className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs transition hover:border-slate-300 hover:bg-slate-50"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-slate-900">{ep.name}</div>
+                          <div className="mt-0.5 flex items-center gap-1.5">
+                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${badgeClass}`}>
+                              {ENDPOINT_TYPE_LABELS[ep.endpointType] ?? ep.endpointType}
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              ({ep.positionX.toFixed(1)}, {ep.positionY.toFixed(1)})
+                            </span>
                           </div>
                         </div>
-                      )
-                    })}
-                  </div>
-                )}
-                </>}
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            title="Sửa điểm"
+                            onClick={() => startEditEndpoint(ep)}
+                            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-primary"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Xóa điểm"
+                            onClick={() => void handleDeleteEndpoint(ep)}
+                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
             )}
 
-            {activeTab === 'zone' && (
-              <div>
-                {actionError && <p className="m-3 rounded-md bg-rose-50 p-2.5 text-sm text-rose-700">{actionError}</p>}
-                <div className="flex items-center justify-between gap-3 border-b border-[#e2e3e8] p-4">
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-[#747b88]">Zones</p>
-                    <p className="mt-1 text-xs text-[#747b88]">{zones.length} zones</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActionError(null)
-                      if (drawZoneMode) setDrawZoneMode(false)
-                      else { setZoneDraft(null); setDrawZoneMode(true) }
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition ${drawZoneMode ? 'bg-primary text-primary-foreground' : 'bg-[#f1f2f5] text-[#515866] hover:bg-[#e7e8ed]'}`}
-                  >
-                    <SquareDashed className="h-4 w-4" /> {drawZoneMode ? 'Drawing...' : 'Draw Zone'}
-                  </button>
-                </div>
-                <label className="block border-b border-[#e2e3e8] px-4 py-3 text-xs text-[#596174]">
-                  Filter by zone type
-                  <select
-                    value={zoneTypeFilter}
-                    onChange={(event) => setZoneTypeFilter(event.target.value)}
-                    className="mt-1.5 h-9 w-full rounded-md border border-[#dfe1e7] bg-white px-3 text-sm text-[#303640] outline-none focus:border-primary"
-                  >
-                    <option value="">All types</option>
-                    {zoneTypes.map((type) => <option key={type} value={type}>{zoneDisplayName(type)}</option>)}
-                  </select>
-                </label>
-                {zonesLoading ? (
-                  <p className="py-8 text-center text-sm text-[#747b88]">Loading zones...</p>
-                ) : zonesError ? (
-                  <p className="m-4 rounded-md bg-rose-50 p-3 text-sm text-rose-700">{zonesError}</p>
-                ) : filteredZones.length === 0 ? (
-                  <p className="px-4 py-8 text-center text-sm text-[#747b88]">
-                    {zones.length === 0 ? 'No zones are assigned to this map.' : 'No zones match this type.'}
+            {panelTab === 'zones' && (
+              <div className="space-y-4">
+                <div className="space-y-2.5 rounded-xl border border-slate-200 p-3">
+                  <p className="text-xs font-semibold text-slate-800">
+                    {editingZoneId
+                      ? 'Chỉnh sửa vùng'
+                      : 'Vẽ vùng mới (Nhấn giữ & kéo trên bản đồ)'}
                   </p>
-                ) : (
-                  <div className="divide-y divide-[#e2e3e8]">
-                    {filteredZones.map((zone) => {
-                      const index = zones.indexOf(zone) + 1
-                      return (
-                        <div
-                          key={zone.id}
-                          className={`flex items-center gap-2 px-3 py-2 ${selectedZoneId === zone.id ? 'bg-[#eeeef5]' : 'bg-[#f7f7fa]'}`}
-                        >
+                  <select
+                    value={zoneType}
+                    onChange={(e) => setZoneType(e.target.value as typeof zoneType)}
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="KEEP_OUT">{ZONE_TYPE_LABELS.KEEP_OUT}</option>
+                    <option value="SPEED_LIMIT">{ZONE_TYPE_LABELS.SPEED_LIMIT}</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={zoneName}
+                    onChange={(e) => setZoneName(e.target.value)}
+                    placeholder="Tên vùng"
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                  />
+                  {zoneType === 'SPEED_LIMIT' && (
+                    <div className="space-y-1.5">
+                      <input
+                        type="number"
+                        step="0.05"
+                        value={zoneMaxSpeed}
+                        onChange={(e) => setZoneMaxSpeed(Number(e.target.value))}
+                        placeholder="Tốc độ tối đa (m/s)"
+                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                      />
+                      <div className="flex gap-1.5 text-[11px]">
+                        {[0.15, 0.25, 0.4].map((v) => (
                           <button
+                            key={v}
                             type="button"
-                            onClick={() => setSelectedZoneId(zone.id)}
-                            className="flex min-w-0 flex-1 items-center gap-3 py-1 text-left transition hover:bg-[#f2f2f6]"
+                            onClick={() => setZoneMaxSpeed(v)}
+                            className={`rounded border px-2 py-0.5 ${
+                              zoneMaxSpeed === v
+                                ? 'border-amber-500 bg-amber-50 font-semibold text-amber-800'
+                                : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                            }`}
                           >
-                            <SquareDashed className="h-4 w-4 shrink-0 text-[#747b88]" />
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-medium text-[#424650]">Z-{String(index).padStart(3, '0')}</p>
-                              <p className="truncate text-xs text-[#69717e]">
-                                {zone.zoneType === 'SPEED_LIMIT' ? `${zoneDisplayName(zone.zoneType)} · ${zone.maxSpeed.toFixed(2)} m/s` : zoneDisplayName(zone.zoneType)}
-                              </p>
-                            </div>
-                            <span className="text-right text-[10px] text-[#69717e]">{zone.zoneType.replace('_', ' ')}</span>
+                            {v} m/s
                           </button>
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              title="Edit zone"
-                              aria-label={`Edit zone ${zone.zoneType}`}
-                              onClick={() => { setActionError(null); setZoneEditTarget(zone) }}
-                              disabled={savingResource}
-                              className="rounded p-2 text-[#69717e] hover:bg-white hover:text-primary disabled:opacity-40"
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={savingZone || !zoneCorner1 || !zoneCorner2}
+                      onClick={handleSaveZone}
+                      className="flex-1 rounded-lg bg-primary py-2 text-xs font-medium text-white hover:bg-primary/90 disabled:opacity-50"
+                    >
+                      {savingZone ? 'Đang lưu...' : editingZoneId ? 'Cập nhật vùng' : 'Lưu vùng'}
+                    </button>
+                    {(zoneCorner1 && zoneCorner2) || editingZoneId ? (
+                      <button
+                        type="button"
+                        onClick={clearDrafts}
+                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        Hủy
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  {zones.map((z) => {
+                    const isKeepout = z.zoneType === 'KEEP_OUT' || z.zoneType === 'KEEPOUT'
+                    return (
+                      <div
+                        key={z.id}
+                        onMouseEnter={() => setHighlightedZoneId(z.id)}
+                        onMouseLeave={() => setHighlightedZoneId(null)}
+                        className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs transition hover:border-slate-300 hover:bg-slate-50"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-slate-900">{z.name}</div>
+                          <div className="mt-0.5 flex items-center gap-1.5">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                isKeepout
+                                  ? 'bg-rose-50 text-rose-700'
+                                  : 'bg-amber-50 text-amber-700'
+                              }`}
                             >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              title="Remove zone"
-                              aria-label={`Remove zone ${zone.zoneType}`}
-                              onClick={() => void handleDeleteZone(zone)}
-                              disabled={savingResource}
-                              className="rounded p-2 text-[#69717e] hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                              {ZONE_TYPE_LABELS[z.zoneType] ?? z.zoneType}
+                            </span>
+                            {!isKeepout && (
+                              <span className="text-[10px] text-slate-500">{z.maxSpeed} m/s</span>
+                            )}
                           </div>
                         </div>
-                      )
-                    })}
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            title="Sửa vùng"
+                            onClick={() => startEditZone(z)}
+                            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-primary"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Xóa vùng"
+                            onClick={() => void mapAdminApi.deleteZone(z.id).then(loadAll)}
+                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {panelTab === 'shelves' && (
+              <div className="space-y-3">
+                <div className="space-y-2.5 rounded-xl border border-slate-200 p-3 text-xs">
+                  <p className="font-semibold text-slate-800">Gắn vị trí kệ lên bản đồ</p>
+                  <select
+                    value={selectedShelfId}
+                    onChange={(e) => setSelectedShelfId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  >
+                    {(readiness?.shelves?.length ?? 0) === 0 ? (
+                      <option value="">Chưa có kệ nào trên tầng này</option>
+                    ) : (
+                      readiness?.shelves?.map((s) => (
+                        <option key={s.shelfId} value={s.shelfId}>
+                          {s.aisleName} — {s.shelfName} {s.anchored ? '(Đã gắn)' : '(Chưa gắn)'}
+                        </option>
+                      ))
+                    )}
+                  </select>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-slate-600">Điểm đầu</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPickingAnchorSlot((cur) => (cur === 'start' ? null : 'start'))
+                        }
+                        className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                          pickingAnchorSlot === 'start'
+                            ? 'bg-teal-600 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {pickingAnchorSlot === 'start' ? 'Đang chọn trên map...' : 'Chọn trên bản đồ'}
+                      </button>
+                    </div>
+                    <select
+                      value={startEndpointId}
+                      onChange={(e) => setStartEndpointId(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                    >
+                      {[...endpoints]
+                        .sort((a, b) =>
+                          a.endpointType === 'WAYPOINT' && b.endpointType !== 'WAYPOINT' ? -1 : 1,
+                        )
+                        .map((ep) => (
+                          <option key={ep.id} value={ep.id}>
+                            {ep.name} ({ENDPOINT_TYPE_LABELS[ep.endpointType] ?? ep.endpointType})
+                          </option>
+                        ))}
+                    </select>
                   </div>
-                )}
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-slate-600">Điểm cuối</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPickingAnchorSlot((cur) => (cur === 'end' ? null : 'end'))
+                        }
+                        className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                          pickingAnchorSlot === 'end'
+                            ? 'bg-teal-600 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {pickingAnchorSlot === 'end' ? 'Đang chọn trên map...' : 'Chọn trên bản đồ'}
+                      </button>
+                    </div>
+                    <select
+                      value={endEndpointId}
+                      onChange={(e) => setEndEndpointId(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                    >
+                      {[...endpoints]
+                        .sort((a, b) =>
+                          a.endpointType === 'WAYPOINT' && b.endpointType !== 'WAYPOINT' ? -1 : 1,
+                        )
+                        .map((ep) => (
+                          <option key={ep.id} value={ep.id}>
+                            {ep.name} ({ENDPOINT_TYPE_LABELS[ep.endpointType] ?? ep.endpointType})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={savingAnchor || !selectedShelfId || endpoints.length === 0}
+                    onClick={handleSaveAnchor}
+                    className="w-full rounded-lg bg-primary py-2 font-medium text-white hover:bg-primary/90 disabled:opacity-50"
+                  >
+                    {savingAnchor ? 'Đang lưu...' : 'Gắn / Cập nhật vị trí kệ'}
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 text-xs">
+                  {anchors.map((a) => {
+                    const shelfName =
+                      a.shelfName ??
+                      readiness?.shelves?.find((s) => s.shelfId === a.shelfId)?.shelfName ??
+                      a.shelfId
+                    const startName =
+                      a.startEndpointName ??
+                      endpoints.find((e) => e.id === a.startEndpointId)?.name ??
+                      '—'
+                    const endName =
+                      a.endEndpointName ??
+                      endpoints.find((e) => e.id === a.endEndpointId)?.name ??
+                      '—'
+                    return (
+                      <div
+                        key={a.id}
+                        onMouseEnter={() => setHighlightedShelfId(a.shelfId)}
+                        onMouseLeave={() => setHighlightedShelfId(null)}
+                        className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 transition hover:border-slate-300 hover:bg-slate-50"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-slate-800">{shelfName}</div>
+                          <div className="truncate text-[11px] text-slate-500">
+                            {startName} ↔ {endName}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            title="Sửa gắn kệ"
+                            onClick={() => startEditAnchor(a)}
+                            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-primary"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Gỡ khỏi bản đồ"
+                            onClick={() =>
+                              void mapAdminApi.deleteShelfAnchor(mapId, a.shelfId).then(loadAll)
+                            }
+                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
             )}
           </div>
-        </aside>
-      </div>
-
-      {endpointDraft && (
-        <CreateEndpointDialog
-          position={endpointDraft}
-          onClose={() => setEndpointDraft(null)}
-          onSubmit={handleCreateEndpoint}
-          saving={savingResource}
-          error={actionError}
-        />
-      )}
-      {endpointEditTarget && (
-        <CreateEndpointDialog
-          endpoint={endpointEditTarget}
-          onClose={() => setEndpointEditTarget(null)}
-          onSubmit={(input) => void handleUpdateEndpoint(endpointEditTarget, input)}
-          saving={savingResource}
-          error={actionError}
-        />
-      )}
-      {zoneDraft && (
-        <CreateZoneDialog
-          bounds={zoneDraft}
-          onClose={() => setZoneDraft(null)}
-          onSubmit={handleCreateZone}
-          saving={savingResource}
-          error={actionError}
-        />
-      )}
-      {zoneEditTarget && (
-        <CreateZoneDialog
-          bounds={zoneEditTarget}
-          zone={zoneEditTarget}
-          onClose={() => setZoneEditTarget(null)}
-          onSubmit={(input) => void handleUpdateZone(zoneEditTarget, input)}
-          saving={savingResource}
-          error={actionError}
-        />
-      )}
-    </div>
-  )
-}
-
-function TabButton({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean
-  onClick: () => void
-  children: string
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
-      className={`relative h-8 rounded-md px-3 text-sm font-semibold transition ${active ? 'bg-primary/15 text-primary' : 'text-[#475569] hover:bg-white hover:text-[#20232a]'}`}
-    >
-      {children}
-      {active && <span className="absolute inset-x-3 -bottom-[9px] h-0.5 bg-primary" />}
-    </button>
-  )
-}
-
-function DetailField({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="py-3">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-[#747b88]">{label}</p>
-      <p className={`mt-1 break-words text-sm text-[#414856] ${mono ? 'font-mono text-xs' : ''}`}>{value}</p>
-    </div>
-  )
-}
-
-function StatusBadge({ active }: { active: boolean }) {
-  return (
-    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[10px] font-medium ${active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${active ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-      {active ? 'Active' : 'Inactive'}
-    </span>
-  )
-}
-
-const zoneTypes = ['KEEP_OUT', 'SPEED_LIMIT', 'NO_STOP'] as const
-
-function zoneDisplayName(zoneType: string) {
-  switch (zoneType) {
-    case 'KEEP_OUT': return 'Keep-out Zone'
-    case 'SPEED_LIMIT': return 'Speed Zone'
-    case 'NO_STOP': return 'No-stop Zone'
-    default: return zoneType
-  }
-}
-
-function orientedGeometryForBounds(
-  minX: number,
-  minY: number,
-  maxX: number,
-  maxY: number,
-  rotationAngle: number,
-) {
-  const boxWidth = maxX - minX
-  const boxHeight = maxY - minY
-  const cosine = Math.abs(Math.cos(rotationAngle))
-  const sine = Math.abs(Math.sin(rotationAngle))
-  const determinant = cosine * cosine - sine * sine
-
-  if (Math.abs(determinant) < 1e-6) {
-    return { width: boxWidth, height: boxHeight, rotationAngle: 0 }
-  }
-
-  const width = (boxWidth * cosine - boxHeight * sine) / determinant
-  const height = (boxHeight * cosine - boxWidth * sine) / determinant
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-    return { width: boxWidth, height: boxHeight, rotationAngle: 0 }
-  }
-
-  return { width, height, rotationAngle }
-}
-
-type EndpointCreateInput = { name: string; endpointType: 'WAYPOINT' | 'CHARGER' | 'PARK'; positionX: number; positionY: number; theta: number }
-type ZoneCreateInput = {
-  name: string
-  zoneType: 'KEEP_OUT' | 'SPEED_LIMIT' | 'NO_STOP'
-  maxSpeed: number
-  minX: number
-  minY: number
-  maxX: number
-  maxY: number
-  width: number
-  height: number
-  rotationAngle: number
-}
-type ZoneWriteInput = Omit<ZoneCreateInput, 'width' | 'height' | 'rotationAngle'> & {
-  width?: number | null
-  height?: number | null
-  rotationAngle?: number
-}
-
-function DialogFrame({
-  title,
-  error,
-  saving,
-  onClose,
-  onSubmit,
-  children,
-}: {
-  title: string
-  error: string | null
-  saving: boolean
-  onClose: () => void
-  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void
-  children: React.ReactNode
-}) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget && !saving) onClose()
-    }}>
-      <form onSubmit={onSubmit} className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-[#20232a]">{title}</h2>
-          <button type="button" onClick={onClose} disabled={saving} className="text-sm text-[#747b88] hover:text-[#20232a]">Close</button>
         </div>
-        <div className="space-y-3">{children}</div>
-        {error && <p className="mt-3 rounded-md bg-rose-50 p-2.5 text-sm text-rose-700">{error}</p>}
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={saving} className="rounded-md border border-[#dfe1e7] px-3 py-2 text-sm text-[#515866] disabled:opacity-50">Cancel</button>
-          <button type="submit" disabled={saving} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
-            {saving ? 'Saving...' : 'Save'}
-          </button>
-        </div>
-      </form>
+      </div>
     </div>
   )
 }
-
-function FormField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block text-xs font-medium text-[#596174]">
-      {label}
-      {children}
-    </label>
-  )
-}
-
-const inputClass = 'mt-1.5 h-10 w-full rounded-md border border-[#dfe1e7] bg-white px-3 text-sm text-[#303640] outline-none focus:border-primary'
-
-function CreateEndpointDialog({
-  position,
-  endpoint,
-  onClose,
-  onSubmit,
-  saving,
-  error,
-}: {
-  position?: OccupancyEndpointPlacement
-  endpoint?: SavedMapEndpoint
-  onClose: () => void
-  onSubmit: (input: EndpointCreateInput) => void
-  saving: boolean
-  error: string | null
-}) {
-  return (
-    <DialogFrame
-      title={endpoint ? 'Edit endpoint' : 'Create endpoint'}
-      error={error}
-      saving={saving}
-      onClose={onClose}
-      onSubmit={(event) => {
-        event.preventDefault()
-        const data = new FormData(event.currentTarget)
-        onSubmit({
-          name: String(data.get('name') ?? '').trim(),
-          endpointType: String(data.get('endpointType')) as EndpointCreateInput['endpointType'],
-          positionX: Number(data.get('positionX')),
-          positionY: Number(data.get('positionY')),
-          theta: Number(data.get('theta')),
-        })
-      }}
-    >
-      <FormField label="Name"><input name="name" required autoFocus className={inputClass} placeholder="EP-101" defaultValue={endpoint?.name ?? ''} /></FormField>
-      <FormField label="Endpoint type">
-        <select name="endpointType" className={inputClass} defaultValue={endpoint?.endpointType ?? 'WAYPOINT'}>
-          <option value="WAYPOINT">Waypoint</option>
-          <option value="CHARGER">Charger</option>
-          <option value="PARK">Park</option>
-        </select>
-      </FormField>
-      <div className="grid grid-cols-3 gap-2">
-        <FormField label="Position X"><input name="positionX" type="number" step="any" required className={inputClass} defaultValue={(endpoint?.positionX ?? position?.positionX ?? 0).toFixed(3)} /></FormField>
-        <FormField label="Position Y"><input name="positionY" type="number" step="any" required className={inputClass} defaultValue={(endpoint?.positionY ?? position?.positionY ?? 0).toFixed(3)} /></FormField>
-        <FormField label="Direction">
-          <input
-            name="theta"
-            type="number"
-            step="any"
-            required
-            readOnly={!endpoint}
-            className={`${inputClass} ${endpoint ? '' : 'cursor-not-allowed bg-[#f5f6f8] text-[#687386]'}`}
-            defaultValue={String(endpoint?.theta ?? position?.theta ?? 0)}
-            title={endpoint ? 'Direction in radians' : 'Direction selected on the map, in radians'}
-          />
-        </FormField>
-      </div>
-      {!endpoint && (
-        <p className="text-xs text-[#687386]">
-          Direction was calculated from the arrow drawn on the map ({(((position?.theta ?? 0) * 180) / Math.PI).toFixed(1)}°).
-        </p>
-      )}
-    </DialogFrame>
-  )
-}
-
-function CreateZoneDialog({
-  bounds,
-  zone,
-  onClose,
-  onSubmit,
-  saving,
-  error,
-}: {
-  bounds: Pick<OccupancyZoneBounds, 'minX' | 'minY' | 'maxX' | 'maxY'> & {
-    width?: number | null
-    height?: number | null
-    rotationAngle?: number
-  }
-  zone?: SavedMapZone
-  onClose: () => void
-  onSubmit: (input: ZoneWriteInput) => void
-  saving: boolean
-  error: string | null
-}) {
-  const [zoneType, setZoneType] = useState<ZoneCreateInput['zoneType']>(
-    (zone?.zoneType as ZoneCreateInput['zoneType'] | undefined) ?? 'KEEP_OUT',
-  )
-  return (
-    <DialogFrame
-      title={zone ? 'Edit zone' : 'Create zone'}
-      error={error}
-      saving={saving}
-      onClose={onClose}
-      onSubmit={(event) => {
-        event.preventDefault()
-        const data = new FormData(event.currentTarget)
-        const minX = Number(data.get('minX'))
-        const minY = Number(data.get('minY'))
-        const maxX = Number(data.get('maxX'))
-        const maxY = Number(data.get('maxY'))
-        const geometry = zone?.width != null && zone.height != null
-          ? orientedGeometryForBounds(minX, minY, maxX, maxY, zone.rotationAngle ?? 0)
-          : zone
-            ? {}
-            : {
-                width: bounds.width,
-                height: bounds.height,
-                rotationAngle: bounds.rotationAngle,
-              }
-        onSubmit({
-          name: String(data.get('name')).trim(),
-          zoneType,
-          maxSpeed: zoneType === 'SPEED_LIMIT' ? Number(data.get('maxSpeed')) : 0,
-          minX,
-          minY,
-          maxX,
-          maxY,
-          ...geometry,
-        })
-      }}
-    >
-      <FormField label="Zone name"><input name="name" required autoFocus className={inputClass} placeholder="Reading area" defaultValue={zone?.name ?? ''} /></FormField>
-      <FormField label="Zone type">
-        <select value={zoneType} onChange={(event) => setZoneType(event.target.value as ZoneCreateInput['zoneType'])} className={inputClass}>
-          {zoneTypes.map((type) => <option key={type} value={type}>{zoneDisplayName(type)}</option>)}
-        </select>
-      </FormField>
-      {zoneType === 'SPEED_LIMIT' && <FormField label="Maximum speed (m/s)"><input name="maxSpeed" type="number" min="0.01" step="any" required className={inputClass} defaultValue={String(zone?.maxSpeed || 0.5)} /></FormField>}
-      <div className="grid grid-cols-2 gap-2">
-        <FormField label="Min X"><input name="minX" type="number" step="any" required className={inputClass} defaultValue={String(zone?.minX ?? bounds.minX)} /></FormField>
-        <FormField label="Min Y"><input name="minY" type="number" step="any" required className={inputClass} defaultValue={String(zone?.minY ?? bounds.minY)} /></FormField>
-        <FormField label="Max X"><input name="maxX" type="number" step="any" required className={inputClass} defaultValue={String(zone?.maxX ?? bounds.maxX)} /></FormField>
-        <FormField label="Max Y"><input name="maxY" type="number" step="any" required className={inputClass} defaultValue={String(zone?.maxY ?? bounds.maxY)} /></FormField>
-      </div>
-    </DialogFrame>
-  )
-}
-
-export default RobotMapDetail

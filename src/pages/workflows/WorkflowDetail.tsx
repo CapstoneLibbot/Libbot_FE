@@ -457,7 +457,7 @@ function WorkflowDetail() {
                       value={workflowInfoDraft.status}
                       onChange={(event) => setWorkflowInfoDraft((current) =>
                         current
-                          ? { ...current, status: Number(event.target.value) as WorkflowStatus }
+                          ? { ...current, status: event.target.value as WorkflowStatus }
                           : current,
                       )}
                       className="h-9 rounded-md border border-[#d7d9e2] bg-white px-3 text-sm text-[#17181c] outline-none focus:border-primary"
@@ -591,7 +591,7 @@ function WorkflowDetail() {
             {showStepPalette && (
               <div className="min-h-[400px] min-w-0 overflow-hidden xl:min-h-0">
                 <WorkflowStepPalette
-                  allowedStepTypes={['MOVE', 'WAIT', 'NOTIFY']}
+                  allowedStepTypes={['MOVE', 'WAIT', 'NOTIFY', 'END']}
                   onAddStep={handleAddStep}
                 />
               </div>
@@ -616,6 +616,7 @@ function WorkflowDetail() {
               <WorkflowStepInspector
                 workflowType={workflow.code ?? workflow.type}
                 isStructureLocked={isStructureLocked}
+                allowMoveTargetModeSelection={isGeneralWorkflow}
                 node={inspectorNode}
                 allStepIds={draftStudio.nodes.map((node) => node.stepId)}
                 stepEditOnly

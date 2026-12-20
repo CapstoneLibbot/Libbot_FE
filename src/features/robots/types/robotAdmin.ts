@@ -84,3 +84,38 @@ export interface RobotSessionSnapshot {
   batteryPct: number | null
   lastSeenAtUtc: string | null
 }
+
+export interface FloorOption {
+  id: string
+  floorNumber: number
+  name: string
+  status?: string
+}
+
+export interface FloorMapSummary {
+  id: string
+  floorId: string
+  name: string
+  status: 'DRAFT' | 'READY' | 'ARCHIVED' | string
+  sourceRobotId?: string | null
+  resolution?: number | null
+  width?: number | null
+  height?: number | null
+  createdAt?: string | null
+}
+
+export interface MapReadinessSummary {
+  mapId: string
+  status: string
+  canActivate: boolean
+  chargerCount: number
+  parkCount: number
+  assignedRobotsCount?: number
+  unanchoredShelvesCount?: number
+  shelves: {
+    shelfId: string
+    shelfName: string
+    aisleName: string
+    anchored: boolean
+  }[]
+}

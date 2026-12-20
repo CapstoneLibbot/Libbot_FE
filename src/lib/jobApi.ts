@@ -1,4 +1,5 @@
 import { authenticatedFetch } from '@/services/http/authTokens'
+import { unwrapBaseResponse } from '@/services/http/unwrapBaseResponse'
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '')
   .replace(/\/$/, '')
@@ -117,7 +118,7 @@ export type RobotRuntime = {
 export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await authenticatedFetch(`${API_BASE_URL}${path}`, { signal })
   if (!response.ok) throw new Error(`Backend returned HTTP ${response.status}`)
-  return response.json() as Promise<T>
+  return unwrapBaseResponse<T>(await response.json())
 }
 
 export async function apiPost<T>(path: string, body: unknown = {}): Promise<T> {
@@ -143,5 +144,5 @@ export async function apiPost<T>(path: string, body: unknown = {}): Promise<T> {
         : `Backend returned HTTP ${response.status}`
     throw new Error(message)
   }
-  return payload as T
+  return unwrapBaseResponse<T>(payload)
 }

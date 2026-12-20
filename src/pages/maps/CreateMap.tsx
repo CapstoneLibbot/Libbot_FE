@@ -1,590 +1,477 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
-import { authenticatedFetch } from '@/services/http/authTokens'
-import { formatProjectTime } from '@/lib/dateTime'
-import {
-  AlertCircle,
-  ArrowDown,
   ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  Bot,
+  Camera,
   CheckCircle2,
-  Gauge,
-  Map as MapIcon,
-  Power,
-  RotateCcw,
-  RotateCw,
-  Save,
-  ShieldCheck,
-  Square,
+  Gamepad2,
+  Loader2,
+  OctagonAlert,
+  Play,
+  Trash2,
 } from 'lucide-react'
-import { Link } from 'react-router'
+import { mapAdminApi } from '@/features/maps/api/mapAdminApi'
+import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
+import { signalRClient } from '@/features/maps/services/signalRClient'
+import RealtimeCamera from '@/features/maps/components/RealtimeCamera'
+import { MapVectorOverlay } from '@/features/maps/components/MapVectorOverlay'
+import type { FloorOption, RobotSummaryRecord } from '@/features/robots/types/robotAdmin'
 
-import LiveOccupancyMap from '../../features/maps/components/LiveOccupancyMap'
-import RealtimeCamera from '../../features/maps/components/RealtimeCamera'
-import { signalRClient } from '../../features/maps/services/signalRClient'
-import type { LiveOccupancyGrid, Pose2D, RobotRuntime } from '../../features/maps/types/runtime'
-import { robotAdminApi } from '../../features/robots/api/robotAdminApi'
-import type { RobotSessionSnapshot, RobotSummaryRecord } from '../../features/robots/types/robotAdmin'
-
-type FloorOption = {
-  id: string
-  name: string
-  floorNumber?: number
+interface LiveSlamGrid {
+  width: number
+  height: number
+  resolution: number
+  origin?: { x: number; y: number; yaw?: number }
+  data: number[]
 }
 
-const HELD_KEYS = new Set(['w', 's', 'a', 'd', 'q', 'e'])
+export default function CreateMap() {
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const initialFloorId = searchParams.get('floorId') ?? ''
+  const initialMapId = searchParams.get('mapId') ?? ''
 
-function messageOf(error: unknown) {
-  return error instanceof Error
-    ? error.message
-    : 'Không thể thực hiện yêu cầu.'
-}
-
-function CreateMap() {
   const [floors, setFloors] = useState<FloorOption[]>([])
-  const [selectedFloorId, setSelectedFloorId] = useState('')
   const [robots, setRobots] = useState<RobotSummaryRecord[]>([])
+  const [selectedFloorId, setSelectedFloorId] = useState(initialFloorId)
   const [selectedRobotId, setSelectedRobotId] = useState('')
-  const [session, setSession] = useState<RobotSessionSnapshot | null>(null)
-  const [mapPose, setMapPose] = useState<Pose2D | undefined>(undefined)
-  const [grid, setGrid] = useState<LiveOccupancyGrid | null>(null)
-  const [speed, setSpeed] = useState(0.2)
-  const [mapName, setMapName] = useState('Bản đồ LibBot')
-  const [activeDraftMapId, setActiveDraftMapId] = useState<string | null>(null)
-  const [notice, setNotice] = useState('')
-  const [noticeTone, setNoticeTone] = useState<'info' | 'success' | 'error'>('info')
-  const [busy, setBusy] = useState(false)
+  const [mapName, setMapName] = useState('')
+  const [draftMapId, setDraftMapId] = useState(initialMapId)
 
-  const held = useRef(new Set<string>())
-  const selectedRobotIdRef = useRef('')
-  selectedRobotIdRef.current = selectedRobotId
+  const [scanning, setScanning] = useState(false)
+  const [finishing, setFinishing] = useState(false)
+  const [showCamera, setShowCamera] = useState(false)
+  const [showDrive, setShowDrive] = useState(true)
+  const [error, setError] = useState('')
 
-  const showNotice = useCallback(
-    (message: string, tone: 'info' | 'success' | 'error' = 'info') => {
-      setNotice(message)
-      setNoticeTone(tone)
-    },
-    [],
-  )
+  const [grid, setGrid] = useState<LiveSlamGrid | null>(null)
+  const [robotPose, setRobotPose] = useState<{ x: number; y: number; yaw: number } | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
-  const loadInitialData = useCallback(async () => {
+  const loadInitial = useCallback(async () => {
     try {
-      const [floorsRes, activeRobots] = await Promise.all([
-        authenticatedFetch('/api/floors').then(async (r) => {
-          if (!r.ok) return []
-          return (await r.json()) as FloorOption[]
-        }).catch(() => []),
-        robotAdminApi.listRobots({ provisioningState: 'ACTIVE' }).catch(() => []),
+      const [floorList, robotList] = await Promise.all([
+        mapAdminApi.listFloors(),
+        robotAdminApi.listRobots({ provisioningState: 'ACTIVE', connectionState: 'ONLINE' }),
       ])
-      setFloors(floorsRes)
-      if (!selectedFloorId && floorsRes.length > 0) {
-        setSelectedFloorId(floorsRes[0].id)
+      setFloors(floorList)
+      const onlineRobots = Array.isArray(robotList) ? robotList : []
+      setRobots(onlineRobots)
+      if (!selectedFloorId && floorList.length > 0) setSelectedFloorId(floorList[0].id)
+      if (onlineRobots.length > 0) setSelectedRobotId(onlineRobots[0].id)
+      if (initialMapId) {
+        const existing = await mapAdminApi.getMap(initialMapId)
+        setMapName(existing.name)
+        setSelectedFloorId(existing.floorId)
       }
-      setRobots(activeRobots)
-      if (!selectedRobotId && activeRobots.length > 0) {
-        const preferred = activeRobots.find((r) => r.connection_state === 'ONLINE') ?? activeRobots[0]
-        setSelectedRobotId(preferred.id)
-      }
-    } catch (error) {
-      showNotice(messageOf(error), 'error')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu khởi tạo.')
     }
-  }, [selectedFloorId, selectedRobotId, showNotice])
+  }, [initialMapId, selectedFloorId])
 
   useEffect(() => {
-    void loadInitialData()
-  }, [loadInitialData])
+    void loadInitial()
+  }, [loadInitial])
+
+  // SignalR live SLAM grid & telemetry
+  useEffect(() => {
+    if (!selectedRobotId) return
+    void signalRClient.subscribeRobot(selectedRobotId)
+
+    const offMap = signalRClient.subscribe<Record<string, unknown>>('RobotMapUpdated', (payload) => {
+      const w = Number(payload.width ?? 0)
+      const h = Number(payload.height ?? 0)
+      const data = Array.isArray(payload.data) ? (payload.data as number[]) : []
+      if (w > 0 && h > 0 && data.length > 0) {
+        const originObj = payload.origin as LiveSlamGrid['origin'] | undefined
+        const ox = typeof payload.originX === 'number' ? payload.originX : originObj?.x ?? 0
+        const oy = typeof payload.originY === 'number' ? payload.originY : originObj?.y ?? 0
+        const oyaw = typeof payload.originYaw === 'number' ? payload.originYaw : originObj?.yaw ?? 0
+        setGrid({
+          width: w,
+          height: h,
+          resolution: Number(payload.resolution ?? 0.05),
+          origin: { x: ox, y: oy, yaw: oyaw },
+          data,
+        })
+      }
+    })
+
+    const offTel = signalRClient.subscribe<Record<string, unknown>>(
+      'RobotTelemetryUpdated',
+      (payload) => {
+        if (payload.robotId && payload.robotId !== selectedRobotId) return
+        const pose = payload.pose as { x?: number; y?: number; yaw?: number } | undefined
+        if (pose && typeof pose.x === 'number' && typeof pose.y === 'number') {
+          setRobotPose({ x: pose.x, y: pose.y, yaw: Number(pose.yaw ?? 0) })
+        }
+      },
+    )
+
+    return () => {
+      offMap()
+      offTel()
+      void signalRClient.unsubscribeRobot(selectedRobotId)
+    }
+  }, [selectedRobotId])
+
+  // Draw live SLAM OccupancyGrid onto Canvas
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || !grid) return
+    canvas.width = grid.width
+    canvas.height = grid.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const imageData = ctx.createImageData(grid.width, grid.height)
+    for (let y = 0; y < grid.height; y++) {
+      const srcRow = grid.height - 1 - y
+      for (let x = 0; x < grid.width; x++) {
+        const val = grid.data[srcRow * grid.width + x] ?? -1
+        const color = val < 0 ? 205 : val >= 50 ? 30 : 248
+        const idx = (y * grid.width + x) * 4
+        imageData.data[idx] = color
+        imageData.data[idx + 1] = color
+        imageData.data[idx + 2] = color
+        imageData.data[idx + 3] = 255
+      }
+    }
+    ctx.putImageData(imageData, 0, 0)
+  }, [grid])
+
+  // Keyboard WASD manual drive while scanning
+  useEffect(() => {
+    if (!scanning || !selectedRobotId) return
+    const send = (lx: number, az: number) => {
+      void signalRClient.sendManualVelocity(selectedRobotId, lx, 0, az)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'w' || e.key === 'ArrowUp') send(0.3, 0)
+      if (e.key === 's' || e.key === 'ArrowDown') send(-0.25, 0)
+      if (e.key === 'a' || e.key === 'ArrowLeft') send(0, 0.6)
+      if (e.key === 'd' || e.key === 'ArrowRight') send(0, -0.6)
+    }
+    const onKeyUp = () => send(0, 0)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+    }
+  }, [scanning, selectedRobotId])
 
   const selectedRobot = useMemo(
     () => robots.find((r) => r.id === selectedRobotId) ?? null,
     [robots, selectedRobotId],
   )
 
-  const connected = session
-    ? session.connectionState === 'ONLINE'
-    : selectedRobot?.connection_state === 'ONLINE'
-  const navActive = Boolean(session?.navigationActive)
-  const mappingActive = Boolean(session?.mappingActive)
-  const batteryPct = session?.batteryPct ?? selectedRobot?.battery_pct ?? null
-  const maxLinearSpeed = selectedRobot?.effective_params?.max_linear_speed ?? 0.5
-  const maxAngularSpeed = selectedRobot?.effective_params?.max_angular_speed ?? 1.0
-
-  const stopManual = useCallback(async () => {
-    held.current.clear()
-    const rid = selectedRobotIdRef.current
-    if (!rid) return
-    try {
-      await signalRClient.sendManualVelocity(rid, 0, 0, 0)
-    } catch {
-      // Dead-man switch on robot stops motion automatically within 0.3-0.5s
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!selectedRobotId) {
-      setSession(null)
+  const handleStartScan = async () => {
+    if (!selectedFloorId || !selectedRobotId) {
+      setError('Vui lòng chọn Tầng và Robot trực tuyến để bắt đầu quét.')
       return
     }
-    void signalRClient.subscribeRobot(selectedRobotId)
-    const offSession = signalRClient.subscribe<RobotSessionSnapshot>(
-      'RobotSessionUpdated',
-      (payload) => {
-        if (payload.robotId === selectedRobotId) {
-          setSession(payload)
-        }
-      },
-    )
-    const offTelemetry = signalRClient.subscribe<RobotRuntime>(
-      'RobotTelemetryUpdated',
-      (payload) => {
-        if (payload.id.toLowerCase() === selectedRobotId.toLowerCase() && payload.telemetry?.pose) {
-          setMapPose(payload.telemetry.pose)
-        }
-      },
-    )
-    const offMap = signalRClient.subscribe<LiveOccupancyGrid>(
-      'RobotMapUpdated',
-      (payload) => {
-        setGrid(payload)
-      },
-    )
-
-    return () => {
-      offSession()
-      offTelemetry()
-      offMap()
-      void signalRClient.unsubscribeRobot(selectedRobotId)
-      void stopManual()
+    if (!draftMapId && !mapName.trim()) {
+      setError('Vui lòng nhập tên bản đồ mới.')
+      return
     }
-  }, [selectedRobotId, stopManual])
-
-  useEffect(() => {
-    const release = () => {
-      if (held.current.size > 0) {
-        void stopManual()
-      }
-    }
-
-    const keyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
-        return
-      }
-      const key = event.key.toLowerCase()
-      if (!HELD_KEYS.has(key)) return
-      event.preventDefault()
-      held.current.add(key)
-    }
-
-    const keyUp = (event: KeyboardEvent) => {
-      const key = event.key.toLowerCase()
-      if (!HELD_KEYS.has(key)) return
-      held.current.delete(key)
-      if (held.current.size === 0) {
-        void stopManual()
-      }
-    }
-
-    window.addEventListener('blur', release)
-    window.addEventListener('keydown', keyDown)
-    window.addEventListener('keyup', keyUp)
-    document.addEventListener('visibilitychange', release)
-
-    return () => {
-      window.removeEventListener('blur', release)
-      window.removeEventListener('keydown', keyDown)
-      window.removeEventListener('keyup', keyUp)
-      document.removeEventListener('visibilitychange', release)
-    }
-  }, [stopManual])
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (!connected || !selectedRobotId || held.current.size === 0) {
-        return
-      }
-      const keys = held.current
-      const clampedLinear = Math.min(speed, maxLinearSpeed)
-      const vx = (Number(keys.has('w')) - Number(keys.has('s'))) * clampedLinear
-      const vy = (Number(keys.has('a')) - Number(keys.has('d'))) * clampedLinear
-      const wz = (Number(keys.has('q')) - Number(keys.has('e'))) * Math.min(maxAngularSpeed, clampedLinear * 2.5)
-
-      void signalRClient.sendManualVelocity(selectedRobotId, vx, vy, wz).catch((error) => {
-        showNotice(messageOf(error), 'error')
-        void stopManual()
-      })
-    }, 120)
-
-    return () => window.clearInterval(timer)
-  }, [connected, maxAngularSpeed, maxLinearSpeed, selectedRobotId, showNotice, speed, stopManual])
-
-  const handleStartMapping = async () => {
-    if (!selectedFloorId || !selectedRobotId || !mapName.trim()) return
-    setBusy(true)
-    setNotice('')
+    setError('')
     try {
-      let draftId = activeDraftMapId
-      if (!draftId) {
-        const createRes = await authenticatedFetch(`/api/floors/${selectedFloorId}/maps`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: mapName.trim(),
-            sourceRobotId: selectedRobotId,
-          }),
+      let mapId = draftMapId
+      if (!mapId) {
+        const created = await mapAdminApi.createDraftMap(selectedFloorId, {
+          name: mapName.trim(),
+          sourceRobotId: selectedRobotId,
         })
-        if (!createRes.ok) {
-          const err = (await createRes.json().catch(() => ({}))) as { message?: string }
-          throw new Error(err.message ?? `Không thể tạo bản đồ nháp (HTTP ${createRes.status}).`)
-        }
-        const created = (await createRes.json()) as { id: string }
-        draftId = created.id
-        setActiveDraftMapId(draftId)
+        mapId = created.id
+        setDraftMapId(mapId)
       }
-
-      await robotAdminApi.startMapping(selectedRobotId, draftId)
-      showNotice('Đã tạo bản đồ DRAFT và gửi lệnh bật SLAM. Hãy lái robot đi quét kín khu vực.', 'success')
-    } catch (error) {
-      showNotice(messageOf(error), 'error')
-    } finally {
-      setBusy(false)
+      setGrid(null)
+      await robotAdminApi.startMapping(selectedRobotId, mapId)
+      setScanning(true)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể bắt đầu quét bản đồ.')
     }
   }
 
-  const handleFinishMapping = async () => {
-    if (!selectedRobotId || !activeDraftMapId) return
-    setBusy(true)
-    showNotice('Đang kết thúc quét SLAM, lưu tạm trên robot và upload .pgm/.yaml về Backend…')
+  const handleFinishScan = async () => {
+    if (!selectedRobotId || !draftMapId) return
+    setFinishing(true)
+    setError('')
     try {
-      await stopManual()
-      await robotAdminApi.finishMapping(selectedRobotId, activeDraftMapId)
-      setActiveDraftMapId(null)
-      showNotice(
-        'Đã gửi lệnh hoàn tất quét. Khi upload xong, bản đồ sẽ chuyển sang READY để gắn điểm và kích hoạt.',
-        'success',
-      )
-    } catch (error) {
-      showNotice(messageOf(error), 'error')
+      await robotAdminApi.finishMapping(selectedRobotId, draftMapId)
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 1000))
+        const updated = await mapAdminApi.getMap(draftMapId)
+        if (updated.status === 'READY') {
+          navigate(`/maps/${draftMapId}`)
+          return
+        }
+      }
+      setError('Robot đang tải bản đồ lên máy chủ. Vui lòng kiểm tra lại trong Danh sách bản đồ.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể hoàn tất lưu bản đồ.')
     } finally {
-      setBusy(false)
+      setFinishing(false)
     }
   }
 
-  const pointerDown = (
-    event: ReactPointerEvent<HTMLButtonElement>,
-    key: string,
-  ) => {
-    event.preventDefault()
-    held.current.add(key)
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  const pointerUp = (key: string) => {
-    held.current.delete(key)
-    if (held.current.size === 0) {
-      void stopManual()
+  const handleDiscardDraft = async () => {
+    if (draftMapId) {
+      await mapAdminApi.deleteMap(draftMapId).catch(() => undefined)
     }
+    navigate('/maps')
   }
 
-  const controlsDisabled = !selectedRobotId || !connected || busy
-
-  const manualButton = (
-    key: string,
-    label: string,
-    icon: React.ReactNode,
-  ) => (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      disabled={controlsDisabled}
-      onPointerDown={(event) => pointerDown(event, key)}
-      onPointerUp={() => pointerUp(key)}
-      onPointerCancel={() => pointerUp(key)}
-      onLostPointerCapture={() => pointerUp(key)}
-      className="flex h-12 select-none items-center justify-center border border-[#d9dce5] bg-white text-[#3f4654] shadow-sm hover:border-primary hover:bg-primary/5 hover:text-primary disabled:bg-[#f1f2f4] disabled:text-[#a3a8b2]"
-    >
-      {icon}
-    </button>
-  )
+  const driveBurst = (lx: number, az: number) => {
+    if (!selectedRobotId) return
+    void signalRClient.sendManualVelocity(selectedRobotId, lx, 0, az)
+  }
 
   return (
-    <div className="min-h-full bg-[#f9f7fd] p-5 sm:p-8">
-      <div className="mx-auto max-w-[1600px] space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <Link
-              to="/maps"
-              aria-label="Quay lại danh sách bản đồ"
-              className="mt-0.5 flex h-9 w-9 items-center justify-center border border-[#d9dce5] bg-white text-[#596174] hover:border-primary hover:text-primary"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-
-            <div>
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-md bg-primary/10">
-                  <MapIcon className="h-5 w-5 text-primary" />
-                </div>
-                <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-[#17181c]">
-                    Quét bản đồ SLAM
-                  </h1>
-                  <p className="mt-0.5 text-sm text-[#596174]">
-                    Chọn Tầng & Robot ACTIVE để quét bản đồ mới (DRAFT → READY).
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div
-            className={`inline-flex items-center gap-2 rounded-full px-3 py-2 text-xs font-semibold ${
-              connected
-                ? 'bg-[#d9f7e7] text-[#087443]'
-                : 'bg-[#fee8e8] text-[#b42318]'
-            }`}
+    <div className="flex h-full flex-col bg-slate-950 text-white">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-5 py-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate('/maps')}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
           >
-            <span className="relative flex h-2 w-2">
-              {connected && (
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-50" />
-              )}
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-current" />
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Quay lại
+          </button>
+          <h1 className="text-sm font-semibold">Trình quét bản đồ mới</h1>
+          {scanning && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+              Đang quét không gian
             </span>
-            {connected ? 'ROBOT ĐANG ONLINE' : 'ROBOT OFFLINE'}
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {!scanning ? (
+            <button
+              type="button"
+              onClick={handleStartScan}
+              disabled={!selectedRobotId}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5" />
+              Bắt đầu quét
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={finishing}
+                onClick={handleFinishScan}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {finishing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                )}
+                {finishing ? 'Đang lưu bản đồ...' : 'Hoàn tất & Lưu bản đồ'}
+              </button>
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Hủy quét
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Setup bar before scanning */}
+      {!scanning && (
+        <div className="grid grid-cols-1 gap-3 border-b border-slate-800 bg-slate-900/70 px-5 py-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-400">Tầng</label>
+            <select
+              value={selectedFloorId}
+              onChange={(e) => setSelectedFloorId(e.target.value)}
+              disabled={Boolean(draftMapId)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white"
+            >
+              {floors.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-400">Tên bản đồ</label>
+            <input
+              type="text"
+              value={mapName}
+              onChange={(e) => setMapName(e.target.value)}
+              disabled={Boolean(draftMapId)}
+              placeholder="Ví dụ: Tầng 1 - Khu đọc chính"
+              className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-400">
+              Robot thực hiện quét (Trực tuyến)
+            </label>
+            <select
+              value={selectedRobotId}
+              onChange={(e) => setSelectedRobotId(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white"
+            >
+              {robots.length === 0 ? (
+                <option value="">Không có robot trực tuyến</option>
+              ) : (
+                robots.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} ({r.serial_number})
+                  </option>
+                ))
+              )}
+            </select>
           </div>
         </div>
+      )}
 
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <section className="min-w-0 overflow-hidden border border-[#d9dce5] bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#d9dce5] px-5 py-4">
-              <div>
-                <h2 className="font-semibold text-[#252933]">Bản đồ trực tiếp (SLAM)</h2>
-                <p className="mt-1 text-xs text-[#747b8b]">
-                  {grid
-                    ? `Cập nhật ${formatProjectTime(grid.timestamp)}`
-                    : 'Đang chờ dữ liệu SLAM'}
-                </p>
-              </div>
-
-              <span
-                className={`rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wide ${
-                  mappingActive
-                    ? 'bg-[#d9f7e7] text-[#087443]'
-                    : navActive
-                      ? 'bg-[#e3efff] text-primary'
-                      : 'bg-[#eef0f3] text-[#596174]'
-                }`}
-              >
-                {mappingActive
-                  ? 'SLAM ĐANG CHẠY'
-                  : navActive
-                    ? 'NAV2 ĐANG CHẠY'
-                    : 'SẴN SÀNG QUÉT'}
-              </span>
-            </div>
-
-            <div className="grid gap-4 p-4 2xl:grid-cols-[minmax(0,1.25fr)_minmax(300px,.75fr)]">
-              <LiveOccupancyMap
-                grid={grid}
-                orientVertically
-                robot={mapPose}
-                mappingActive={mappingActive}
-              />
-              <RealtimeCamera
-                runtimeId={selectedRobotId}
-                connected={connected}
-                mappingActive={mappingActive}
-              />
-            </div>
-
-            <div className="grid gap-3 border-t border-[#d9dce5] bg-[#f8f9fb] px-5 py-3 text-sm sm:grid-cols-3">
-              <div>
-                <span className="text-xs text-[#747b8b]">Vị trí</span>
-                <p className="mt-0.5 font-mono font-semibold text-[#252933]">
-                  {mapPose
-                    ? `${mapPose.x.toFixed(2)} m, ${mapPose.y.toFixed(2)} m`
-                    : '—'}
-                </p>
-              </div>
-              <div>
-                <span className="text-xs text-[#747b8b]">Hướng</span>
-                <p className="mt-0.5 font-mono font-semibold text-[#252933]">
-                  {mapPose
-                    ? `${((mapPose.yaw * 180) / Math.PI).toFixed(0)}°`
-                    : '—'}
-                </p>
-              </div>
-              <div>
-                <span className="text-xs text-[#747b8b]">Pin</span>
-                <p className="mt-0.5 font-mono font-semibold text-[#252933]">
-                  {batteryPct == null
-                    ? '—'
-                    : `${batteryPct.toFixed(0)}%`}
-                </p>
-              </div>
-            </div>
-          </section>
-
-          <aside className="space-y-4">
-            <section className="border border-[#d9dce5] bg-white p-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-primary" />
-                <h2 className="font-semibold text-[#252933]">1. Ngữ cảnh quét bản đồ</h2>
-              </div>
-
-              <label className="block text-xs font-medium text-[#596174]">
-                Tầng (FLOOR)
-                <select
-                  value={selectedFloorId}
-                  onChange={(e) => setSelectedFloorId(e.target.value)}
-                  className="mt-1 h-10 w-full border border-[#d9dce5] bg-white px-3 text-sm text-[#252933] outline-none focus:border-primary"
-                >
-                  <option value="">Chọn tầng</option>
-                  {floors.map((floor) => (
-                    <option key={floor.id} value={floor.id}>
-                      {floor.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="block text-xs font-medium text-[#596174]">
-                Robot đi quét (ACTIVE)
-                <select
-                  value={selectedRobotId}
-                  onChange={(e) => setSelectedRobotId(e.target.value)}
-                  className="mt-1 h-10 w-full border border-[#d9dce5] bg-white px-3 text-sm text-[#252933] outline-none focus:border-primary"
-                >
-                  <option value="">Chọn robot</option>
-                  {robots.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name} ({r.connection_state})
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="block text-xs font-medium text-[#596174]">
-                Tên bản đồ mới
-                <input
-                  value={mapName}
-                  onChange={(event) => setMapName(event.target.value)}
-                  maxLength={120}
-                  placeholder="Nhập tên bản đồ"
-                  className="mt-1 h-10 w-full border border-[#d9dce5] bg-white px-3 text-sm text-[#252933] outline-none focus:border-primary"
-                />
-              </label>
-
-              <div className="grid grid-cols-1 gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={!selectedFloorId || !selectedRobotId || !connected || !mapName.trim() || mappingActive || busy}
-                  onClick={() => void handleStartMapping()}
-                  className="flex h-10 items-center justify-center gap-2 bg-primary px-3 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
-                >
-                  <Power className="h-4 w-4" />
-                  Bắt đầu quét SLAM (DRAFT)
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!selectedRobotId || !connected || !activeDraftMapId || busy}
-                  onClick={() => void handleFinishMapping()}
-                  className="flex h-10 items-center justify-center gap-2 bg-[#087443] px-3 text-sm font-semibold text-white hover:bg-[#066139] disabled:opacity-50"
-                >
-                  <Save className="h-4 w-4" />
-                  Kết thúc &amp; Lưu bản đồ (READY)
-                </button>
-              </div>
-            </section>
-
-            <section className="border border-[#d9dce5] bg-white p-4">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Bot className="h-4 w-4 text-primary" />
-                  <h2 className="font-semibold text-[#252933]">2. Lái tay qua SignalR</h2>
-                </div>
-                <button
-                  type="button"
-                  disabled={controlsDisabled}
-                  onClick={() => void stopManual()}
-                  className="inline-flex items-center gap-1 border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-                >
-                  <Square className="h-3 w-3" />
-                  Dừng
-                </button>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                {manualButton('q', 'Xoay trái', <RotateCcw className="h-5 w-5" />)}
-                {manualButton('w', 'Tiến', <ArrowUp className="h-5 w-5" />)}
-                {manualButton('e', 'Xoay phải', <RotateCw className="h-5 w-5" />)}
-                {manualButton('a', 'Sang trái', <ArrowLeft className="h-5 w-5" />)}
-                {manualButton('s', 'Lùi', <ArrowDown className="h-5 w-5" />)}
-                {manualButton('d', 'Sang phải', <ArrowRight className="h-5 w-5" />)}
-              </div>
-
-              <div className="mt-4 space-y-2">
-                <label
-                  htmlFor="robot-speed"
-                  className="flex items-center justify-between text-xs text-[#596174]"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Gauge className="h-3.5 w-3.5" />
-                    Tốc độ tối đa
-                  </span>
-                  <strong className="font-mono text-[#252933]">
-                    {speed.toFixed(2)} m/s
-                  </strong>
-                </label>
-                <input
-                  id="robot-speed"
-                  type="range"
-                  min={0.05}
-                  max={maxLinearSpeed}
-                  step={0.05}
-                  value={speed}
-                  onChange={(e) => setSpeed(Number(e.target.value))}
-                  className="w-full accent-primary"
-                />
-                <p className="text-[11px] text-[#747b8b]">
-                  Hỗ trợ phím W/A/S/D (tiến/lùi/ngang) &amp; Q/E (xoay). Thả tay tự phanh sau 0.3–0.5s.
-                </p>
-              </div>
-            </section>
-          </aside>
+      {error && (
+        <div className="border-b border-rose-500/30 bg-rose-500/15 px-5 py-2 text-xs text-rose-200">
+          {error}
         </div>
+      )}
 
-        {notice && (
-          <div
-            role={noticeTone === 'error' ? 'alert' : 'status'}
-            className={`flex items-start gap-3 border px-4 py-3 text-sm ${
-              noticeTone === 'error'
-                ? 'border-rose-200 bg-rose-50 text-rose-800'
-                : noticeTone === 'success'
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-slate-200 bg-white text-slate-700'
-            }`}
-          >
-            {noticeTone === 'error' ? (
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            ) : (
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-            )}
-            <span>{notice}</span>
+      {/* Main 80%+ Live Canvas */}
+      <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-950 p-4">
+        {grid ? (
+          <div className="relative inline-block h-[72vh] w-[72vh] max-h-full max-w-full overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
+            <canvas
+              ref={canvasRef}
+              className="block h-full w-full"
+              style={{ imageRendering: 'pixelated' }}
+            />
+            <MapVectorOverlay
+              width={grid.width}
+              height={grid.height}
+              resolution={grid.resolution}
+              originX={grid.origin?.x ?? 0}
+              originY={grid.origin?.y ?? 0}
+              robots={
+                robotPose && selectedRobot
+                  ? [{ id: selectedRobot.id, name: selectedRobot.name, pose: robotPose, scanning }]
+                  : []
+              }
+            />
+          </div>
+        ) : (
+          <div className="text-center text-slate-400">
+            <p className="text-sm font-medium text-slate-200">
+              {scanning
+                ? 'Đang chờ dữ liệu quét trực tiếp từ robot...'
+                : 'Chọn Tầng, đặt tên và bấm "Bắt đầu quét" để mở không gian quét'}
+            </p>
+            <p className="mt-1 text-xs">
+              Vùng trắng: đường đi • Vùng đen: tường/kệ • Vùng xám: chưa quét
+            </p>
           </div>
         )}
+
+        {/* Floating Bottom-Right Controls (Camera PiP + Manual Drive) */}
+        <div className="absolute bottom-4 right-4 flex flex-col items-end gap-2">
+          {showCamera && selectedRobot && (
+            <div className="w-72 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-800 px-3 py-1.5 text-xs">
+                <span>Camera trực tiếp</span>
+                <button type="button" onClick={() => setShowCamera(false)} className="text-slate-400">
+                  Đóng
+                </button>
+              </div>
+              <RealtimeCamera
+                runtimeId={selectedRobot.id}
+                connected={selectedRobot.connection_state === 'ONLINE'}
+                mappingActive={scanning}
+              />
+            </div>
+          )}
+
+          {showDrive && (
+            <div className="w-60 rounded-xl border border-slate-700 bg-slate-900/95 p-3 shadow-2xl backdrop-blur">
+              <div className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-200">
+                <span>Lái thủ công (WASD)</span>
+                <button
+                  type="button"
+                  onClick={() => setShowCamera((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700"
+                >
+                  <Camera className="h-3 w-3" /> Camera
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 text-xs">
+                <div />
+                <button
+                  type="button"
+                  onMouseDown={() => driveBurst(0.3, 0)}
+                  onMouseUp={() => driveBurst(0, 0)}
+                  className="rounded-lg bg-slate-800 py-2 hover:bg-slate-700"
+                >
+                  Tiến
+                </button>
+                <div />
+                <button
+                  type="button"
+                  onMouseDown={() => driveBurst(0, 0.6)}
+                  onMouseUp={() => driveBurst(0, 0)}
+                  className="rounded-lg bg-slate-800 py-2 hover:bg-slate-700"
+                >
+                  Xoay trái
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectedRobotId && void robotAdminApi.manualStop(selectedRobotId)}
+                  className="inline-flex items-center justify-center rounded-lg bg-rose-600 py-2 font-semibold text-white hover:bg-rose-700"
+                >
+                  <OctagonAlert className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={() => driveBurst(0, -0.6)}
+                  onMouseUp={() => driveBurst(0, 0)}
+                  className="rounded-lg bg-slate-800 py-2 hover:bg-slate-700"
+                >
+                  Xoay phải
+                </button>
+                <div />
+                <button
+                  type="button"
+                  onMouseDown={() => driveBurst(-0.25, 0)}
+                  onMouseUp={() => driveBurst(0, 0)}
+                  className="rounded-lg bg-slate-800 py-2 hover:bg-slate-700"
+                >
+                  Lùi
+                </button>
+                <div />
+              </div>
+            </div>
+          )}
+
+          {!showDrive && (
+            <button
+              type="button"
+              onClick={() => setShowDrive(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-white shadow-lg"
+            >
+              <Gamepad2 className="h-4 w-4" /> Mở bảng lái
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )
 }
-
-export default CreateMap

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowRight,
   ChevronDown,
@@ -10,11 +10,114 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { mapAdminApi, type MapEndpointRecord } from '@/features/maps/api/mapAdminApi'
+import type { FloorMapSummary, FloorOption } from '@/features/robots/types/robotAdmin'
 import type { EndpointRecord } from '@/lib/shelfApi'
 import { SystemWorkflowCode } from '@/types/workflow'
 import { EndpointCombobox } from './EndpointCombobox'
 import { MapPointPickerModal } from './MapPointPickerModal'
 import type { StepTransitions, WorkflowStudioNode } from './workflowGraphModel'
+
+function FixedFloorMapEndpointPicker({
+  selectedMapId,
+  selectedEndpointId,
+  onSelect,
+}: {
+  selectedMapId?: string
+  selectedEndpointId?: string
+  onSelect: (mapId: string, ep: MapEndpointRecord) => void
+}) {
+  const [floors, setFloors] = useState<FloorOption[]>([])
+  const [floorId, setFloorId] = useState('')
+  const [maps, setMaps] = useState<FloorMapSummary[]>([])
+  const [mapId, setMapId] = useState(selectedMapId ?? '')
+  const [endpoints, setEndpoints] = useState<MapEndpointRecord[]>([])
+
+  useEffect(() => {
+    void mapAdminApi
+      .listFloors()
+      .then((list) => {
+        setFloors(list)
+        if (!floorId && list.length > 0) setFloorId(list[0].id)
+      })
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    if (!floorId) return
+    void mapAdminApi
+      .listFloorMaps(floorId, 'READY')
+      .then((list) => {
+        setMaps(list)
+        if (selectedMapId && list.some((m) => m.id === selectedMapId)) {
+          setMapId(selectedMapId)
+        } else if (list.length > 0 && !list.some((m) => m.id === mapId)) {
+          setMapId(list[0].id)
+        }
+      })
+      .catch(() => setMaps([]))
+  }, [floorId, selectedMapId])
+
+  useEffect(() => {
+    if (!mapId) {
+      setEndpoints([])
+      return
+    }
+    void mapAdminApi
+      .getEndpoints(mapId)
+      .then((list) => setEndpoints(list.filter((e) => e.isActive)))
+      .catch(() => setEndpoints([]))
+  }, [mapId])
+
+  return (
+    <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
+      <div className="grid grid-cols-2 gap-2">
+        <select
+          value={floorId}
+          onChange={(e) => {
+            setFloorId(e.target.value)
+            setMapId('')
+          }}
+          className="h-8 rounded border border-slate-200 bg-white px-2 text-xs text-slate-800"
+        >
+          <option value="">-- Chọn tầng --</option>
+          {floors.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={mapId}
+          onChange={(e) => setMapId(e.target.value)}
+          className="h-8 rounded border border-slate-200 bg-white px-2 text-xs text-slate-800"
+        >
+          <option value="">-- Bản đồ READY --</option>
+          {maps.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <select
+        value={selectedEndpointId ?? ''}
+        onChange={(e) => {
+          const ep = endpoints.find((item) => item.id === e.target.value)
+          if (ep && mapId) onSelect(mapId, ep)
+        }}
+        className="h-8 w-full rounded border border-slate-200 bg-white px-2 text-xs text-slate-800"
+      >
+        <option value="">-- Chọn điểm trên bản đồ --</option>
+        {endpoints.map((ep) => (
+          <option key={ep.id} value={ep.id}>
+            {ep.name} ({ep.endpointType})
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
 
 type WorkflowStepInspectorProps = {
   workflowType: string
@@ -101,7 +204,10 @@ export function WorkflowStepInspector({
   const availableStepNumbers = [...new Set(allStepIds.map(Number))]
     .filter((number) => Number.isInteger(number) && number > 0)
     .sort((a, b) => a - b)
-  const usesTaskLocation = typeof p.target === 'string' && p.target.includes('${')
+  const usesTaskLocation =
+    p.target_mode === 'RUNTIME' ||
+    (!p.target_mode &&
+      (p.target === null || (typeof p.target === 'string' && p.target.includes('${'))))
   const moveTarget = p.target && typeof p.target === 'object' && !Array.isArray(p.target)
     ? p.target as Record<string, unknown>
     : null
@@ -469,11 +575,19 @@ export function WorkflowStepInspector({
                             checked={selected}
                             onChange={() =>
                               onChangeNode({
-                                paramsPatch: {
-                                  target: option.value === 'task'
-                                    ? '${target}'
-                                    : { x: 0, y: 0, theta: 0 },
-                                },
+                                paramsPatch:
+                                  option.value === 'task'
+                                    ? {
+                                        target_mode: 'RUNTIME',
+                                        target: null,
+                                        map_id: undefined,
+                                        endpoint_id: undefined,
+                                        endpoint_name: undefined,
+                                      }
+                                    : {
+                                        target_mode: 'FIXED',
+                                        target: { x: 0, y: 0, theta: 0 },
+                                      },
                               })
                             }
                             className="h-4 w-4 accent-primary"
@@ -506,6 +620,25 @@ export function WorkflowStepInspector({
                     )
                     return (
                       <div className="mt-1.5 space-y-2">
+                        <FixedFloorMapEndpointPicker
+                          selectedMapId={typeof p.map_id === 'string' ? p.map_id : undefined}
+                          selectedEndpointId={typeof p.endpoint_id === 'string' ? p.endpoint_id : undefined}
+                          onSelect={(pickedMapId, selected) => {
+                            onChangeNode({
+                              paramsPatch: {
+                                target_mode: 'FIXED',
+                                map_id: pickedMapId,
+                                endpoint_id: selected.id,
+                                endpoint_name: selected.name,
+                                target: {
+                                  x: selected.positionX,
+                                  y: selected.positionY,
+                                  theta: selected.theta,
+                                },
+                              },
+                            })
+                          }}
+                        />
                         {endpoints.length > 0 && (
                           <EndpointCombobox
                             endpoints={endpoints}
@@ -643,11 +776,22 @@ export function WorkflowStepInspector({
 
           {node.type === 'NOTIFY' && (
             <div className="mt-3 space-y-3.5">
-              <div className="flex items-center gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-3 text-sm">
-                <span className="font-semibold text-[#475569]">Kênh thông báo:</span>
-                <span className="rounded-full bg-primary/10 px-2.5 py-1 font-bold text-primary">
-                  Loa robot
-                </span>
+              <div>
+                <label htmlFor="notify-channel" className={labelClassName}>
+                  Kênh thông báo
+                </label>
+                <div className="relative mt-1.5">
+                  <select
+                    id="notify-channel"
+                    value={typeof p.channel === 'string' ? p.channel : 'SPEAKER_TTS'}
+                    onChange={(e) => onChangeNode({ paramsPatch: { channel: e.target.value } })}
+                    className={selectClassName}
+                  >
+                    <option value="SPEAKER_TTS">Loa robot (SPEAKER_TTS)</option>
+                    <option value="SYSTEM">Thông báo hệ thống (SYSTEM)</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
+                </div>
               </div>
 
               <div>
@@ -698,17 +842,19 @@ export function WorkflowStepInspector({
                   id="wait-time"
                   type="number"
                   min={1}
-                  max={600}
+                  max={3600}
                   value={
-                    typeof p.time === 'number'
-                      ? p.time
-                      : typeof p.seconds === 'number'
-                        ? p.seconds
-                        : 3
+                    typeof p.duration_sec === 'number'
+                      ? p.duration_sec
+                      : typeof p.time === 'number'
+                        ? p.time
+                        : typeof p.seconds === 'number'
+                          ? p.seconds
+                          : 5
                   }
                   onChange={(e) => {
-                    const sec = Math.max(1, Number(e.target.value) || 1)
-                    onChangeNode({ paramsPatch: { time: sec } })
+                    const sec = Math.min(3600, Math.max(1, Math.round(Number(e.target.value) || 1)))
+                    onChangeNode({ paramsPatch: { duration_sec: sec, time: sec } })
                   }}
                   className={`${inputClassName} mt-1.5`}
                 />
@@ -770,7 +916,7 @@ export function WorkflowStepInspector({
           )}
         </div>
 
-        {(!isStructureLocked && node.type !== 'END' && onChangeTransitions) ? (
+        {(!isStructureLocked && workflowType.trim().toUpperCase() !== 'GENERAL' && node.type !== 'END' && onChangeTransitions) ? (
           <div className="border-t border-[#eceef4] pt-4">
             <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
               Bước chuyển tiếp

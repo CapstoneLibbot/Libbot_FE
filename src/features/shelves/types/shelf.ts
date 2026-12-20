@@ -18,8 +18,6 @@ export interface ShelfLevelRecord {
 export interface ShelfRecord {
   id: string
   aisleId: string
-  startEndpointId: string
-  endEndpointId: string
   name: string
   description: string | null
   status: ShelfStatus
@@ -29,8 +27,6 @@ export interface ShelfRecord {
 
 export interface ShelfWriteRequest {
   aisleId: string
-  startEndpointId: string
-  endEndpointId: string
   name: string
   description?: string | null
   status?: ShelfStatus

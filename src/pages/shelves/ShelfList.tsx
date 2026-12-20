@@ -271,6 +271,7 @@ export default function ShelfList() {
                     <th className="px-4 py-3">Tên kệ</th>
                     <th className="px-4 py-3">Dãy sách</th>
                     <th className="px-4 py-3">Trạng thái</th>
+                    <th className="px-4 py-3">Vị trí bản đồ</th>
                     <th className="w-32 px-4 py-3 text-right">Thao tác</th>
                   </tr>
                 </thead>
@@ -322,6 +323,14 @@ export default function ShelfList() {
                           </td>
                           <td className="px-4 py-3">
                             <ShelfStatusBadge status={shelf.status} />
+                          </td>
+                          <td className="px-4 py-3">
+                            <Link
+                              to="/maps"
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+                            >
+                              Thiết lập trên bản đồ
+                            </Link>
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex justify-end gap-1">

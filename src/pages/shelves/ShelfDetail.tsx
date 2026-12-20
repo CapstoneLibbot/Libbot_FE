@@ -336,8 +336,6 @@ export default function ShelfDetail() {
     )
   }
 
-  const startEp = endpoints.find((e) => e.id === shelf.startEndpointId)
-  const endEp = endpoints.find((e) => e.id === shelf.endEndpointId)
   const aisleName = shelf.aisle?.name || aisles.find((aisle) => aisle.id === shelf.aisleId)?.name
   const activeLevelsCount = levels.filter((l) => l.status.toUpperCase() === 'ACTIVE').length
 
@@ -425,21 +423,12 @@ export default function ShelfDetail() {
               </dd>
             </div>
             <div className="grid grid-cols-[160px_1fr] gap-4 px-5 py-3.5">
-              <dt className="text-[#687386]">Điểm bắt đầu</dt>
+              <dt className="text-[#687386]">Vị trí bản đồ</dt>
               <dd className="flex items-center gap-2">
                 <Navigation className="h-4 w-4 text-primary" />
-                <span>
-                  {startEp ? `${startEp.name} (${startEp.endpointType})` : shelf.startEndpointId}
-                </span>
-              </dd>
-            </div>
-            <div className="grid grid-cols-[160px_1fr] gap-4 px-5 py-3.5">
-              <dt className="text-[#687386]">Điểm kết thúc</dt>
-              <dd className="flex items-center gap-2">
-                <Navigation className="h-4 w-4 text-primary" />
-                <span>
-                  {endEp ? `${endEp.name} (${endEp.endpointType})` : shelf.endEndpointId}
-                </span>
+                <Link to="/maps" className="font-medium text-primary hover:underline">
+                  Thiết lập điểm neo kệ trên bản đồ →
+                </Link>
               </dd>
             </div>
             <div className="grid grid-cols-[160px_1fr] gap-4 px-5 py-3.5">
@@ -675,7 +664,6 @@ interface ShelfEditDialogProps {
 function ShelfEditDialog({
   shelf,
   aisles,
-  endpoints,
   saving,
   errorMessage,
   onClose,
@@ -683,8 +671,6 @@ function ShelfEditDialog({
 }: ShelfEditDialogProps) {
   const [name, setName] = useState(shelf.name)
   const [aisleId, setAisleId] = useState(shelf.aisleId)
-  const [startEndpointId, setStartEndpointId] = useState(shelf.startEndpointId)
-  const [endEndpointId, setEndEndpointId] = useState(shelf.endEndpointId)
   const [description, setDescription] = useState(shelf.description ?? '')
   const [status, setStatus] = useState<ShelfStatus>(shelf.status)
 
@@ -696,8 +682,6 @@ function ShelfEditDialog({
     void onSubmit({
       name: name.trim(),
       aisleId,
-      startEndpointId,
-      endEndpointId,
       description: description.trim() || null,
       status,
     })
@@ -772,38 +756,6 @@ function ShelfEditDialog({
                 <option value="ACTIVE">Đang hoạt động</option>
                 <option value="INACTIVE">Ngừng hoạt động</option>
                 <option value="MAINTENANCE">Đang bảo trì</option>
-              </select>
-            </label>
-
-            <label className="block space-y-1.5 text-sm font-medium">
-              Điểm bắt đầu <span className="text-[#b42318]">*</span>
-              <select
-                required
-                value={startEndpointId}
-                onChange={(e) => setStartEndpointId(e.target.value)}
-                className={`${inputClass} appearance-none`}
-              >
-                {endpoints.map((ep) => (
-                  <option key={ep.id} value={ep.id}>
-                    {ep.name} ({ep.endpointType})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="block space-y-1.5 text-sm font-medium">
-              Điểm kết thúc <span className="text-[#b42318]">*</span>
-              <select
-                required
-                value={endEndpointId}
-                onChange={(e) => setEndEndpointId(e.target.value)}
-                className={`${inputClass} appearance-none`}
-              >
-                {endpoints.map((ep) => (
-                  <option key={ep.id} value={ep.id}>
-                    {ep.name} ({ep.endpointType})
-                  </option>
-                ))}
               </select>
             </label>
 

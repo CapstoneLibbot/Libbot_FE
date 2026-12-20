@@ -1,6 +1,10 @@
 import { authenticatedFetch } from '@/services/http/authTokens'
+import { unwrapBaseResponse } from '@/services/http/unwrapBaseResponse'
 import type {
   DeviceJsonPayload,
+  FloorMapSummary,
+  FloorOption,
+  MapReadinessSummary,
   RobotModelRecord,
   RobotModelUpsertPayload,
   RobotProvisioningResult,
@@ -28,7 +32,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   }
 
   if (response.status === 204) return undefined as T
-  return (await response.json()) as T
+  return unwrapBaseResponse<T>(await response.json())
 }
 
 export const robotAdminApi = {
@@ -47,13 +51,60 @@ export const robotAdminApi = {
       body: JSON.stringify(payload),
     }),
 
-  listRobots: (filters?: { provisioningState?: string; connectionState?: string }) => {
+  listRobots: (filters?: {
+    provisioningState?: string
+    connectionState?: string
+    localizationState?: string
+    floorId?: string
+    activeMapId?: string
+    search?: string
+  }) => {
     const params = new URLSearchParams()
     if (filters?.provisioningState) params.set('provisioningState', filters.provisioningState)
     if (filters?.connectionState) params.set('connectionState', filters.connectionState)
+    if (filters?.localizationState) params.set('localizationState', filters.localizationState)
+    if (filters?.floorId) params.set('floorId', filters.floorId)
+    if (filters?.activeMapId) params.set('activeMapId', filters.activeMapId)
+    if (filters?.search?.trim()) params.set('search', filters.search.trim())
     const qs = params.toString()
     return requestJson<RobotSummaryRecord[]>(`/api/robots${qs ? `?${qs}` : ''}`)
   },
+
+  listFloors: async (): Promise<FloorOption[]> => {
+    const res = await requestJson<{ items?: FloorOption[] } | FloorOption[]>(
+      '/api/floors?page=1&pageSize=100&sortBy=floorNumber&sortOrder=asc',
+    )
+    return Array.isArray(res) ? res : res.items ?? []
+  },
+
+  listFloorMaps: (floorId: string, status?: 'DRAFT' | 'READY' | 'ARCHIVED') => {
+    const qs = status ? `?status=${status}` : ''
+    return requestJson<FloorMapSummary[]>(`/api/floors/${floorId}/maps${qs}`)
+  },
+
+  getMapReadiness: (mapId: string) =>
+    requestJson<MapReadinessSummary>(`/api/maps/${mapId}/readiness`),
+
+  setInitialPose: (id: string, pose: { x: number; y: number; yaw: number }) =>
+    requestJson<{ robotId: string; x: number; y: number; yaw: number }>(`/api/robots/${id}/initial-pose`, {
+      method: 'POST',
+      body: JSON.stringify(pose),
+    }),
+
+  manualStop: (id: string, resumeNavigation = false) =>
+    requestJson<{ robotId: string; resumeNavigation: boolean }>(
+      `/api/robots/${id}/manual-stop?resumeNavigation=${resumeNavigation}`,
+      { method: 'POST' },
+    ),
+
+  navigateToGoal: (
+    id: string,
+    goal: { x: number; y: number; yaw: number; speedMode?: string; obstaclePolicy?: string; timeoutSec?: number },
+  ) =>
+    requestJson<{ commandId: string; status: string }>(`/api/robots/${id}/navigation-goals`, {
+      method: 'POST',
+      body: JSON.stringify(goal),
+    }),
 
   createRobot: (payload: {
     model_id: string

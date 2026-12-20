@@ -590,10 +590,10 @@ export function parseWorkflowDefinition(
   const description = requireString(definition.description, 'description')
   const type = requireString(definition.type, 'type')
   if (
-    typeof definition.status !== 'number' ||
+    typeof definition.status !== 'string' ||
     !Object.values(WorkflowStatus).includes(definition.status as WorkflowStatus)
   ) {
-    throw new Error('status phải là 1 (Draft), 2 (Active) hoặc 3 (Inactive).')
+    throw new Error('status phải là "Draft", "Active" hoặc "Inactive".')
   }
   if (!Array.isArray(definition.steps) || definition.steps.length === 0) {
     throw new Error('steps phải là một mảng có ít nhất một bước.')
@@ -681,12 +681,13 @@ function defaultStepParams(stepType: string): Record<string, unknown> {
   switch (stepType) {
     case 'MOVE':
       return {
-        target: '${target}',
+        target_mode: 'RUNTIME',
+        target: null,
         speed_mode: 'NORMAL',
       }
     case 'WAIT':
       return {
-        time: 3,
+        duration_sec: 5,
       }
     case 'NOTIFY':
       return {

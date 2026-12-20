@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Activity, ArrowLeft, Code2, GitFork, Save } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { apiErrorMessage } from '@/features/operations/api'
@@ -18,7 +18,6 @@ import {
 import { WorkflowStateGraph } from '@/features/workflows/WorkflowStateGraph'
 import { WorkflowStepInspector } from '@/features/workflows/WorkflowStepInspector'
 import { WorkflowStepPalette } from '@/features/workflows/WorkflowStepPalette'
-import { shelfApi, type EndpointRecord } from '@/lib/shelfApi'
 import {
   createWorkflowInApi,
   type WorkflowRecord,
@@ -27,7 +26,6 @@ import {
 function WorkflowCreate() {
   const navigate = useNavigate()
   const [workflow, setWorkflow] = useState<WorkflowRecord>(createEmptyGeneralWorkflow)
-  const [endpoints, setEndpoints] = useState<EndpointRecord[]>([])
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(() => {
     const { nodes } = extractStudioNodes(workflow)
     return nodes[0]?.key ?? null
@@ -38,15 +36,6 @@ function WorkflowCreate() {
   const jsonLineNumbersRef = useRef<HTMLDivElement>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    void shelfApi
-      .listEndpoints()
-      .then((list) => setEndpoints(Array.isArray(list) ? list.filter((e) => e.isActive) : []))
-      .catch(() => {
-        /* Coordinates can still be entered manually */
-      })
-  }, [])
 
   const studio = useMemo(() => extractStudioNodes(workflow), [workflow])
   const selectedNode = useMemo(
@@ -290,7 +279,6 @@ function WorkflowCreate() {
                 workflowType={workflow.type}
                 isStructureLocked={false}
                 node={selectedNode}
-                endpoints={endpoints}
                 allStepIds={allStepIds}
                 onChangeStepNumber={handleChangeStepNumber}
                 allowMoveTargetModeSelection

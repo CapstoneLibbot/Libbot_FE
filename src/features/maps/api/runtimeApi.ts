@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { attachAuthInterceptors } from '@/services/http/authTokens'
+import { unwrapBaseResponse } from '@/services/http/unwrapBaseResponse'
 
 import type {
   LiveOccupancyGrid,
@@ -17,6 +18,11 @@ export const apiClient = axios.create({
 })
 
 attachAuthInterceptors(apiClient)
+
+apiClient.interceptors.response.use((response) => ({
+  ...response,
+  data: unwrapBaseResponse(response.data),
+}))
 
 export type RobotBatteryConfig = {
   id: string

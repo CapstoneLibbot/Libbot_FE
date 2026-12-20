@@ -1,1702 +1,892 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Activity,
-  AlertOctagon,
   AlertTriangle,
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  CircleStop,
+  Battery,
+  Bot,
+  Camera,
+  ClipboardList,
   Crosshair,
-  LoaderCircle,
-  Navigation,
+  Gamepad2,
+  Loader2,
   Play,
-  Radio,
-  RotateCcw,
-  RotateCw,
-  Square,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react'
-
-import { formatProjectTime } from '@/lib/dateTime'
-import { listInventoryShelvesOnMap, type InventoryShelfOnMapRecord } from '@/lib/shelfApi'
-import { bookApi } from '@/features/books/api/bookApi'
-import type { BookItemRecord, BookRecord } from '@/features/books/types/book'
-import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
-import type { RobotSessionSnapshot, RobotSummaryRecord } from '@/features/robots/types/robotAdmin'
-
-import OperationsMap2D from '../maps/components/OperationsMap2D'
+import type { FloorMapSummary, FloorOption } from '@/features/robots/types/robotAdmin'
+import { signalRClient } from '@/features/maps/services/signalRClient'
 import {
-  apiClient,
-  cancelNavigationGoal,
-  getRobotRuntimes,
-  getSavedMapEndpoints,
-  getSavedMapZones,
-  getSavedMaps,
-  getSavedRobotMapDetails,
-  sendManualVelocity,
-  sendNavigationGoal,
-  setInitialPose,
-  startNavigationMode,
-  stopManual,
-  type SavedMapEndpoint,
-  type SavedMapZone,
-} from '../maps/api/runtimeApi'
-import { signalRClient } from '../maps/services/signalRClient'
-import type { OccupancyMapMetadata, Pose2D, RobotRuntime } from '../maps/types/runtime'
-import { occupancyGridToMapMetadata } from '../maps/utils/occupancyGrid'
+  operationsApi,
+  type OperationalWorkflow,
+  type OperationsSnapshot,
+  type SnapshotJob,
+  type SnapshotRobot,
+} from './operationsApi'
+import { OperationsMapCanvas } from './components/OperationsMapCanvas'
+import { JobProgressModal } from './components/JobProgressModal'
 import {
-  apiErrorMessage,
-  cancelJob,
-  createJob,
-  getDispatchWorkflows,
-  getJobExecution,
-  startJob,
-  submitJobEvent,
-} from './api'
-import type {
-  AutoChargeStartedEvent,
-  DispatchRuntimeId,
-  DispatchWorkflow,
-  DispatchWorkflowStep,
-  JobExecution,
-  LibrarianNotificationEvent,
-} from './types'
-import { isTerminalJobStatus, parseInitialContext } from './utils'
+  JOB_STATUS_META,
+  LOCALIZATION_STATE_META,
+  ROBOT_OPERATIONAL_LABELS,
+  UI_ACTION_LABELS,
+  formatViDateTime,
+  getMetaLabel,
+  isJobActiveStatus,
+} from '@/shared/constants/libbotLabels'
 
-type SelectionMode = 'INITIAL_POSE' | 'GOAL'
-type MapListItem = { id: string; name: string; version: string | number; status?: string }
-type MapContext = { id: string; name: string; floorId: string | null }
-type FacilityOption = { facilityId: string; name: string; type: string; location?: { mapId: string } }
-
-const fieldClass =
-  'w-full rounded-md border border-border bg-card px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary'
-
-const runtimeStateLabels: Record<string, string> = {
-  UNKNOWN: 'Chưa xác định',
-  IDLE: 'Đang rảnh',
-  READY: 'Sẵn sàng',
-  ACTIVE: 'Đang hoạt động',
-  RUNNING: 'Đang chạy',
-  LOCALIZED: 'Đã định vị',
-  INITIALIZING: 'Đang khởi tạo',
-  NAVIGATING: 'Đang điều hướng',
-  SUCCEEDED: 'Thành công',
-  FAILED: 'Thất bại',
-}
-
-const workflowStepTypeLabels: Record<string, string> = {
-  MOVE: 'Di chuyển',
-  SCAN: 'Quét',
-  PROCESS_DATA: 'Xử lý dữ liệu',
-  EVALUATE: 'Đánh giá',
-  DISPLAY: 'Hiển thị',
-  WAIT: 'Chờ',
-  NOTIFY: 'Thông báo',
-}
-
-const jobStatusLabels: Record<string, string> = {
-  ACCEPTED: 'Đã tiếp nhận',
-  QUEUED: 'Đang xếp hàng',
-  RUNNING: 'Đang chạy',
-  WAITING: 'Đang chờ',
-  CANCEL_REQUESTED: 'Đang yêu cầu hủy',
-  COMPLETED: 'Hoàn thành',
-  FAILED: 'Thất bại',
-  CANCELLED: 'Đã hủy',
-}
-
-const systemContextKeys = new Set([
-  'job_id',
-  'mission_id',
-  'missionid',
-  'task_id',
-  'runtime_id',
-  'execution_id',
-  'map_id',
-  'mapid',
-  'floor_id',
-  'floorid',
-  'active_map_id',
-  'current_pose',
-  'battery_pct',
-  'backend_base_url',
-])
-
-function workflowSteps(workflow: DispatchWorkflow): DispatchWorkflowStep[] {
-  return workflow.tasks.flatMap((task) => task.steps).slice().sort((a, b) => a.sequence - b.sequence)
-}
-
-function collectReferences(value: unknown, references: Set<string>) {
-  if (typeof value === 'string') {
-    for (const match of value.matchAll(/\$\{([^}]+)\}/g)) {
-      const root = match[1].split('.')[0].trim()
-      if (root) references.add(root)
-    }
-    return
+function getOperationalBadge(robot: SnapshotRobot): string {
+  const nav = (robot.session?.navigationState ?? '').toUpperCase()
+  if (nav.includes('CHARGE_QUEUE') || nav.includes('WAIT_CHARGER')) {
+    return ROBOT_OPERATIONAL_LABELS.CHARGER_QUEUED
   }
-  if (Array.isArray(value)) {
-    value.forEach((item) => collectReferences(item, references))
-    return
+  if (nav.includes('CHARGING')) return ROBOT_OPERATIONAL_LABELS.CHARGING
+  if (nav.includes('RETURN_PARK') || nav.includes('IDLE_RETURN')) {
+    return ROBOT_OPERATIONAL_LABELS.RETURNING_PARK
   }
-  if (value && typeof value === 'object') {
-    Object.values(value).forEach((item) => collectReferences(item, references))
+  if (robot.session?.battery != null && robot.session.battery < 20) {
+    return `${ROBOT_OPERATIONAL_LABELS.LOW_BATTERY} (${Math.round(robot.session.battery)}%)`
   }
-}
-
-function collectOutputs(value: unknown, outputs: Set<string>) {
-  if (Array.isArray(value)) {
-    value.forEach((item) => collectOutputs(item, outputs))
-    return
-  }
-  if (!value || typeof value !== 'object') return
-  for (const [key, item] of Object.entries(value)) {
-    if (key === 'output_mapping' && item && typeof item === 'object' && !Array.isArray(item)) {
-      Object.values(item).forEach((mappedName) => {
-        if (typeof mappedName === 'string') outputs.add(mappedName.split('.')[0])
-      })
-    }
-    if ((key === 'result_variable' || key === 'output_key') && typeof item === 'string') {
-      outputs.add(item.split('.')[0])
-    }
-    collectOutputs(item, outputs)
-  }
-}
-
-function getWorkflowInputs(workflow: DispatchWorkflow | null): string[] {
-  if (!workflow) return []
-  const outputs = new Set<string>()
-  const inputs = new Set<string>()
-  workflowSteps(workflow).forEach((step) => {
-    const references = new Set<string>()
-    collectReferences(step.configuration, references)
-    references.forEach((name) => {
-      if (!outputs.has(name) && !systemContextKeys.has(name.toLowerCase())) inputs.add(name)
-    })
-    collectOutputs(step.configuration, outputs)
-  })
-  return [...inputs]
-}
-
-function endpointLabel(endpoint: SavedMapEndpoint) {
-  return (
-    endpoint.name ||
-    (endpoint.endpointType === 'CHARGER'
-      ? 'Trạm sạc'
-      : endpoint.endpointType === 'PARK'
-        ? 'Điểm đỗ'
-        : 'Điểm điều hướng')
-  )
-}
-
-function shelfCanBeSelected(item: InventoryShelfOnMapRecord) {
-  return (
-    item.shelf.status.toLowerCase() === 'active' &&
-    item.aisle.status.toLowerCase() === 'active' &&
-    Boolean(item.startEndpoint?.isActive && item.endEndpoint?.isActive)
-  )
-}
-
-function inputLabel(name: string) {
-  const labels: Record<string, string> = {
-    target_endpoints: 'Điểm tuần tra',
-    target_shelves: 'Kệ cần kiểm kê',
-    book_id: 'Sách cần tìm',
-    book_item_id: 'Bản sách',
-    facility_id: 'Địa điểm cần hướng dẫn',
-    charging_endpoint: 'Trạm sạc',
-    charger_endpoint_id: 'Trạm sạc',
-    endpoint_id: 'Điểm điều hướng',
-    query: 'Nội dung tìm kiếm',
-  }
-  return labels[name] ?? name.replaceAll('_', ' ')
-}
-
-function isEndpointInput(name: string) {
-  return name.toLowerCase().includes('endpoint')
-}
-
-function isMultipleEndpointInput(name: string) {
-  const lower = name.toLowerCase()
-  return lower.endsWith('endpoints') || lower.endsWith('endpoint_ids')
-}
-
-function isShelfInput(name: string) {
-  return name.toLowerCase().includes('shelf') || name.toLowerCase().includes('shelves')
-}
-
-function isMultipleShelfInput(name: string) {
-  const lower = name.toLowerCase()
-  return lower.endsWith('shelves') || lower.endsWith('shelf_ids')
-}
-
-function isBookInput(name: string) {
-  return ['book_id', 'book_item_id', 'query'].includes(name.toLowerCase())
-}
-
-function isFacilityInput(name: string) {
-  return name.toLowerCase() === 'facility_id'
+  if (robot.session?.activeGoalId) return 'Đang thực hiện nhiệm vụ'
+  return 'Sẵn sàng'
 }
 
 export default function OperationsPage() {
-  const [activeRobots, setActiveRobots] = useState<RobotSummaryRecord[]>([])
-  const [selectedRobotId, setSelectedRobotId] = useState('')
-  const [robotSession, setRobotSession] = useState<RobotSessionSnapshot | null>(null)
-  const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
-  const runtimeId: DispatchRuntimeId = selectedRobotId
-
-  const [maps, setMaps] = useState<MapListItem[]>([])
+  const [floors, setFloors] = useState<FloorOption[]>([])
+  const [selectedFloorId, setSelectedFloorId] = useState('')
+  const [readyMaps, setReadyMaps] = useState<FloorMapSummary[]>([])
   const [selectedMapId, setSelectedMapId] = useState('')
-  const [mapMeta, setMapMeta] = useState<OccupancyMapMetadata | null>(null)
-  const [mapLabel, setMapLabel] = useState('Bản đồ thư viện')
-  const [mapLoading, setMapLoading] = useState(true)
-  const [mapError, setMapError] = useState('')
-  const [endpoints, setEndpoints] = useState<SavedMapEndpoint[]>([])
-  const [zones, setZones] = useState<SavedMapZone[]>([])
 
-  const [mapMode, setMapMode] = useState<SelectionMode>('GOAL')
-  const [draft, setDraft] = useState<Pose2D | null>(null)
-  const [showEndpoints, setShowEndpoints] = useState(true)
-  const [showZones, setShowZones] = useState(true)
-  const [showAllLabels, setShowAllLabels] = useState(false)
-  const [zoom, setZoom] = useState(1)
+  const [snapshot, setSnapshot] = useState<OperationsSnapshot | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [jobs, setJobs] = useState<SnapshotJob[]>([])
+  const [workflows, setWorkflows] = useState<OperationalWorkflow[]>([])
+  const [shelves, setShelves] = useState<Array<{ id: string; name: string }>>([])
+  const [books, setBooks] = useState<Array<{ id: string; title: string }>>([])
 
-  const [workflows, setWorkflows] = useState<DispatchWorkflow[]>([])
-  const [workflowId, setWorkflowId] = useState('')
-  const [priority, setPriority] = useState('HIGH')
-  const [showSteps, setShowSteps] = useState(false)
-  const [showManualControls, setShowManualControls] = useState(false)
-
-  const [mapContext, setMapContext] = useState<MapContext | null>(null)
-  const [mapContextLoading, setMapContextLoading] = useState(false)
-  const [mapContextError, setMapContextError] = useState('')
-  const [availableEndpoints, setAvailableEndpoints] = useState<SavedMapEndpoint[]>([])
-  const [availableShelves, setAvailableShelves] = useState<InventoryShelfOnMapRecord[]>([])
-  const [availableBooks, setAvailableBooks] = useState<BookRecord[]>([])
-  const [availableBookItems, setAvailableBookItems] = useState<BookItemRecord[]>([])
-  const [availableFacilities, setAvailableFacilities] = useState<FacilityOption[]>([])
-  const [selectedEndpointValues, setSelectedEndpointValues] = useState<Record<string, string | string[]>>({})
-  const [selectedShelfValues, setSelectedShelfValues] = useState<Record<string, string | string[]>>({})
+  const [rightTab, setRightTab] = useState<'robots' | 'jobs'>('robots')
+  const [selectedRobotId, setSelectedRobotId] = useState('')
+  const [selectedWorkflowId, setSelectedWorkflowId] = useState('')
+  const [selectedShelfIds, setSelectedShelfIds] = useState<string[]>([])
+  const [selectedEndpointIds, setSelectedEndpointIds] = useState<string[]>([])
   const [selectedBookId, setSelectedBookId] = useState('')
-  const [selectedBookItemId, setSelectedBookItemId] = useState('')
-  const [selectedFacilityId, setSelectedFacilityId] = useState('')
-  const [inputDataLoading, setInputDataLoading] = useState(false)
-  const [facilityDataLoading, setFacilityDataLoading] = useState(false)
-  const [bookItemsLoading, setBookItemsLoading] = useState(false)
-  const [scopeType, setScopeType] = useState('ENDPOINTS')
+  const [customStepTargets, setCustomStepTargets] = useState<Record<number, string>>({})
 
-  const [jobId, setJobId] = useState('')
-  const [execution, setExecution] = useState<JobExecution | null>(null)
-  const [eventText, setEventText] = useState('{\n  "value": ""\n}')
-  const [busy, setBusy] = useState('')
+  const [showCamera, setShowCamera] = useState(false)
+  const [showManualDrive, setShowManualDrive] = useState(false)
+  const [placingInitialPose, setPlacingInitialPose] = useState(false)
+  const [selectedJobForModal, setSelectedJobForModal] = useState<SnapshotJob | null>(null)
+
+  const [dispatchBusy, setDispatchBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
-  const selectedRobot = useMemo(
-    () => activeRobots.find((r) => r.id === selectedRobotId) ?? null,
-    [activeRobots, selectedRobotId],
-  )
-  const telemetry = runtime?.telemetry ?? null
-  const online = robotSession
-    ? robotSession.connectionState === 'ONLINE'
-    : selectedRobot
-      ? selectedRobot.connection_state === 'ONLINE'
-      : Boolean(runtime?.connected && !runtime.stale)
-  const localized = robotSession
-    ? robotSession.localizationState === 'LOCALIZED'
-    : selectedRobot
-      ? selectedRobot.localization_state === 'LOCALIZED'
-      : telemetry?.localizationState === 'LOCALIZED'
-  const navReady = robotSession
-    ? robotSession.navigationReady
-    : selectedRobot
-      ? selectedRobot.navigation_ready
-      : Boolean(telemetry?.navigationReady)
-  const isNavigating = ['SENDING', 'NAVIGATING', 'CANCELING'].includes(telemetry?.navigationState ?? '')
-
-  const activeMapId =
-    selectedMapId ||
-    (telemetry?.activeMapId && maps.some((m) => m.id === telemetry.activeMapId) ? telemetry.activeMapId : '') ||
-    maps[0]?.id ||
-    ''
-
-  const selectedWorkflow = useMemo(
-    () => workflows.find((w) => w.id === workflowId) ?? null,
-    [workflows, workflowId],
-  )
-  const workflowInputs = useMemo(() => getWorkflowInputs(selectedWorkflow), [selectedWorkflow])
-  const endpointInputs = workflowInputs.filter(isEndpointInput)
-  const shelfInputs = workflowInputs.filter(isShelfInput)
-  const bookInputs = workflowInputs.filter(isBookInput)
-  const facilityInputs = workflowInputs.filter(isFacilityInput)
-  const needsEndpointChoices = endpointInputs.length > 0
-  const needsShelfChoices = shelfInputs.length > 0
-  const needsBookChoices = bookInputs.length > 0
-  const needsFacilityChoices = facilityInputs.length > 0
-  const needsBookItemChoice = bookInputs.some((name) => name.toLowerCase() === 'book_item_id')
-  const needsScopeSelection = workflowInputs.includes('scope_type') && !needsEndpointChoices && !needsShelfChoices
-
-  const selectedBook = availableBooks.find((b) => b.id === selectedBookId) ?? null
-  const selectableEndpoints = availableEndpoints.filter((e) => e.isActive)
-  const selectableChargerEndpoints = selectableEndpoints.filter((e) => e.endpointType === 'CHARGER')
-  const selectableRegularEndpoints = selectableEndpoints.filter((e) => e.endpointType !== 'CHARGER')
-  const selectableShelves = availableShelves.filter(shelfCanBeSelected)
-  const unsupportedInputs = workflowInputs.filter((name) => {
-    const lower = name.toLowerCase()
-    return (
-      !isEndpointInput(name) &&
-      !isShelfInput(name) &&
-      !isBookInput(name) &&
-      lower !== 'scope_type' &&
-      !isFacilityInput(name)
-    )
-  })
-
-  const inputSelectionsReady = Boolean(
-    !unsupportedInputs.length &&
-      (!needsEndpointChoices ||
-        endpointInputs.every((name) => {
-          const selected = selectedEndpointValues[name]
-          return Array.isArray(selected) ? selected.length > 0 : Boolean(selected)
-        })) &&
-      (!needsShelfChoices ||
-        shelfInputs.every((name) => {
-          const selected = selectedShelfValues[name]
-          return Array.isArray(selected) ? selected.length > 0 : Boolean(selected)
-        })) &&
-      (!needsBookChoices || selectedBookId) &&
-      (!needsBookItemChoice || selectedBookItemId) &&
-      (!needsFacilityChoices || selectedFacilityId) &&
-      (!needsScopeSelection || scopeType) &&
-      ((!needsEndpointChoices && !needsShelfChoices) || (activeMapId && mapContext)) &&
-      !mapContextLoading &&
-      !inputDataLoading &&
-      !facilityDataLoading,
-  )
-
-  const terminalJob = isTerminalJobStatus(execution?.status)
-  const cancellationPending = execution?.status?.toUpperCase() === 'CANCEL_REQUESTED'
-  const canDispatch = Boolean(selectedWorkflow && inputSelectionsReady && online && localized && navReady)
-  const canSetInitialPose = Boolean(draft && online && (robotSession?.navigationActive ?? runtime?.navigationActive))
-  const canSendGoal = Boolean(draft && online && localized && navReady && !isNavigating)
-
-  const refreshRuntimes = useCallback(async () => {
-    try {
-      const [robotsList, runtimeList] = await Promise.all([
-        robotAdminApi.listRobots({ provisioningState: 'ACTIVE' }).catch(() => []),
-        getRobotRuntimes().catch(() => []),
-      ])
-      setActiveRobots(robotsList)
-      if (!selectedRobotId && robotsList.length > 0) {
-        const preferred = robotsList.find((r) => r.connection_state === 'ONLINE') ?? robotsList[0]
-        setSelectedRobotId(preferred.id)
-      }
-      setRuntime(
-        (selectedRobotId
-          ? runtimeList.find((item) => item.id.toLowerCase() === selectedRobotId.toLowerCase())
-          : null) ?? null,
-      )
-    } catch {
-      /* ignore transient fetch error */
-    }
-  }, [selectedRobotId])
-
+  // Load floors + workflows + books once
   useEffect(() => {
-    void refreshRuntimes()
-  }, [refreshRuntimes])
-
-  useEffect(() => {
-    void Promise.all([
-      getSavedMaps().catch(() => []),
-      getDispatchWorkflows().then((items) => items.filter((w) => w.isActive)),
+    Promise.all([
+      operationsApi.listFloors(),
+      operationsApi.listOperationalWorkflows().catch(() => []),
+      operationsApi.listBooks().catch(() => []),
     ])
-      .then(([mapList, wfList]) => {
-        const list = mapList as MapListItem[]
-        setMaps(list)
-        const active = list.find((m) => (m.status ?? '').toUpperCase() === 'ACTIVE') ?? list[0]
-        if (active) setSelectedMapId((cur) => cur || active.id)
-        setWorkflows(wfList)
-        setWorkflowId((cur) => cur || wfList[0]?.id || '')
+      .then(([floorList, wfList, bookList]) => {
+        setFloors(floorList)
+        if (floorList.length > 0) setSelectedFloorId(floorList[0].id)
+        const activeWfs = Array.isArray(wfList)
+          ? wfList.filter((w) => String(w.status ?? '').toUpperCase() === 'ACTIVE')
+          : []
+        setWorkflows(activeWfs)
+        if (activeWfs.length > 0) setSelectedWorkflowId(activeWfs[0].id)
+        setBooks(bookList)
+        if (bookList.length > 0) setSelectedBookId(bookList[0].id)
       })
-      .catch((cause) => setError(apiErrorMessage(cause, 'Không tải được dữ liệu bản đồ hoặc quy trình.')))
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu vận hành.')
+      })
   }, [])
 
-  // Load 2D occupancy map + endpoints + zones from backend (same as otmFE)
+  // Load READY maps + shelves when floor changes
   useEffect(() => {
-    if (!activeMapId) {
-      setMapLoading(false)
+    if (!selectedFloorId) {
+      setReadyMaps([])
+      setSelectedMapId('')
       return
     }
-    let active = true
-    setMapLoading(true)
-    setMapError('')
-
-    void Promise.all([
-      getSavedRobotMapDetails(activeMapId)
-        .then((details) => ({
-          meta: occupancyGridToMapMetadata(details.grid),
-          name: details.map.name,
-        }))
-        .catch(() => null),
-      getSavedMapEndpoints(activeMapId).catch(() => []),
-      getSavedMapZones(activeMapId).catch(() => []),
+    let cancelled = false
+    Promise.all([
+      operationsApi.listReadyMaps(selectedFloorId),
+      operationsApi.listShelvesOnFloor(selectedFloorId).catch(() => []),
     ])
-      .then(([loaded, eps, zs]) => {
-        if (!active) return
-        if (loaded) {
-          setMapMeta(loaded.meta)
-          setMapLabel(loaded.name)
-        } else {
-          setMapMeta(null)
-          setMapError('Chưa có dữ liệu bản đồ 2D occupancy cho bản đồ đang chọn.')
-        }
-        setEndpoints(eps)
-        setZones(zs)
-      })
-      .finally(() => {
-        if (active) setMapLoading(false)
-      })
-
-    return () => {
-      active = false
-    }
-  }, [activeMapId])
-
-  // Workflow context data (endpoints, shelves, books, facilities)
-  useEffect(() => {
-    let active = true
-    setMapContext(null)
-    setAvailableEndpoints([])
-    setAvailableShelves([])
-    setSelectedEndpointValues({})
-    setSelectedShelfValues({})
-    setMapContextError('')
-    if (!needsEndpointChoices && !needsShelfChoices) {
-      setMapContextLoading(false)
-      return () => {
-        active = false
-      }
-    }
-    if (!activeMapId) {
-      setMapContextLoading(false)
-      setMapContextError('Robot chưa có bản đồ hoạt động để tải danh sách lựa chọn.')
-      return () => {
-        active = false
-      }
-    }
-
-    setMapContextLoading(true)
-    void (async () => {
-      try {
-        const [mapResponse, eps] = await Promise.all([
-          apiClient.get<MapContext>(`/maps/${encodeURIComponent(activeMapId)}`),
-          getSavedMapEndpoints(activeMapId),
-        ])
-        if (!active) return
-        const selectedMap = mapResponse.data
-        setMapContext(selectedMap)
-        setAvailableEndpoints(eps)
-        if (needsShelfChoices) {
-          const shelves = await listInventoryShelvesOnMap(activeMapId, selectedMap.floorId)
-          if (!active) return
-          setAvailableShelves(shelves)
-        }
-      } catch (cause) {
-        if (active) setMapContextError(apiErrorMessage(cause, 'Không thể tải dữ liệu bản đồ cho quy trình.'))
-      } finally {
-        if (active) setMapContextLoading(false)
-      }
-    })()
-    return () => {
-      active = false
-    }
-  }, [activeMapId, needsEndpointChoices, needsShelfChoices])
-
-  useEffect(() => {
-    let active = true
-    setAvailableBooks([])
-    setAvailableBookItems([])
-    if (!needsBookChoices) {
-      setInputDataLoading(false)
-      return () => {
-        active = false
-      }
-    }
-    setInputDataLoading(true)
-    void (async () => {
-      try {
-        const firstPage = await bookApi.getBooks({ page: 1, pageSize: 100 })
-        const remainingPages = await Promise.all(
-          Array.from({ length: Math.max(0, firstPage.totalPages - 1) }, (_, index) =>
-            bookApi.getBooks({ page: index + 2, pageSize: 100 }),
-          ),
-        )
-        if (active) setAvailableBooks([...firstPage.items, ...remainingPages.flatMap((page) => page.items)])
-      } catch (cause) {
-        if (active) setError(apiErrorMessage(cause, 'Không thể tải danh sách sách.'))
-      } finally {
-        if (active) setInputDataLoading(false)
-      }
-    })()
-    return () => {
-      active = false
-    }
-  }, [needsBookChoices])
-
-  useEffect(() => {
-    let active = true
-    setAvailableFacilities([])
-    if (!needsFacilityChoices) {
-      setFacilityDataLoading(false)
-      return () => {
-        active = false
-      }
-    }
-    setFacilityDataLoading(true)
-    void apiClient
-      .get<FacilityOption[]>('/facility-guidance/facilities')
-      .then((response) => {
-        if (!active) return
-        const facilities = response.data
-        setAvailableFacilities(
-          activeMapId ? facilities.filter((f) => f.location?.mapId === activeMapId) : facilities,
-        )
-      })
-      .catch((cause) => {
-        if (active) setError(apiErrorMessage(cause, 'Không thể tải danh sách địa điểm.'))
-      })
-      .finally(() => {
-        if (active) setFacilityDataLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [activeMapId, needsFacilityChoices])
-
-  useEffect(() => {
-    let active = true
-    setAvailableBookItems([])
-    setSelectedBookItemId('')
-    setBookItemsLoading(false)
-    if (!needsBookItemChoice || !selectedBookId) {
-      return () => {
-        active = false
-      }
-    }
-    const listedItems = availableBooks.find((b) => b.id === selectedBookId)?.items
-    if (listedItems) {
-      setAvailableBookItems(listedItems)
-      return () => {
-        active = false
-      }
-    }
-    setBookItemsLoading(true)
-    void bookApi
-      .getBookById(selectedBookId, 'items')
-      .then((book) => {
-        if (active) setAvailableBookItems(book.items ?? [])
-      })
-      .catch((cause) => {
-        if (active) setError(apiErrorMessage(cause, 'Không thể tải các bản sách.'))
-      })
-      .finally(() => {
-        if (active) setBookItemsLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [availableBooks, needsBookItemChoice, selectedBookId])
-
-  // SignalR subscriptions
-  useEffect(() => {
-    void signalRClient.start().then(() => signalRClient.subscribeRuntime(runtimeId)).catch(() => {})
-    const offTel = signalRClient.subscribe<RobotRuntime>('RobotTelemetryUpdated', (payload) => {
-      if (payload.id.toLowerCase() === runtimeId) setRuntime(payload)
-    })
-    const offStep = signalRClient.subscribe<JobExecution>('JobStepChanged', (payload) => {
-      if (payload.jobId === jobId) setExecution(payload)
-    })
-    const offStatus = signalRClient.subscribe<{ jobId: string; status: string }>('JobStatusChanged', (payload) => {
-      if (payload.jobId === jobId) {
-        setExecution((cur) => (cur ? { ...cur, status: payload.status } : cur))
-      }
-    })
-    return () => {
-      offTel()
-      offStep()
-      offStatus()
-      void signalRClient.unsubscribeRuntime(runtimeId)
-    }
-  }, [runtimeId, jobId])
-
-  useEffect(() => {
-    if (!selectedRobotId) return
-    void signalRClient.subscribeRobot(selectedRobotId)
-    const offSession = signalRClient.subscribe<RobotSessionSnapshot>('RobotSessionUpdated', (snapshot) => {
-      if (snapshot.robotId === selectedRobotId) {
-        setRobotSession(snapshot)
-      }
-    })
-    return () => {
-      offSession()
-      void signalRClient.unsubscribeRobot(selectedRobotId)
-    }
-  }, [selectedRobotId])
-
-  useEffect(() => {
-    void signalRClient.subscribeLibrarian()
-    const offAutoCharge = signalRClient.subscribe<AutoChargeStartedEvent>('AutoChargeStarted', (payload) => {
-      if (selectedRobotId && payload.runtimeId && payload.runtimeId !== selectedRobotId) return
-      setJobId(payload.jobId)
-      setExecution({
-        jobId: payload.jobId,
-        executionId: payload.executionId ?? undefined,
-        runtimeId,
-        status: payload.status ?? (payload.queued ? 'QUEUED' : 'ACCEPTED'),
-      })
-      setError('')
-      setNotice(
-        `Pin còn ${payload.batteryPercent.toFixed(0)}%. Robot đang tự quay về trạm sạc${payload.queued ? ' sau khi kết thúc bước hiện tại' : ''}.`,
-      )
-    })
-    const offNoti = signalRClient.subscribe<LibrarianNotificationEvent>('LibrarianNotification', (payload) => {
-      if (selectedRobotId && payload.runtimeId && payload.runtimeId !== selectedRobotId) return
-      if (payload.type === 'LOW_BATTERY_RETURN_BLOCKED') setError(payload.message)
-      else setNotice(payload.message)
-    })
-    return () => {
-      offAutoCharge()
-      offNoti()
-      void signalRClient.unsubscribeLibrarian()
-    }
-  }, [selectedRobotId, runtimeId])
-
-  // Initial job execution fetch (realtime updates arrive via SignalR JobStatusChanged/JobStepChanged)
-  useEffect(() => {
-    if (!jobId) return
-    let active = true
-    void getJobExecution(jobId)
-      .then((next) => {
-        if (active) setExecution(next)
+      .then(([maps, floorShelves]) => {
+        if (cancelled) return
+        setReadyMaps(maps)
+        setShelves(floorShelves)
+        setSelectedMapId(maps[0]?.id ?? '')
       })
       .catch(() => {
-        /* ignore transient fetch error */
+        if (!cancelled) setReadyMaps([])
       })
     return () => {
-      active = false
+      cancelled = true
     }
-  }, [jobId])
+  }, [selectedFloorId])
 
-  const runAction = async (tag: string, fn: () => Promise<void>) => {
-    setBusy(tag)
+  const loadMapSnapshot = useCallback(async () => {
+    if (!selectedMapId) {
+      setSnapshot(null)
+      setJobs([])
+      return
+    }
+    try {
+      const [snap, jobList] = await Promise.all([
+        operationsApi.getOperationsSnapshot(selectedMapId),
+        operationsApi.listMapJobs(selectedMapId),
+      ])
+      setSnapshot(snap)
+      setJobs(jobList)
+      setError('')
+      const online = snap.robots.filter((r) => r.connectionState === 'ONLINE')
+      if (online.length > 0 && !online.some((r) => r.id === selectedRobotId)) {
+        setSelectedRobotId(online[0].id)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể tải trạng thái bản đồ.')
+    }
+  }, [selectedMapId, selectedRobotId])
+
+  useEffect(() => {
+    void loadMapSnapshot()
+  }, [loadMapSnapshot])
+
+  // Load preview image
+  useEffect(() => {
+    if (!selectedMapId) {
+      setPreviewUrl(null)
+      return
+    }
+    let urlToRevoke: string | null = null
+    operationsApi
+      .fetchPreviewUrl(selectedMapId)
+      .then((url) => {
+        urlToRevoke = url
+        setPreviewUrl(url)
+      })
+      .catch(() => setPreviewUrl(null))
+    return () => {
+      if (urlToRevoke) URL.revokeObjectURL(urlToRevoke)
+    }
+  }, [selectedMapId])
+
+  // SignalR live map, robot, and job updates
+  useEffect(() => {
+    if (!selectedMapId) return
+    void signalRClient.subscribeMap(selectedMapId)
+    if (selectedRobotId) void signalRClient.subscribeRobot(selectedRobotId)
+
+    const offTel = signalRClient.subscribe<Record<string, unknown>>(
+      'RobotTelemetryUpdated',
+      (payload) => {
+        const rid = String(payload.robotId ?? '')
+        if (!rid) return
+        setSnapshot((prev) => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            robots: prev.robots.map((r) =>
+              r.id !== rid
+                ? r
+                : {
+                    ...r,
+                    connectionState: 'ONLINE',
+                    localizationState:
+                      (payload.localizationState as string | undefined) ?? r.localizationState,
+                    session: {
+                      ...(r.session ?? {
+                        pose: null,
+                        twist: null,
+                        battery: null,
+                        navigationState: null,
+                        navigationReady: false,
+                        mappingActive: false,
+                        navigationActive: false,
+                        activeGoalId: null,
+                        plannedPath: null,
+                        error: null,
+                      }),
+                      pose: (payload.pose as SnapshotRobot['session'] extends infer S
+                        ? S extends { pose: infer P }
+                          ? P
+                          : never
+                        : never) ?? r.session?.pose ?? null,
+                      battery:
+                        typeof payload.battery === 'number'
+                          ? payload.battery
+                          : r.session?.battery ?? null,
+                      plannedPath: Array.isArray(payload.plannedPath)
+                        ? (payload.plannedPath as Array<{ x: number; y: number }>)
+                        : r.session?.plannedPath ?? null,
+                      navigationReady:
+                        typeof payload.navigationReady === 'boolean'
+                          ? payload.navigationReady
+                          : r.session?.navigationReady ?? false,
+                    },
+                  },
+            ),
+          }
+        })
+      },
+    )
+
+    const offJob = signalRClient.subscribe('JobStatusChanged', () => {
+      void loadMapSnapshot()
+    })
+    const offSession = signalRClient.subscribe('RobotSessionUpdated', () => {
+      void loadMapSnapshot()
+    })
+
+    return () => {
+      offTel()
+      offJob()
+      offSession()
+      void signalRClient.unsubscribeMap(selectedMapId)
+      if (selectedRobotId) void signalRClient.unsubscribeRobot(selectedRobotId)
+    }
+  }, [selectedMapId, selectedRobotId, loadMapSnapshot])
+
+  const onlineRobots = useMemo(
+    () => (snapshot?.robots ?? []).filter((r) => r.connectionState === 'ONLINE'),
+    [snapshot],
+  )
+  const selectedRobot = useMemo(
+    () => onlineRobots.find((r) => r.id === selectedRobotId) ?? null,
+    [onlineRobots, selectedRobotId],
+  )
+  const activeJobs = useMemo(
+    () => jobs.filter((j) => isJobActiveStatus(j.status)),
+    [jobs],
+  )
+  const historyJobs = useMemo(
+    () => jobs.filter((j) => !isJobActiveStatus(j.status)),
+    [jobs],
+  )
+  const selectedWorkflow = useMemo(
+    () => workflows.find((w) => w.id === selectedWorkflowId) ?? null,
+    [workflows, selectedWorkflowId],
+  )
+
+  const workflowType = (selectedWorkflow?.code ?? selectedWorkflow?.type ?? '').toUpperCase()
+  const isInventoryWf = workflowType === 'BOOKSHELF_INVENTORY'
+  const isPatrolWf = workflowType === 'LIBRARY_PATROL'
+  const isBookGuidanceWf = workflowType === 'SEARCH_AND_GUIDE_TO_BOOK'
+  const isFacilityGuidanceWf = workflowType === 'SEARCH_AND_GUIDE_TO_FACILITY'
+  const isReturnChargingWf = workflowType === 'ROBOT_RETURN_AND_CHARGING'
+  const isCustomWf =
+    !isInventoryWf &&
+    !isPatrolWf &&
+    !isBookGuidanceWf &&
+    !isFacilityGuidanceWf &&
+    !isReturnChargingWf &&
+    (selectedWorkflow?.type?.toUpperCase() === 'GENERAL' || workflowType === 'GENERAL')
+
+  const customRuntimeMoveSteps = useMemo(() => {
+    if (!isCustomWf || !selectedWorkflow?.steps) return []
+    return selectedWorkflow.steps
+      .filter((step) => {
+        const stype = (step.type ?? '').toUpperCase()
+        if (stype !== 'MOVE' || typeof step.sequence !== 'number') return false
+        const cfg = step.configuration ?? null
+        const params = (cfg?.params as Record<string, unknown> | undefined) ?? cfg
+        const targetMode = typeof params?.target_mode === 'string' ? params.target_mode.toUpperCase() : ''
+        if (targetMode === 'RUNTIME') return true
+        if (targetMode === 'FIXED') return false
+        const rawTarget = params?.target
+        if (rawTarget === null || rawTarget === undefined) return true
+        if (typeof rawTarget === 'string' && rawTarget.includes('${')) return true
+        const t = rawTarget as Record<string, unknown>
+        return Number(t.x) === 0 && Number(t.y) === 0 && Number(t.theta) === 0
+      })
+      .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+  }, [isCustomWf, selectedWorkflow])
+
+  const customFixedMapMismatch = useMemo(() => {
+    if (!isCustomWf || !selectedWorkflow?.steps || !selectedMapId) return false
+    return selectedWorkflow.steps.some((step) => {
+      if ((step.type ?? '').toUpperCase() !== 'MOVE') return false
+      const cfg = step.configuration ?? null
+      const params = (cfg?.params as Record<string, unknown> | undefined) ?? cfg
+      const stepMapId = typeof params?.map_id === 'string' ? params.map_id.trim() : ''
+      return stepMapId.length > 0 && stepMapId !== selectedMapId
+    })
+  }, [isCustomWf, selectedWorkflow, selectedMapId])
+
+  useEffect(() => {
+    setSelectedShelfIds([])
+    setSelectedEndpointIds([])
+    setCustomStepTargets({})
+  }, [selectedWorkflowId, selectedMapId])
+
+  const anchoredShelfIds = useMemo(
+    () => new Set((snapshot?.shelfAnchors ?? []).map((a) => a.shelfId)),
+    [snapshot],
+  )
+
+  const canDispatchReason = useMemo(() => {
+    if (!selectedRobot) return 'Chưa chọn robot trực tuyến.'
+    if (selectedRobot.localizationState === 'LOCALIZING') {
+      return 'Robot đang tự động định vị...'
+    }
+    if (selectedRobot.localizationState !== 'LOCALIZED') {
+      return 'Robot chưa xác định vị trí trên bản đồ.'
+    }
+    if (isInventoryWf && selectedShelfIds.length === 0) {
+      return 'Vui lòng chọn ít nhất 1 kệ sách đã gắn trên bản đồ.'
+    }
+    if ((isPatrolWf || isFacilityGuidanceWf || isBookGuidanceWf) && selectedEndpointIds.length === 0) {
+      return 'Vui lòng chọn điểm dừng trên bản đồ.'
+    }
+    if (isCustomWf && customFixedMapMismatch) {
+      return 'Quy trình tùy chỉnh này có bước di chuyển gắn cố định với bản đồ khác.'
+    }
+    if (
+      isCustomWf &&
+      customRuntimeMoveSteps.some((s) => !customStepTargets[s.sequence ?? -1])
+    ) {
+      return 'Vui lòng chọn điểm đến cho tất cả bước di chuyển trong quy trình.'
+    }
+    return null
+  }, [
+    selectedRobot,
+    isInventoryWf,
+    isPatrolWf,
+    isFacilityGuidanceWf,
+    isBookGuidanceWf,
+    isCustomWf,
+    customRuntimeMoveSteps,
+    customFixedMapMismatch,
+    customStepTargets,
+    selectedShelfIds,
+    selectedEndpointIds,
+  ])
+
+  const handleDispatchJob = async () => {
+    if (!selectedRobot || !selectedWorkflow || !selectedMapId) return
+    setDispatchBusy(true)
     setError('')
     setNotice('')
     try {
-      await fn()
-    } catch (cause) {
-      setError(apiErrorMessage(cause, 'Thao tác thất bại.'))
+      const endpointsById = new Map((snapshot?.endpoints ?? []).map((ep) => [ep.id, ep]))
+      const scopeContext: Record<string, unknown> = { map_id: selectedMapId }
+      if (isInventoryWf) {
+        scopeContext.floor_id = selectedFloorId
+        scopeContext.target_shelves = selectedShelfIds
+      }
+      if (isPatrolWf) scopeContext.target_endpoints = selectedEndpointIds
+      if ((isFacilityGuidanceWf || isBookGuidanceWf) && selectedEndpointIds[0]) {
+        const ep = endpointsById.get(selectedEndpointIds[0])
+        scopeContext.endpoint_id = selectedEndpointIds[0]
+        if (ep) {
+          scopeContext.target = {
+            x: ep.positionX,
+            y: ep.positionY,
+            theta: ep.theta,
+          }
+        }
+      }
+      if (isBookGuidanceWf && selectedBookId) {
+        scopeContext.book_id = selectedBookId
+      }
+      if (isCustomWf && customRuntimeMoveSteps.length > 0) {
+        const targets: Record<string, string> = {}
+        for (const step of customRuntimeMoveSteps) {
+          const seq = step.sequence!
+          const endpointId = customStepTargets[seq]
+          if (endpointId) {
+            targets[String(seq)] = endpointId
+          }
+        }
+        scopeContext.targets = targets
+      }
+
+      const created = await operationsApi.createJob({
+        workflowId: selectedWorkflow.id,
+        priority: 'HIGH',
+        name: `${selectedWorkflow.name} — ${selectedRobot.name}`,
+        robotId: selectedRobot.id,
+        mapId: selectedMapId,
+        scopeContext,
+      })
+      await operationsApi.startJob(created.id)
+      setNotice('Đã giao nhiệm vụ cho robot.')
+      setRightTab('jobs')
+      await loadMapSnapshot()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể bắt đầu nhiệm vụ.')
     } finally {
-      setBusy('')
+      setDispatchBusy(false)
     }
   }
 
-  const handleEStop = () =>
-    runAction('estop', async () => {
-      await stopManual(runtimeId)
-      if (telemetry?.activeGoalId) {
-        await cancelNavigationGoal(runtimeId, telemetry.activeGoalId, '').catch(() => {})
-      }
-      setNotice('Đã gửi lệnh DỪNG KHẨN CẤP.')
-    })
-
-  const handleStopNavigation = () =>
-    runAction('stop-nav', async () => {
-      if (!telemetry?.activeGoalId) return
-      await cancelNavigationGoal(runtimeId, telemetry.activeGoalId, '')
-      setNotice('Đã gửi yêu cầu hủy điều hướng.')
-    })
-
-  const handleStartNav2 = () =>
-    runAction('nav2', async () => {
-      if (!activeMapId) throw new Error('Chưa chọn bản đồ.')
-      await startNavigationMode(activeMapId, '')
-      await refreshRuntimes()
-      setNotice('Đã bật Nav2. Robot đang tự động định vị.')
-    })
-
-  const handleMapAction = () =>
-    runAction('map-cmd', async () => {
-      if (!draft) return
-      if (mapMode === 'INITIAL_POSE') {
-        await setInitialPose(runtimeId, draft, '')
-        setNotice('Đã gửi vị trí ban đầu. Robot sẽ chờ định vị ổn định.')
-      } else {
-        const res = await sendNavigationGoal(runtimeId, draft, '')
-        setNotice(`Đã gửi điểm đích điều hướng (${res.commandId.slice(0, 8)}).`)
-      }
-      setDraft(null)
-    })
-
-  const handleDrive = (vx: number, vy: number, wz: number) => {
-    void sendManualVelocity(
-      runtimeId,
-      { linearX: vx, linearY: vy, angularZ: wz },
-      '',
-    ).catch((cause) => setError(apiErrorMessage(cause, 'Không gửi được lệnh lái tay.')))
-  }
-
-  const handleDispatch = () =>
-    runAction('dispatch', async () => {
-      if (!selectedWorkflow) return
-      const initialContext: Record<string, unknown> = {}
-      if (activeMapId) initialContext.map_id = activeMapId
-      if (mapContext?.floorId) initialContext.floor_id = mapContext.floorId
-      if (telemetry?.battery !== null && telemetry?.battery !== undefined) {
-        initialContext.battery_pct = telemetry.battery
-      }
-
-      workflowInputs.forEach((name) => {
-        const lower = name.toLowerCase()
-        if (name === 'scope_type') {
-          if (needsEndpointChoices) initialContext[name] = 'ENDPOINTS'
-          else if (needsShelfChoices) initialContext[name] = 'SHELVES'
-          else initialContext[name] = scopeType
-          return
-        }
-        if (isEndpointInput(name)) {
-          const selected = selectedEndpointValues[name]
-          if (!selected) return
-          if (lower === 'charging_endpoint') {
-            if (typeof selected !== 'string') return
-            const ep = selectableChargerEndpoints.find((item) => item.id === selected)
-            if (ep) initialContext[name] = { x: ep.positionX, y: ep.positionY, theta: ep.theta }
-          } else {
-            initialContext[name] = selected
-          }
-          if (lower === 'charging_endpoint' || lower === 'charger_endpoint_id') {
-            initialContext.charger_endpoint_id = typeof selected === 'string' ? selected : selected[0]
-          }
-          return
-        }
-        if (isShelfInput(name)) {
-          const selected = selectedShelfValues[name]
-          if (selected) initialContext[name] = selected
-          return
-        }
-        if (lower === 'book_id' && selectedBook) {
-          initialContext[name] = selectedBook.id
-          return
-        }
-        if (lower === 'book_item_id' && selectedBookItemId) {
-          initialContext[name] = selectedBookItemId
-          return
-        }
-        if (lower === 'query' && selectedBook) initialContext[name] = selectedBook.title
-        if (isFacilityInput(name) && selectedFacilityId) initialContext[name] = selectedFacilityId
-      })
-
-      const job = await createJob({
-        workflowId: selectedWorkflow.id,
-        priority,
-        runtimeId,
-        initialContext,
-      })
-      setJobId(job.id)
-      try {
-        await startJob(job.id, runtimeId, null)
-        setExecution({ jobId: job.id, runtimeId, status: 'ACCEPTED' })
-        setNotice(`Đã điều phối nhiệm vụ ${job.id.slice(0, 8)} đến ${selectedRobot?.name ?? runtimeId}.`)
-      } catch (cause) {
-        setExecution({
-          jobId: job.id,
-          runtimeId,
-          status: 'QUEUED',
-          error: apiErrorMessage(cause, 'Không thể khởi chạy nhiệm vụ.'),
-        })
-        throw cause
-      }
-    })
-
-  const handleCancelJob = () =>
-    runAction('cancel-job', async () => {
-      if (!jobId) return
-      const response = await cancelJob(jobId)
-      const status = response?.status?.toUpperCase() ?? 'CANCELLED'
-      setExecution((cur) => (cur ? { ...cur, ...response, status } : cur))
-      setNotice(
-        status === 'CANCEL_REQUESTED'
-          ? 'Đã lưu yêu cầu hủy. Đang chờ robot xác nhận.'
-          : 'Nhiệm vụ đã được hủy.',
-      )
-    })
-
-  const sendEvent = (data?: unknown) =>
-    runAction('event', async () => {
-      if (!jobId || !execution?.expectedEventType) return
-      const payload = data ?? parseInitialContext(eventText)
-      await submitJobEvent(jobId, execution.expectedEventType, payload)
-      setNotice(`Đã gửi sự kiện ${execution.expectedEventType}.`)
-    })
-
-  const navLabel = !online
-    ? 'Ngoại tuyến'
-    : !localized
-      ? runtimeStateLabels[telemetry?.localizationState ?? 'UNKNOWN'] ?? telemetry?.localizationState ?? 'Chưa định vị'
-      : !navReady
-        ? 'Nav2 chưa sẵn sàng'
-        : runtimeStateLabels[telemetry?.navigationState ?? 'IDLE'] ?? telemetry?.navigationState ?? 'Đang rảnh'
-
   return (
-    <div className="flex h-full flex-col gap-3 bg-background p-4 text-foreground">
-      {/* Header bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2.5 shadow-xs">
+    <div className="flex h-full flex-col bg-[#f8f9fc]">
+      {/* Top Bar: Floor -> Ready Map */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="text-base font-bold tracking-tight text-foreground">Vận hành</span>
+          <h1 className="text-base font-bold text-slate-900">Trung tâm vận hành</h1>
 
-          {activeRobots.length > 0 ? (
-            <select
-              value={selectedRobotId}
-              onChange={(e) => {
-                setSelectedRobotId(e.target.value)
-                setRobotSession(null)
-              }}
-              className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1 text-xs font-semibold text-foreground outline-none focus:border-primary"
-            >
-              {activeRobots.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name} ({r.serial_number}) • {r.connection_state}
+          <select
+            value={selectedFloorId}
+            onChange={(e) => setSelectedFloorId(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-800"
+          >
+            {floors.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedMapId}
+            onChange={(e) => setSelectedMapId(e.target.value)}
+            disabled={readyMaps.length === 0}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-800 disabled:bg-slate-50"
+          >
+            {readyMaps.length === 0 ? (
+              <option value="">Chưa có bản đồ Sẵn sàng</option>
+            ) : (
+              readyMaps.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} (Sẵn sàng)
                 </option>
-              ))}
-            </select>
-          ) : (
-            <span className="rounded border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
-              {runtime?.displayName ?? 'Chưa có robot ACTIVE'}
-            </span>
-          )}
-
-          <span
-            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${
-              online
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                : 'border-rose-200 bg-rose-50 text-rose-700'
-            }`}
-          >
-            <Radio className="h-3.5 w-3.5" />
-            {online ? 'Trực tuyến' : 'Ngoại tuyến'}
-          </span>
-
-          <span className="text-xs text-muted-foreground">
-            Pin:{' '}
-            <strong className="text-foreground">
-              {telemetry?.battery != null ? `${telemetry.battery.toFixed(0)}%` : '—'}
-            </strong>
-          </span>
-
-          <span className="text-xs text-muted-foreground">
-            Trạng thái:{' '}
-            <strong className={localized && navReady ? 'text-emerald-700' : 'text-amber-700'}>{navLabel}</strong>
-          </span>
-
-          {telemetry && (
-            <span className="hidden font-mono text-xs text-muted-foreground xl:inline">
-              ({telemetry.pose.x.toFixed(2)}, {telemetry.pose.y.toFixed(2)})
-            </span>
-          )}
+              ))
+            )}
+          </select>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {telemetry?.activeGoalId && (
-            <button
-              type="button"
-              onClick={() => void handleStopNavigation()}
-              disabled={Boolean(busy)}
-              className="flex items-center gap-1.5 rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-            >
-              <CircleStop className="h-4 w-4" />
-              Dừng điều hướng
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => void handleEStop()}
-            disabled={!online || Boolean(busy)}
-            className="flex items-center gap-2 rounded-md bg-destructive px-4 py-2 text-xs font-bold text-destructive-foreground shadow-xs hover:opacity-90 disabled:opacity-50"
-          >
-            <AlertOctagon className="h-4 w-4" /> DỪNG KHẨN CẤP
-          </button>
-        </div>
-      </header>
-
-      {/* Main 2-column grid (2D map only on left, Workflow dispatch & controls on right) */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[1.65fr_1fr]">
-        {/* Left: 2D Map */}
-        <div className="flex min-h-[420px] flex-col gap-2.5 rounded-lg border border-border bg-card p-3 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {maps.length > 0 ? (
-                <select
-                  value={activeMapId}
-                  onChange={(e) => setSelectedMapId(e.target.value)}
-                  className="rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground outline-none focus:border-primary"
-                >
-                  {maps.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} (v{m.version}){(m.status ?? '').toUpperCase() === 'ACTIVE' ? ' ★' : ''}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="rounded-md border border-border bg-secondary px-2.5 py-1.5 text-xs font-semibold text-foreground">
-                  {mapLabel}
-                </span>
-              )}
-
-              {online && (!navReady || (activeMapId && telemetry?.activeMapId !== activeMapId)) && (
-                <button
-                  type="button"
-                  onClick={() => void handleStartNav2()}
-                  disabled={!activeMapId || Boolean(busy)}
-                  className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                >
-                  <Navigation className="h-3.5 w-3.5" />
-                  {busy === 'nav2' ? 'Đang bật Nav2...' : 'Bật Nav2'}
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setShowEndpoints((v) => !v)}
-                className={`rounded-md px-2 py-1 font-medium ${
-                  showEndpoints
-                    ? 'border border-primary/40 bg-primary/10 text-primary'
-                    : 'border border-border bg-secondary text-muted-foreground'
-                }`}
-              >
-                Điểm ({endpoints.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowZones((v) => !v)}
-                className={`rounded-md px-2 py-1 font-medium ${
-                  showZones
-                    ? 'border border-amber-400 bg-amber-50 text-amber-700'
-                    : 'border border-border bg-secondary text-muted-foreground'
-                }`}
-              >
-                Vùng ({zones.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAllLabels((v) => !v)}
-                className={`rounded-md px-2 py-1 font-medium ${
-                  showAllLabels
-                    ? 'border border-primary bg-primary/10 text-primary'
-                    : 'border border-border bg-secondary text-secondary-foreground'
-                }`}
-              >
-                {showAllLabels ? 'Ẩn bớt tên' : 'Hiện tất cả tên'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
-                className="rounded-md border border-border bg-secondary px-1.5 py-1 text-secondary-foreground hover:bg-muted"
-                title="Thu nhỏ"
-              >
-                <ZoomOut className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom(1)}
-                className="rounded-md border border-border bg-secondary px-2 py-1 font-medium text-secondary-foreground hover:bg-muted"
-                title="Đặt lại zoom"
-              >
-                {Math.round(zoom * 100)}%
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.min(4, Number((z + 0.5).toFixed(1))))}
-                className="rounded-md border border-border bg-secondary px-1.5 py-1 text-secondary-foreground hover:bg-muted"
-                title="Phóng to"
-              >
-                <ZoomIn className="h-3.5 w-3.5" />
-              </button>
-
-              <span className="mx-0.5 h-4 w-px bg-border" />
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMapMode('GOAL')
-                  setDraft(null)
-                }}
-                className={`rounded-md px-2.5 py-1.5 font-medium transition ${
-                  mapMode === 'GOAL'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'border border-border bg-secondary text-secondary-foreground hover:bg-muted'
-                }`}
-              >
-                Điểm đích
-              </button>
-              <button
-                type="button"
-                disabled={!online}
-                onClick={() => {
-                  setMapMode('INITIAL_POSE')
-                  setDraft(null)
-                }}
-                className={`rounded-md px-2.5 py-1.5 font-medium transition disabled:opacity-45 ${
-                  mapMode === 'INITIAL_POSE'
-                    ? 'bg-amber-600 text-white'
-                    : 'border border-border bg-secondary text-secondary-foreground hover:bg-muted'
-                }`}
-              >
-                <Crosshair className="mr-1 inline h-3.5 w-3.5" />
-                Vị trí ban đầu
-              </button>
-
-              {draft && (
-                <button
-                  type="button"
-                  onClick={() => void handleMapAction()}
-                  disabled={
-                    (mapMode === 'GOAL' ? !canSendGoal : !canSetInitialPose) || Boolean(busy)
-                  }
-                  className="rounded-md bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-45"
-                >
-                  Xác nhận ({draft.x.toFixed(1)}, {draft.y.toFixed(1)})
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-hidden rounded-md border border-border bg-muted">
-            {mapMeta ? (
-              <OperationsMap2D
-                map={mapMeta}
-                robot={telemetry?.pose}
-                draft={draft}
-                path={telemetry?.plannedPath}
-                endpoints={endpoints}
-                zones={zones}
-                showEndpoints={showEndpoints}
-                showZones={showZones}
-                showAllLabels={showAllLabels}
-                zoom={zoom}
-                onDraftChange={(pose) => {
-                  if (online) setDraft(pose)
-                }}
-                onEndpointClick={(ep) => {
-                  if (online && mapMode === 'GOAL') {
-                    setDraft({ x: ep.positionX, y: ep.positionY, yaw: ep.theta })
-                    setNotice(`Đã chọn điểm đích "${ep.name}" — bấm Xác nhận để robot di chuyển.`)
-                  }
-                }}
-              />
-            ) : (
-              <div className="flex h-full items-center justify-center px-4 text-center text-xs text-muted-foreground">
-                {mapLoading ? (
-                  <span className="flex items-center gap-2">
-                    <LoaderCircle className="h-4 w-4 animate-spin" /> Đang tải bản đồ 2D…
-                  </span>
-                ) : (
-                  mapError || 'Chưa có dữ liệu bản đồ 2D.'
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right: Workflow Dispatch + Execution + Manual Controls */}
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-card p-3 shadow-xs">
-          {/* Workflow & Dispatch */}
-          <section className="flex flex-col gap-2.5 rounded-md border border-border bg-secondary p-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary">
-                <Activity className="h-3.5 w-3.5" /> Tạo & điều phối nhiệm vụ
-              </h2>
-              {selectedWorkflow && (
-                <button
-                  type="button"
-                  onClick={() => setShowSteps((v) => !v)}
-                  className="text-[11px] font-medium text-primary hover:underline"
-                >
-                  {showSteps ? 'Ẩn các bước' : `Xem ${workflowSteps(selectedWorkflow).length} bước`}
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-[1fr_105px] gap-2">
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Quy trình</label>
-                <select
-                  value={workflowId}
-                  onChange={(event) => {
-                    setWorkflowId(event.target.value)
-                    setJobId('')
-                    setExecution(null)
-                    setSelectedEndpointValues({})
-                    setSelectedShelfValues({})
-                    setSelectedBookId('')
-                    setSelectedBookItemId('')
-                    setSelectedFacilityId('')
-                    const chosenWf = event.target.value
-                      ? workflows.find((w) => w.id === event.target.value)
-                      : undefined
-                    setScopeType(
-                      (chosenWf?.code ?? chosenWf?.type ?? '').toUpperCase() === 'BOOKSHELF_INVENTORY'
-                        ? 'SHELVES'
-                        : 'ENDPOINTS',
-                    )
-                    setError('')
-                  }}
-                  className={fieldClass}
-                >
-                  {workflows.length === 0 && <option value="">Không có quy trình hoạt động</option>}
-                  {workflows.map((wf) => (
-                    <option key={wf.id} value={wf.id}>
-                      {wf.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Ưu tiên</label>
-                <select value={priority} onChange={(e) => setPriority(e.target.value)} className={fieldClass}>
-                  <option>LOW</option>
-                  <option>NORMAL</option>
-                  <option>HIGH</option>
-                  <option>URGENT</option>
-                </select>
-              </div>
-            </div>
-
-            {showSteps && selectedWorkflow && (
-              <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-border bg-card p-2">
-                {workflowSteps(selectedWorkflow).map((step) => {
-                  const active =
-                    execution?.currentStep === step.id ||
-                    execution?.currentStep === step.name ||
-                    execution?.currentStep ===
-                      String(step.configuration?.sequence ?? step.configuration?.id ?? step.sequence)
-                  return (
-                    <div
-                      key={step.id}
-                      className={`flex items-center gap-2 rounded px-2 py-1 text-xs ${
-                        active ? 'bg-primary/10 font-semibold text-primary' : 'text-muted-foreground'
-                      }`}
-                    >
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${active ? 'bg-primary' : 'bg-border'}`} />
-                      <span className="truncate">
-                        {step.sequence}. {step.name}
-                      </span>
-                      <span className="ml-auto shrink-0 text-[10px] uppercase opacity-75">{step.type}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-
-            {/* Dynamic Workflow Inputs */}
-            <div className="rounded-md border border-border bg-card p-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-foreground">Thông tin cần chọn</p>
-                {mapContext && (needsEndpointChoices || needsShelfChoices) && (
-                  <span className="max-w-32 truncate rounded-full bg-secondary px-2 py-0.5 text-[10px] text-muted-foreground">
-                    {mapContext.name}
-                  </span>
-                )}
-              </div>
-
-              {inputDataLoading || mapContextLoading || facilityDataLoading ? (
-                <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                  <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> Đang tải danh sách lựa chọn…
-                </p>
-              ) : (
-                <div className="mt-2 max-h-56 space-y-2.5 overflow-y-auto pr-1">
-                  {endpointInputs.map((name) => {
-                    const choices = name.toLowerCase().includes('charg')
-                      ? selectableChargerEndpoints
-                      : selectableRegularEndpoints
-                    const isMultiple = isMultipleEndpointInput(name)
-                    const selected = selectedEndpointValues[name]
-                    return (
-                      <div key={name}>
-                        <p className="mb-1 text-[11px] font-medium text-foreground">
-                          {inputLabel(name)}
-                          {isMultiple ? ' · chọn một hoặc nhiều' : ''}
-                        </p>
-                        {isMultiple ? (
-                          <div className="max-h-28 divide-y divide-border overflow-y-auto rounded border border-border bg-card">
-                            {choices.map((ep) => {
-                              const selectedIds = Array.isArray(selected) ? selected : []
-                              return (
-                                <label
-                                  key={ep.id}
-                                  className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-xs hover:bg-muted"
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={selectedIds.includes(ep.id)}
-                                    onChange={() =>
-                                      setSelectedEndpointValues((cur) => ({
-                                        ...cur,
-                                        [name]: selectedIds.includes(ep.id)
-                                          ? selectedIds.filter((id) => id !== ep.id)
-                                          : [...selectedIds, ep.id],
-                                      }))
-                                    }
-                                    className="h-3.5 w-3.5 accent-primary"
-                                  />
-                                  <span className="min-w-0 flex-1 truncate">{endpointLabel(ep)}</span>
-                                  <span className="text-[10px] text-muted-foreground">
-                                    {ep.endpointType === 'PARK' ? 'Điểm đỗ' : 'Điều hướng'}
-                                  </span>
-                                </label>
-                              )
-                            })}
-                            {!choices.length && (
-                              <p className="px-2.5 py-2 text-xs text-muted-foreground">
-                                Không có điểm phù hợp trên bản đồ.
-                              </p>
-                            )}
-                          </div>
-                        ) : (
-                          <select
-                            value={typeof selected === 'string' ? selected : ''}
-                            onChange={(e) =>
-                              setSelectedEndpointValues((cur) => ({ ...cur, [name]: e.target.value }))
-                            }
-                            className={fieldClass}
-                          >
-                            <option value="">Chọn {inputLabel(name).toLocaleLowerCase('vi-VN')}</option>
-                            {choices.map((ep) => (
-                              <option key={ep.id} value={ep.id}>
-                                {endpointLabel(ep)} ·{' '}
-                                {ep.endpointType === 'CHARGER'
-                                  ? 'Trạm sạc'
-                                  : ep.endpointType === 'PARK'
-                                    ? 'Điểm đỗ'
-                                    : 'Điều hướng'}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-                    )
-                  })}
-
-                  {shelfInputs.map((name) => {
-                    const isMultiple = isMultipleShelfInput(name)
-                    const selected = selectedShelfValues[name]
-                    const selectedIds = Array.isArray(selected) ? selected : []
-                    const selectedCount = Array.isArray(selected) ? selected.length : selected ? 1 : 0
-                    return (
-                      <div key={name}>
-                        <p className="mb-1 text-[11px] font-medium text-foreground">
-                          {inputLabel(name)}
-                          {isMultiple ? ' · chọn một hoặc nhiều kệ' : ''}
-                        </p>
-                        {isMultiple ? (
-                          <div className="max-h-28 divide-y divide-border overflow-y-auto rounded border border-border bg-card">
-                            {selectableShelves.map(({ shelf, aisle }) => (
-                              <label
-                                key={shelf.id}
-                                className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-xs hover:bg-muted"
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={selectedIds.includes(shelf.id)}
-                                  onChange={() =>
-                                    setSelectedShelfValues((cur) => ({
-                                      ...cur,
-                                      [name]: selectedIds.includes(shelf.id)
-                                        ? selectedIds.filter((id) => id !== shelf.id)
-                                        : [...selectedIds, shelf.id],
-                                    }))
-                                  }
-                                  className="h-3.5 w-3.5 accent-primary"
-                                />
-                                <span className="min-w-0 flex-1 truncate">{shelf.name}</span>
-                                <span className="max-w-20 truncate text-[10px] text-muted-foreground">
-                                  {aisle.name}
-                                </span>
-                              </label>
-                            ))}
-                            {!selectableShelves.length && (
-                              <p className="px-2.5 py-2 text-xs text-muted-foreground">
-                                Không có kệ đủ điều kiện trên bản đồ này.
-                              </p>
-                            )}
-                          </div>
-                        ) : (
-                          <select
-                            value={typeof selected === 'string' ? selected : ''}
-                            onChange={(e) =>
-                              setSelectedShelfValues((cur) => ({ ...cur, [name]: e.target.value }))
-                            }
-                            className={fieldClass}
-                          >
-                            <option value="">Chọn {inputLabel(name).toLocaleLowerCase('vi-VN')}</option>
-                            {selectableShelves.map(({ shelf, aisle }) => (
-                              <option key={shelf.id} value={shelf.id}>
-                                {shelf.name} · {aisle.name}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        {isMultiple && (
-                          <p className="mt-1 text-[10px] text-muted-foreground">Đã chọn {selectedCount} kệ</p>
-                        )}
-                      </div>
-                    )
-                  })}
-
-                  {needsBookChoices && (
-                    <div className="space-y-2">
-                      <label className="block text-[11px] font-medium text-foreground">
-                        Sách cần dùng trong quy trình
-                        <select
-                          value={selectedBookId}
-                          onChange={(e) => {
-                            setSelectedBookId(e.target.value)
-                            setSelectedBookItemId('')
-                          }}
-                          className={`${fieldClass} mt-1`}
-                        >
-                          <option value="">Chọn sách</option>
-                          {availableBooks.map((book) => (
-                            <option key={book.id} value={book.id}>
-                              {book.title} · {book.author}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {needsBookItemChoice && (
-                        <label className="block text-[11px] font-medium text-foreground">
-                          Bản sách
-                          <select
-                            value={selectedBookItemId}
-                            onChange={(e) => setSelectedBookItemId(e.target.value)}
-                            disabled={!selectedBookId || bookItemsLoading}
-                            className={`${fieldClass} mt-1 disabled:opacity-50`}
-                          >
-                            <option value="">{bookItemsLoading ? 'Đang tải bản sách…' : 'Chọn bản sách'}</option>
-                            {availableBookItems.map((item) => (
-                              <option key={item.id} value={item.id}>
-                                {item.barcode} · {item.status}
-                              </option>
-                            ))}
-                          </select>
-                          {selectedBookId && !bookItemsLoading && !availableBookItems.length && (
-                            <span className="mt-1 block font-normal text-amber-700">
-                              Sách này chưa có bản sách để chọn.
-                            </span>
-                          )}
-                        </label>
-                      )}
-                    </div>
-                  )}
-
-                  {facilityInputs.map((name) => (
-                    <label key={name} className="block text-[11px] font-medium text-foreground">
-                      {inputLabel(name)}
-                      <select
-                        value={selectedFacilityId}
-                        onChange={(e) => setSelectedFacilityId(e.target.value)}
-                        className={`${fieldClass} mt-1`}
-                      >
-                        <option value="">Chọn địa điểm</option>
-                        {availableFacilities.map((facility) => (
-                          <option key={facility.facilityId} value={facility.facilityId}>
-                            {facility.name} · {facility.type}
-                          </option>
-                        ))}
-                      </select>
-                      {!availableFacilities.length && (
-                        <span className="mt-1 block font-normal text-muted-foreground">
-                          Không có địa điểm trên bản đồ đang hoạt động.
-                        </span>
-                      )}
-                    </label>
-                  ))}
-
-                  {needsScopeSelection && (
-                    <label className="block text-[11px] font-medium text-foreground">
-                      Phạm vi
-                      <select
-                        value={scopeType}
-                        onChange={(e) => setScopeType(e.target.value)}
-                        className={`${fieldClass} mt-1`}
-                      >
-                        <option value="ENDPOINTS">Các điểm điều hướng</option>
-                        <option value="SHELVES">Các kệ sách</option>
-                        <option value="ALL">Toàn bộ bản đồ</option>
-                      </select>
-                    </label>
-                  )}
-
-                  {!needsEndpointChoices &&
-                    !needsShelfChoices &&
-                    !needsBookChoices &&
-                    !needsFacilityChoices &&
-                    !unsupportedInputs.length && (
-                      <p className="text-xs text-muted-foreground">
-                        Workflow tự lấy dữ liệu cần thiết từ robot và các bước đã cấu hình.
-                      </p>
-                    )}
-
-                  {unsupportedInputs.length > 0 && (
-                    <p className="rounded border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
-                      Workflow yêu cầu dữ liệu chưa hỗ trợ chọn nhanh: {unsupportedInputs.map(inputLabel).join(', ')}.
-                    </p>
-                  )}
-
-                  {mapContextError && (
-                    <p className="rounded border border-rose-200 bg-rose-50 px-2.5 py-2 text-xs text-rose-800">
-                      {mapContextError}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void handleDispatch()}
-              disabled={!canDispatch || Boolean(busy) || (Boolean(jobId) && !terminalJob)}
-              className="flex w-full items-center justify-center gap-2 rounded-md bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-            >
-              {busy === 'dispatch' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-              Điều phối
-            </button>
-
-            {!canDispatch && (
-              <p className="text-[11px] text-amber-700">
-                Robot cần trực tuyến, đã định vị và sẵn sàng Nav2.
-              </p>
-            )}
-          </section>
-
-          {/* Job Execution Tracker */}
-          <section className="flex flex-col gap-2 rounded-md border border-border bg-secondary p-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">Thực thi nhiệm vụ</h2>
-              {execution && <StatusPill status={execution.status} />}
-            </div>
-
-            {execution ? (
-              <div className="space-y-2 text-xs">
-                <div className="grid grid-cols-2 gap-1.5 rounded-md border border-border bg-card p-2.5">
-                  <span className="text-muted-foreground">Mã nhiệm vụ</span>
-                  <span className="truncate font-mono text-foreground">{execution.jobId}</span>
-                  <span className="text-muted-foreground">Bước hiện tại</span>
-                  <span className="truncate font-medium text-foreground">
-                    {execution.currentStepName ?? execution.currentStep ?? 'Đang chờ robot'}
-                  </span>
-                  <span className="text-muted-foreground">Loại bước</span>
-                  <span className="text-foreground">
-                    {workflowStepTypeLabels[execution.currentStepType ?? ''] ?? execution.currentStepType ?? '—'}
-                  </span>
-                  <span className="text-muted-foreground">Cập nhật</span>
-                  <span className="text-foreground">{formatProjectTime(execution.updatedAt)}</span>
-                </div>
-
-                {execution.error && (
-                  <p className="rounded border border-rose-200 bg-rose-50 p-2 text-xs text-rose-700">
-                    {execution.error}
-                  </p>
-                )}
-
-                {execution.expectedEventType && (
-                  <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5">
-                    <p className="text-xs font-semibold text-amber-900">
-                      {execution.expectedEventType === 'CHARGER_CONNECTED'
-                        ? 'Robot đã vào trạm. Xác nhận dây sạc đã được kết nối.'
-                        : `Đang chờ ${execution.expectedEventType}`}
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {(execution.allowedValues ?? []).map((value) => (
-                        <button
-                          key={value}
-                          type="button"
-                          onClick={() => void sendEvent({ value })}
-                          disabled={Boolean(busy)}
-                          className="rounded bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                        >
-                          {execution.expectedEventType === 'CHARGER_CONNECTED' && value === 'CONFIRMED'
-                            ? 'Đã cắm sạc'
-                            : value}
-                        </button>
-                      ))}
-                    </div>
-                    {execution.expectedEventType !== 'CHARGER_CONNECTED' && (
-                      <>
-                        <textarea
-                          value={eventText}
-                          onChange={(e) => setEventText(e.target.value)}
-                          rows={2}
-                          className={`${fieldClass} mt-2 font-mono`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void sendEvent()}
-                          disabled={Boolean(busy)}
-                          className="mt-1.5 rounded border border-primary px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-50"
-                        >
-                          Gửi sự kiện
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {!terminalJob && (
-                  <button
-                    type="button"
-                    onClick={() => void handleCancelJob()}
-                    disabled={Boolean(busy) || cancellationPending}
-                    className="flex w-full items-center justify-center gap-1.5 rounded border border-rose-300 bg-card py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                  >
-                    <CircleStop className="h-3.5 w-3.5" />
-                    {cancellationPending ? 'Đang chờ robot xác nhận hủy' : 'Hủy nhiệm vụ'}
-                  </button>
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                Điều phối quy trình để theo dõi trạng thái thực thi trực tiếp.
-              </p>
-            )}
-          </section>
-
-          {/* Collapsible Manual Controls */}
-          <section className="rounded-md border border-border bg-secondary">
-            <button
-              type="button"
-              onClick={() => setShowManualControls((v) => !v)}
-              className="flex w-full items-center justify-between px-3 py-2 text-xs font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground"
-            >
-              <span>Điều khiển thủ công</span>
-              {showManualControls ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-            </button>
-            {showManualControls && (
-              <div className="grid grid-cols-3 gap-1.5 border-t border-border p-3 text-xs text-foreground">
-                <DriveBtn onClick={() => handleDrive(0, 0, 0.45)} title="Xoay trái" disabled={!online}>
-                  <RotateCcw className="h-4 w-4" />
-                </DriveBtn>
-                <DriveBtn onClick={() => handleDrive(0.18, 0, 0)} title="Tiến" disabled={!online}>
-                  <ArrowUp className="h-4 w-4" />
-                </DriveBtn>
-                <DriveBtn onClick={() => handleDrive(0, 0, -0.45)} title="Xoay phải" disabled={!online}>
-                  <RotateCw className="h-4 w-4" />
-                </DriveBtn>
-                <DriveBtn onClick={() => handleDrive(0, 0.16, 0)} title="Ngang trái" disabled={!online}>
-                  <ArrowLeft className="h-4 w-4" />
-                </DriveBtn>
-                <button
-                  type="button"
-                  onClick={() => void stopManual(runtimeId)}
-                  disabled={!online}
-                  title="Dừng"
-                  className="flex items-center justify-center rounded bg-destructive p-2 text-destructive-foreground hover:opacity-90 disabled:opacity-45"
-                >
-                  <Square className="h-4 w-4" />
-                </button>
-                <DriveBtn onClick={() => handleDrive(0, -0.16, 0)} title="Ngang phải" disabled={!online}>
-                  <ArrowRight className="h-4 w-4" />
-                </DriveBtn>
-                <div />
-                <DriveBtn onClick={() => handleDrive(-0.18, 0, 0)} title="Lùi" disabled={!online}>
-                  <ArrowDown className="h-4 w-4" />
-                </DriveBtn>
-                <div />
-              </div>
-            )}
-          </section>
+        <div className="flex items-center gap-2 text-xs">
+          <span className="rounded-full bg-emerald-50 px-3 py-1 font-medium text-emerald-700">
+            {onlineRobots.length} Trực tuyến
+          </span>
+          <span className="rounded-full bg-sky-50 px-3 py-1 font-medium text-sky-700">
+            {activeJobs.length} Việc đang chạy
+          </span>
         </div>
       </div>
 
-      {/* Toast notification */}
-      {(notice || error || telemetry?.error) && (
-        <div
-          role={error || telemetry?.error ? 'alert' : 'status'}
-          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-2 rounded-lg border p-3 text-sm shadow-xl ${
-            error || telemetry?.error
-              ? 'border-rose-300 bg-rose-950 text-rose-100'
-              : 'border-cyan-400 bg-[#173b46] text-cyan-50'
-          }`}
-        >
-          {error || telemetry?.error ? (
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          ) : (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-          )}
-          <span>{error || telemetry?.error || notice}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setError('')
-              setNotice('')
+      {/* Main Split: 75% Map / 25% Context Panel */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
+        <div className="flex min-h-0 lg:col-span-9">
+          <OperationsMapCanvas
+            previewUrl={previewUrl}
+            resolution={snapshot?.map.resolution || 0.05}
+            originX={snapshot?.map.originX ?? 0}
+            originY={snapshot?.map.originY ?? 0}
+            endpoints={snapshot?.endpoints ?? []}
+            zones={snapshot?.zones ?? []}
+            robots={onlineRobots}
+            selectedRobotId={selectedRobotId}
+            onSelectRobot={(rid) => {
+              setSelectedRobotId(rid)
+              setRightTab('robots')
             }}
-            aria-label="Đóng thông báo"
-            className="ml-2"
-          >
-            ×
-          </button>
+            placingInitialPose={placingInitialPose}
+            onCancelInitialPose={() => setPlacingInitialPose(false)}
+            onSubmitInitialPose={async (pose) => {
+              if (!selectedRobot) return
+              await operationsApi.setInitialPose(selectedRobot.id, pose)
+              setPlacingInitialPose(false)
+              setNotice('Đã gửi vị trí chỉ định xuống robot.')
+            }}
+            showCamera={showCamera}
+            onCloseCamera={() => setShowCamera(false)}
+            showManualDrive={showManualDrive}
+            onCloseManualDrive={() => setShowManualDrive(false)}
+            onEmergencyStop={() => {
+              if (selectedRobot) void operationsApi.manualStop(selectedRobot.id)
+            }}
+          />
         </div>
-      )}
+
+        {/* Right 25% Panel */}
+        <div className="flex min-h-0 flex-col border-l border-slate-200 bg-white lg:col-span-3">
+          {/* Tabs: Robot / Jobs */}
+          <div className="grid grid-cols-2 border-b border-slate-200 text-sm font-medium">
+            <button
+              type="button"
+              onClick={() => setRightTab('robots')}
+              className={`inline-flex items-center justify-center gap-1.5 border-b-2 py-3 ${
+                rightTab === 'robots'
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Bot className="h-4 w-4" />
+              Robot ({onlineRobots.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('jobs')}
+              className={`inline-flex items-center justify-center gap-1.5 border-b-2 py-3 ${
+                rightTab === 'jobs'
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <ClipboardList className="h-4 w-4" />
+              Việc ({activeJobs.length})
+            </button>
+          </div>
+
+          <div className="flex-1 space-y-4 overflow-y-auto p-4">
+            {error && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                {error}
+              </div>
+            )}
+            {notice && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                {notice}
+              </div>
+            )}
+
+            {rightTab === 'robots' ? (
+              <>
+                {/* Online robot selector */}
+                <div className="space-y-1.5">
+                  {onlineRobots.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                      Chưa có robot trực tuyến trên bản đồ này.
+                    </p>
+                  ) : (
+                    onlineRobots.map((robot) => {
+                      const active = robot.id === selectedRobotId
+                      return (
+                        <button
+                          key={robot.id}
+                          type="button"
+                          onClick={() => setSelectedRobotId(robot.id)}
+                          className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs transition ${
+                            active
+                              ? 'border-primary bg-primary/5'
+                              : 'border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div>
+                            <div className="font-semibold text-slate-900">{robot.name}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {getOperationalBadge(robot)}
+                            </div>
+                          </div>
+                          {robot.session?.battery != null && (
+                            <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                              <Battery className="h-3.5 w-3.5 text-slate-400" />
+                              {Math.round(robot.session.battery)}%
+                            </span>
+                          )}
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+
+                {/* Selected Robot Controls + Task Dispatch */}
+                {selectedRobot && (
+                  <div className="space-y-4 border-t border-slate-100 pt-4">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowCamera((v) => !v)}
+                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-medium ${
+                          showCamera
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        Xem Camera
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowManualDrive((v) => !v)}
+                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-medium ${
+                          showManualDrive
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Gamepad2 className="h-3.5 w-3.5" />
+                        Lái thủ công
+                      </button>
+                    </div>
+
+                    {/* Localization status */}
+                    {selectedRobot.localizationState === 'LOCALIZING' ? (
+                      <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs text-sky-800">
+                        <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                        <span>{LOCALIZATION_STATE_META.LOCALIZING.label}</span>
+                      </div>
+                    ) : selectedRobot.localizationState !== 'LOCALIZED' ? (
+                      <div className="space-y-2 rounded-xl border border-orange-200 bg-orange-50 p-3 text-xs text-orange-800">
+                        <div className="flex items-center gap-1.5 font-semibold">
+                          <AlertTriangle className="h-4 w-4 shrink-0" />
+                          <span>{LOCALIZATION_STATE_META.UNLOCALIZED.label}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPlacingInitialPose(true)}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-orange-600 py-2 font-medium text-white hover:bg-orange-700"
+                        >
+                          <Crosshair className="h-3.5 w-3.5" />
+                          {UI_ACTION_LABELS.SET_INITIAL_POSE}
+                        </button>
+                      </div>
+                    ) : null}
+
+                    {/* Task Dispatcher */}
+                    <div className="space-y-3 rounded-xl border border-slate-200 p-3">
+                      <h3 className="text-xs font-semibold text-slate-900 uppercase">
+                        Giao nhiệm vụ
+                      </h3>
+                      <select
+                        value={selectedWorkflowId}
+                        onChange={(e) => {
+                          setSelectedWorkflowId(e.target.value)
+                          setSelectedShelfIds([])
+                          setSelectedEndpointIds([])
+                        }}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                      >
+                        {workflows.map((wf) => (
+                          <option key={wf.id} value={wf.id}>
+                            {wf.name}
+                          </option>
+                        ))}
+                      </select>
+
+                      {isInventoryWf && (
+                        <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2 text-xs">
+                          <p className="font-medium text-slate-700">Chọn kệ kiểm kê:</p>
+                          {shelves.map((s) => {
+                            const anchored = anchoredShelfIds.has(s.id)
+                            return (
+                              <label
+                                key={s.id}
+                                className={`flex items-center justify-between gap-2 ${
+                                  anchored ? 'text-slate-700' : 'text-slate-400'
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-1.5">
+                                  <input
+                                    type="checkbox"
+                                    disabled={!anchored}
+                                    checked={selectedShelfIds.includes(s.id)}
+                                    onChange={(e) =>
+                                      setSelectedShelfIds((prev) =>
+                                        e.target.checked
+                                          ? [...prev, s.id]
+                                          : prev.filter((id) => id !== s.id),
+                                      )
+                                    }
+                                  />
+                                  {s.name}
+                                </span>
+                                {!anchored && <span className="text-[10px]">Chưa gắn bản đồ</span>}
+                              </label>
+                            )
+                          })}
+                        </div>
+                      )}
+
+                      {(isPatrolWf || isFacilityGuidanceWf || isBookGuidanceWf) && (
+                        <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2 text-xs">
+                          <p className="font-medium text-slate-700">Chọn điểm đến:</p>
+                          {(snapshot?.endpoints ?? []).filter((ep) => ep.isActive).map((ep) => (
+                            <label key={ep.id} className="flex items-center gap-1.5 text-slate-700">
+                              <input
+                                type={isPatrolWf ? 'checkbox' : 'radio'}
+                                name="endpoint-pick"
+                                checked={selectedEndpointIds.includes(ep.id)}
+                                onChange={(e) => {
+                                  if (isPatrolWf) {
+                                    setSelectedEndpointIds((prev) =>
+                                      e.target.checked
+                                        ? [...prev, ep.id]
+                                        : prev.filter((id) => id !== ep.id),
+                                    )
+                                  } else {
+                                    setSelectedEndpointIds([ep.id])
+                                  }
+                                }}
+                              />
+                              {ep.name}
+                            </label>
+                          ))}
+                        </div>
+                      )}
+
+                      {isBookGuidanceWf && (
+                        <select
+                          value={selectedBookId}
+                          onChange={(e) => setSelectedBookId(e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs"
+                        >
+                          {books.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.title}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+
+                      {isCustomWf && selectedWorkflow?.steps && selectedWorkflow.steps.length > 0 && (
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 text-[11px] text-slate-600">
+                          <span className="font-semibold text-slate-700">Các bước: </span>
+                          {[...selectedWorkflow.steps]
+                            .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+                            .map((s) => `${s.sequence}. ${s.name}`)
+                            .join(' → ')}
+                        </div>
+                      )}
+
+                      {isCustomWf && customRuntimeMoveSteps.length > 0 && (
+                        <div className="space-y-2 rounded-lg border border-slate-200 p-2 text-xs">
+                          <p className="font-medium text-slate-700">
+                            Chọn điểm đến cho các bước di chuyển:
+                          </p>
+                          {customRuntimeMoveSteps.map((step) => {
+                            const seq = step.sequence!
+                            return (
+                              <label key={step.id} className="block space-y-1">
+                                <span className="text-[11px] text-slate-500">
+                                  Bước {seq}: {step.name}
+                                </span>
+                                <select
+                                  value={customStepTargets[seq] ?? ''}
+                                  onChange={(e) =>
+                                    setCustomStepTargets((prev) => ({
+                                      ...prev,
+                                      [seq]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                                >
+                                  <option value="">-- Chọn điểm trên bản đồ --</option>
+                                  {(snapshot?.endpoints ?? [])
+                                    .filter((ep) => ep.isActive)
+                                    .map((ep) => (
+                                      <option key={ep.id} value={ep.id}>
+                                        {ep.name}
+                                      </option>
+                                    ))}
+                                </select>
+                              </label>
+                            )
+                          })}
+                        </div>
+                      )}
+
+                      {canDispatchReason && (
+                        <p className="text-[11px] text-amber-700">{canDispatchReason}</p>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={dispatchBusy || Boolean(canDispatchReason)}
+                        onClick={handleDispatchJob}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary py-2.5 text-xs font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        {dispatchBusy ? 'Đang khởi chạy...' : 'Bắt đầu nhiệm vụ'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="space-y-4">
+                {jobs.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-slate-500">
+                    Chưa có nhiệm vụ nào trên bản đồ này.
+                  </p>
+                ) : (
+                  <>
+                    {/* Active / Pending / Cancelling Jobs */}
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                        Đang thực hiện ({activeJobs.length})
+                      </p>
+                      {activeJobs.length === 0 ? (
+                        <p className="rounded-lg border border-dashed border-slate-200 px-3 py-2.5 text-xs text-slate-400">
+                          Không có nhiệm vụ nào đang chạy.
+                        </p>
+                      ) : (
+                        activeJobs.map((job) => {
+                          const meta = getMetaLabel(JOB_STATUS_META, job.status)
+                          return (
+                            <button
+                              key={job.id}
+                              type="button"
+                              onClick={() => setSelectedJobForModal(job)}
+                              className="w-full rounded-xl border border-sky-200 bg-sky-50/40 p-3 text-left transition hover:border-primary/50 hover:bg-sky-50/70"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-xs font-semibold text-slate-900">{job.name}</span>
+                                <span
+                                  className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${meta.toneClass}`}
+                                >
+                                  {meta.label}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-[11px] text-slate-500">
+                                {formatViDateTime(job.createdAt)}
+                              </p>
+                            </button>
+                          )
+                        })
+                      )}
+                    </div>
+
+                    {/* Recent History */}
+                    {historyJobs.length > 0 && (
+                      <div className="space-y-2">
+                        <p className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                          Lịch sử gần đây ({historyJobs.length})
+                        </p>
+                        {historyJobs.map((job) => {
+                          const meta = getMetaLabel(JOB_STATUS_META, job.status)
+                          return (
+                            <button
+                              key={job.id}
+                              type="button"
+                              onClick={() => setSelectedJobForModal(job)}
+                              className="w-full rounded-xl border border-slate-200 p-3 text-left transition hover:border-primary/40 hover:bg-slate-50"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-xs font-semibold text-slate-900">{job.name}</span>
+                                <span
+                                  className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${meta.toneClass}`}
+                                >
+                                  {meta.label}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-[11px] text-slate-500">
+                                {formatViDateTime(job.createdAt)}
+                              </p>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Job Progress Pop-up */}
+      <JobProgressModal
+        job={selectedJobForModal}
+        mapId={selectedMapId}
+        onClose={() => setSelectedJobForModal(null)}
+        onCancelled={loadMapSnapshot}
+      />
     </div>
-  )
-}
-
-function DriveBtn({
-  onClick,
-  title,
-  disabled,
-  children,
-}: {
-  onClick: () => void
-  title: string
-  disabled: boolean
-  children: ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      className="flex items-center justify-center rounded border border-border bg-card p-2 hover:bg-muted disabled:opacity-45"
-    >
-      {children}
-    </button>
-  )
-}
-
-function StatusPill({ status }: { status: string }) {
-  const terminal = isTerminalJobStatus(status)
-  const failed = ['FAILED', 'CANCELLED'].includes(status.toUpperCase())
-  return (
-    <span
-      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-        failed
-          ? 'bg-rose-100 text-rose-700'
-          : terminal
-            ? 'bg-emerald-100 text-emerald-700'
-            : 'bg-blue-100 text-blue-700'
-      }`}
-    >
-      {jobStatusLabels[status.toUpperCase()] || status}
-    </span>
   )
 }

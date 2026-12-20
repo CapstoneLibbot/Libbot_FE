@@ -1,7 +1,7 @@
 export const WorkflowStatus = {
-  Draft: 1,
-  Active: 2,
-  Inactive: 3,
+  Draft: 'Draft',
+  Active: 'Active',
+  Inactive: 'Inactive',
 } as const
 
 export type WorkflowStatus = (typeof WorkflowStatus)[keyof typeof WorkflowStatus]

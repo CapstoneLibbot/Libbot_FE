@@ -152,15 +152,15 @@ function toWorkflowRecord(record: WorkflowRecord | WorkflowApiRecord): WorkflowR
 
   const { status, steps, ...workflow } = record
   const taskId = `workflow:${record.id}`
-  const statusValue =
-    status === 'Draft' ? WorkflowStatus.Draft
-      : status === 'Active' ? WorkflowStatus.Active
-        : status === 'Inactive' ? WorkflowStatus.Inactive
-          : Number(status)
-  const normalizedStatus = [WorkflowStatus.Draft, WorkflowStatus.Active, WorkflowStatus.Inactive]
-    .includes(statusValue as WorkflowStatus)
-    ? statusValue as WorkflowStatus
-    : undefined
+  const normalized = String(status ?? '').trim().toLowerCase()
+  const normalizedStatus =
+    normalized === 'draft'
+      ? WorkflowStatus.Draft
+      : normalized === 'active'
+        ? WorkflowStatus.Active
+        : normalized === 'inactive'
+          ? WorkflowStatus.Inactive
+          : undefined
   return {
     ...workflow,
     status: normalizedStatus,

@@ -54,9 +54,11 @@ rawAxios.interceptors.response.use(
   },
   (error) => {
     if (axios.isAxiosError<BaseResponse<unknown>>(error)) {
+      const data = error.response?.data as Record<string, unknown> | undefined
       const serverMsg =
-        error.response?.data?.message ||
-        (error.response?.data as { error?: string })?.error ||
+        (typeof data?.message === 'string' && data.message) ||
+        (typeof data?.Message === 'string' && data.Message) ||
+        (typeof data?.error === 'string' && data.error) ||
         'Lỗi kết nối máy chủ'
       return Promise.reject(new ApiError(serverMsg, error.response?.status ?? 500))
     }

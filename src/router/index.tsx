@@ -8,6 +8,7 @@ import {
 } from 'react-router'
 import type { ReactNode } from 'react'
 
+import { AppErrorBoundary } from '../components/common/AppErrorBoundary'
 import Sidebar from '../components/layout/Sidebar'
 import OperationBanner from '../components/layout/OperationBanner'
 import LibrarianPatrolAlert from '../components/notifications/LibrarianPatrolAlert'
@@ -86,7 +87,9 @@ function AppLayout() {
         <OperationBanner />
         <LibrarianPatrolAlert />
         <div className="app-page-content min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-          <Outlet />
+          <AppErrorBoundary>
+            <Outlet />
+          </AppErrorBoundary>
         </div>
       </main>
     </div>
@@ -98,7 +101,7 @@ function LoginRoute() {
 }
 
 function RootRoute() {
-  return <Navigate to={getAccessToken() ? '/libbot' : '/login'} replace />
+  return <Navigate to={getAccessToken() ? '/operations' : '/login'} replace />
 }
 
 function AccountListRoute() {
@@ -196,11 +199,7 @@ function AppRouter() {
           />
           <Route
             path="/robots"
-            element={
-              <LibrarianRestrictedRoute>
-                <RobotManagementPage />
-              </LibrarianRestrictedRoute>
-            }
+            element={<RobotManagementPage />}
           />
 
           <Route
