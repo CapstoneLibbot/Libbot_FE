@@ -21,6 +21,7 @@ import {
 } from './operationsApi'
 import { OperationsMapCanvas } from './components/OperationsMapCanvas'
 import { JobProgressModal } from './components/JobProgressModal'
+import { DispatchBookPicker } from './components/DispatchBookPicker'
 import {
   JOB_STATUS_META,
   LOCALIZATION_STATE_META,
@@ -58,7 +59,6 @@ export default function OperationsPage() {
   const [jobs, setJobs] = useState<SnapshotJob[]>([])
   const [workflows, setWorkflows] = useState<OperationalWorkflow[]>([])
   const [shelves, setShelves] = useState<Array<{ id: string; name: string }>>([])
-  const [books, setBooks] = useState<Array<{ id: string; title: string }>>([])
 
   const [rightTab, setRightTab] = useState<'robots' | 'jobs'>('robots')
   const [selectedRobotId, setSelectedRobotId] = useState('')
@@ -77,14 +77,13 @@ export default function OperationsPage() {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
-  // Load floors + workflows + books once
+  // Load floors + workflows once
   useEffect(() => {
     Promise.all([
       operationsApi.listFloors(),
       operationsApi.listOperationalWorkflows().catch(() => []),
-      operationsApi.listBooks().catch(() => []),
     ])
-      .then(([floorList, wfList, bookList]) => {
+      .then(([floorList, wfList]) => {
         setFloors(floorList)
         if (floorList.length > 0) setSelectedFloorId(floorList[0].id)
         const activeWfs = Array.isArray(wfList)
@@ -92,8 +91,6 @@ export default function OperationsPage() {
           : []
         setWorkflows(activeWfs)
         if (activeWfs.length > 0) setSelectedWorkflowId(activeWfs[0].id)
-        setBooks(bookList)
-        if (bookList.length > 0) setSelectedBookId(bookList[0].id)
       })
       .catch((err) => {
         setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu vận hành.')
@@ -345,8 +342,11 @@ export default function OperationsPage() {
     if (isInventoryWf && selectedShelfIds.length === 0) {
       return 'Vui lòng chọn ít nhất 1 kệ sách đã gắn trên bản đồ.'
     }
-    if ((isPatrolWf || isFacilityGuidanceWf || isBookGuidanceWf) && selectedEndpointIds.length === 0) {
+    if ((isPatrolWf || isFacilityGuidanceWf) && selectedEndpointIds.length === 0) {
       return 'Vui lòng chọn điểm dừng trên bản đồ.'
+    }
+    if (isBookGuidanceWf && !selectedBookId) {
+      return 'Vui lòng chọn sách cần hướng dẫn.'
     }
     if (isCustomWf && customFixedMapMismatch) {
       return 'Quy trình tùy chỉnh này có bước di chuyển gắn cố định với bản đồ khác.'
@@ -370,6 +370,7 @@ export default function OperationsPage() {
     customStepTargets,
     selectedShelfIds,
     selectedEndpointIds,
+    selectedBookId,
   ])
 
   const handleDispatchJob = async () => {
@@ -385,7 +386,7 @@ export default function OperationsPage() {
         scopeContext.target_shelves = selectedShelfIds
       }
       if (isPatrolWf) scopeContext.target_endpoints = selectedEndpointIds
-      if ((isFacilityGuidanceWf || isBookGuidanceWf) && selectedEndpointIds[0]) {
+      if (isFacilityGuidanceWf && selectedEndpointIds[0]) {
         const ep = endpointsById.get(selectedEndpointIds[0])
         scopeContext.endpoint_id = selectedEndpointIds[0]
         if (ep) {
@@ -701,7 +702,7 @@ export default function OperationsPage() {
                         </div>
                       )}
 
-                      {(isPatrolWf || isFacilityGuidanceWf || isBookGuidanceWf) && (
+                      {(isPatrolWf || isFacilityGuidanceWf) && (
                         <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2 text-xs">
                           <p className="font-medium text-slate-700">Chọn điểm đến:</p>
                           {(snapshot?.endpoints ?? []).filter((ep) => ep.isActive).map((ep) => (
@@ -729,17 +730,11 @@ export default function OperationsPage() {
                       )}
 
                       {isBookGuidanceWf && (
-                        <select
-                          value={selectedBookId}
-                          onChange={(e) => setSelectedBookId(e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs"
-                        >
-                          {books.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.title}
-                            </option>
-                          ))}
-                        </select>
+                        <DispatchBookPicker
+                          mapId={selectedMapId}
+                          selectedBookId={selectedBookId}
+                          onSelectBook={setSelectedBookId}
+                        />
                       )}
 
                       {isCustomWf && selectedWorkflow?.steps && selectedWorkflow.steps.length > 0 && (

@@ -59,7 +59,7 @@ function Login() {
       } else {
         localStorage.removeItem('libbot_username')
       }
-      navigate('/libbot', { replace: true })
+      navigate('/operations', { replace: true })
     } catch (error) {
       setErrorMessage(
         error instanceof Error

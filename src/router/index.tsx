@@ -24,7 +24,6 @@ import FloorDetail from '../pages/floors/FloorDetail'
 import ListMap from '../pages/maps/ListMap'
 import CreateMap from '../pages/maps/CreateMap'
 import RobotMapDetail from '../pages/maps/RobotMapDetail'
-import LibBotMonitorPage from '../pages/maps/LibBotMonitorPage'
 import ShelfDetail from '../pages/shelves/ShelfDetail'
 import ShelfList from '../pages/shelves/ShelfList'
 import BookList from '../pages/books/BookList'
@@ -38,7 +37,6 @@ import ReportsPage from '../pages/reports/ReportsPage'
 import ReportDetailPage from '../pages/reports/ReportDetailPage'
 import ShelfCameraTest from '../pages/camera/ShelfCameraTest'
 import TaskCreate from '../pages/tasks/TaskCreate'
-import TaskDetail from '../pages/tasks/TaskDetail'
 import TaskList from '../pages/tasks/TaskList'
 import WorkflowCreate from '../pages/workflows/WorkflowCreate'
 import WorkflowDetail from '../pages/workflows/WorkflowDetail'
@@ -120,7 +118,7 @@ function AccountDetailRoute() {
 
 function LibrarianRestrictedRoute({ children }: { children: ReactNode }) {
   if (isLibrarianRole(getAuthSession()?.role ?? null)) {
-    return <Navigate to="/libbot" replace />
+    return <Navigate to="/operations" replace />
   }
   return children
 }
@@ -142,7 +140,7 @@ function AppRouter() {
             element={<ListMap />}
           />
 
-          <Route path="/libbot" element={<LibBotMonitorPage />} />
+          <Route path="/libbot" element={<Navigate to="/operations" replace />} />
 
           <Route
             path="/maps/create"
@@ -209,7 +207,7 @@ function AppRouter() {
 
           <Route
             path="/tasks/:id"
-            element={<TaskDetail />}
+            element={<Navigate to="/tasks" replace />}
           />
 
           <Route

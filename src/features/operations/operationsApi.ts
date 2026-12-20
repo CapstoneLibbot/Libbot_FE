@@ -8,6 +8,24 @@ import type {
   ShelfAnchorRecord,
 } from '@/features/maps/api/mapAdminApi'
 
+export interface DispatchBookOption {
+  id: string
+  title: string
+  availableCount: number
+  mappedAvailableCount: number
+  shelfName: string | null
+  isReadyOnMap: boolean
+  unavailableReason: string | null
+}
+
+export interface DispatchBooksPageResponse {
+  items: DispatchBookOption[]
+  page: number
+  pageSize: number
+  totalCount: number
+  hasMore: boolean
+}
+
 export interface SnapshotRobot {
   id: string
   name: string
@@ -147,6 +165,43 @@ export const operationsApi = {
   listOperationalWorkflows: () =>
     httpClient.get<OperationalWorkflow[]>('/api/workflows/dispatch'),
 
+  listJobs: async (params?: {
+    page?: number
+    pageSize?: number
+    status?: string
+    robotId?: string
+    mapId?: string
+    search?: string
+  }): Promise<{
+    items: Array<{
+      id: string
+      workflowId: string
+      name: string
+      description?: string | null
+      status: string
+      priority: string
+      robotId?: string | null
+      robotName?: string | null
+      mapId?: string | null
+      createdAtUtc: string
+      startedAtUtc?: string | null
+      completedAtUtc?: string | null
+    }>
+    page: number
+    pageSize: number
+    totalCount: number
+    totalPages: number
+  }> => {
+    const qs = new URLSearchParams()
+    qs.set('page', String(params?.page ?? 1))
+    qs.set('pageSize', String(params?.pageSize ?? 20))
+    if (params?.status) qs.set('status', params.status)
+    if (params?.robotId) qs.set('robotId', params.robotId)
+    if (params?.mapId) qs.set('mapId', params.mapId)
+    if (params?.search) qs.set('search', params.search)
+    return httpClient.get(`/api/jobs?${qs.toString()}`)
+  },
+
   listMapJobs: async (mapId: string): Promise<SnapshotJob[]> => {
     const res = await httpClient.get<{
       items?: Array<{
@@ -210,10 +265,20 @@ export const operationsApi = {
     return aisleIds.size > 0 ? allShelves.filter((s) => aisleIds.has(s.aisleId)) : allShelves
   },
 
-  listBooks: async () => {
-    const res = await httpClient.get<{ items?: Array<{ id: string; title: string; isbn?: string }> }>(
-      '/api/books?page=1&pageSize=100',
+  listDispatchBooks: async (
+    mapId: string,
+    search = '',
+    page = 1,
+    pageSize = 15,
+  ): Promise<DispatchBooksPageResponse> => {
+    const params = new URLSearchParams({
+      mapId,
+      page: String(page),
+      pageSize: String(pageSize),
+    })
+    if (search.trim()) params.set('search', search.trim())
+    return httpClient.get<DispatchBooksPageResponse>(
+      `/api/book-guidance/dispatch-books?${params.toString()}`,
     )
-    return res.items ?? []
   },
 }

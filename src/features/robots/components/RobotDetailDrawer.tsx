@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
   KeyRound,
   Loader2,
   MoreVertical,
@@ -53,6 +55,7 @@ export function RobotDetailDrawer({
   const [activeTab, setActiveTab] = useState<'overview' | 'params' | 'danger'>('overview')
   const [menuOpen, setMenuOpen] = useState(false)
   const [techOpen, setTechOpen] = useState(false)
+  const [copiedId, setCopiedId] = useState(false)
 
   // Map assignment state
   const [selectedFloorId, setSelectedFloorId] = useState('')
@@ -595,14 +598,87 @@ export function RobotDetailDrawer({
               {techOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             </button>
             {techOpen && (
-              <div className="space-y-1.5 border-t border-slate-200 bg-slate-50 px-4 py-3 font-mono text-[11px] text-slate-600">
-                <div>robot_id: {robot.id}</div>
-                <div>serial_number: {robot.serial_number}</div>
-                <div>desired_active_map_id: {robot.desired_active_map_id ?? 'null'}</div>
-                <div>reported_active_map_id: {robot.reported_active_map_id ?? 'null'}</div>
-                <div>navigation_ready: {String(robot.navigation_ready)}</div>
-                <div>mapping_active: {String(robot.mapping_active)}</div>
-                <div>last_seen_at: {robot.last_seen_at ?? 'null'}</div>
+              <div className="divide-y divide-slate-100 border-t border-slate-200 bg-slate-50/70 px-4 py-1 text-xs">
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="text-slate-500">Mã định danh (ID)</span>
+                  <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-700">
+                    <span title={robot.id}>
+                      {robot.id.slice(0, 8)}...{robot.id.slice(-6)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(robot.id)
+                        setCopiedId(true)
+                        window.setTimeout(() => setCopiedId(false), 1500)
+                      }}
+                      className="rounded border border-slate-200 bg-white p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                      title="Sao chép đầy đủ ID"
+                    >
+                      {copiedId ? (
+                        <Check className="h-3 w-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="text-slate-500">Số sê-ri</span>
+                  <span className="font-mono text-[11px] font-medium text-slate-800">
+                    {robot.serial_number}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="text-slate-500">Đồng bộ bản đồ</span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                      !robot.desired_active_map_id
+                        ? 'border-slate-200 bg-white text-slate-500'
+                        : robot.desired_active_map_id === robot.reported_active_map_id
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : 'border-amber-200 bg-amber-50 text-amber-700'
+                    }`}
+                  >
+                    {!robot.desired_active_map_id
+                      ? 'Chưa gán bản đồ'
+                      : robot.desired_active_map_id === robot.reported_active_map_id
+                        ? 'Đã khớp bản đồ'
+                        : 'Đang chờ đồng bộ'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="text-slate-500">Hệ thống dẫn đường</span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                      robot.navigation_ready
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-slate-200 bg-white text-slate-500'
+                    }`}
+                  >
+                    {robot.navigation_ready ? 'Sẵn sàng' : 'Chưa sẵn sàng'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="text-slate-500">Chế độ quét bản đồ</span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                      robot.mapping_active
+                        ? 'border-sky-200 bg-sky-50 text-sky-700'
+                        : 'border-slate-200 bg-white text-slate-500'
+                    }`}
+                  >
+                    {robot.mapping_active ? 'Đang quét' : 'Không hoạt động'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="text-slate-500">Tín hiệu gần nhất</span>
+                  <span className="text-slate-700">
+                    {robot.last_seen_at
+                      ? new Date(robot.last_seen_at).toLocaleString('vi-VN', { hour12: false })
+                      : 'Chưa ghi nhận'}
+                  </span>
+                </div>
               </div>
             )}
           </div>
