@@ -96,7 +96,7 @@ export default function BookTransactionsHub() {
   // KPI Calculations
   const returnedLoansCount = loans.filter((loan) => loan.status.toLowerCase() === 'returned').length
   const activeLoansCount = loans.filter((loan) =>
-    ['borrowed', 'active'].includes(loan.status.toLowerCase()),
+    ['borrowed', 'active', 'partiallyreturned', 'overdue'].includes(loan.status.toLowerCase()),
   ).length
   const booksOnCurrentPage = loans.reduce((total, loan) => total + loan.total, 0)
 
@@ -119,20 +119,26 @@ export default function BookTransactionsHub() {
     const normalized = status.toLowerCase()
     const label = normalized === 'returned' || normalized === 'completed'
       ? 'Đã trả'
-      : normalized === 'borrowed' || normalized === 'active'
-        ? 'Đang mượn'
-        : normalized === 'pending'
-          ? 'Đang chờ'
-          : normalized === 'cancelled'
-            ? 'Đã hủy'
-            : status
+      : normalized === 'partiallyreturned'
+        ? 'Trả một phần'
+        : normalized === 'overdue'
+          ? 'Quá hạn'
+          : normalized === 'borrowed' || normalized === 'active'
+            ? 'Đang mượn'
+            : normalized === 'pending'
+              ? 'Đang chờ'
+              : normalized === 'cancelled'
+                ? 'Đã hủy'
+                : status
     const colorClass = label === 'Đã trả'
       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
       : label === 'Đang mượn'
         ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-        : label === 'Đã hủy'
-          ? 'bg-rose-50 text-rose-700 border-rose-200'
-          : 'bg-amber-50 text-amber-700 border-amber-200'
+        : label === 'Trả một phần'
+          ? 'bg-sky-50 text-sky-700 border-sky-200'
+          : label === 'Đã hủy' || label === 'Quá hạn'
+            ? 'bg-rose-50 text-rose-700 border-rose-200'
+            : 'bg-amber-50 text-amber-700 border-amber-200'
 
     return (
       <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${colorClass}`}>
