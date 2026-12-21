@@ -43,6 +43,7 @@ export interface SnapshotRobot {
     navigationReady: boolean
     mappingActive: boolean
     navigationActive: boolean
+    isCharging?: boolean
     activeGoalId: string | null
     plannedPath: { x: number; y: number }[] | null
     error: string | null

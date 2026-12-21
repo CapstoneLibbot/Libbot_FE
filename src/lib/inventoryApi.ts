@@ -75,7 +75,6 @@ export interface InventoryReportDetails {
     shelf_code: string
     confidence: number
     is_tilted?: boolean
-    tilt_degrees?: number
     observed_at_utc: string
     object_key?: string | null
     image_available?: boolean

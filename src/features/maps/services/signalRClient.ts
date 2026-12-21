@@ -25,7 +25,6 @@ class SignalRClient {
     Record<SignalREventName, Array<SignalREventHandler<unknown>>>
   > = {}
 
-  private runtimeSubscriptions = new Set<string>()
   private robotSubscriptions = new Set<string>()
   private mapSubscriptions = new Set<string>()
   private librarianSubscriptionCount = 0
@@ -73,9 +72,6 @@ class SignalRClient {
         this.emit('MobileDeviceStatusChanged', payload)
       })
       this.connection.onreconnected(() => {
-        this.runtimeSubscriptions.forEach((runtimeId) => {
-          void this.connection?.invoke('SubscribeRuntime', runtimeId)
-        })
         this.robotSubscriptions.forEach((robotId) => {
           void this.connection?.invoke('SubscribeRobot', robotId)
         })
@@ -98,9 +94,6 @@ class SignalRClient {
         await this.connection.start()
       }
 
-      for (const runtimeId of this.runtimeSubscriptions) {
-        await this.connection.invoke('SubscribeRuntime', runtimeId)
-      }
       for (const robotId of this.robotSubscriptions) {
         await this.connection.invoke('SubscribeRobot', robotId)
       }
@@ -157,23 +150,6 @@ class SignalRClient {
   ): Promise<void> {
     if (!robotId || this.connection?.state !== HubConnectionState.Connected) return
     await this.connection.invoke('SendManualVelocity', robotId, linearX, linearY, angularZ)
-  }
-
-  async subscribeRuntime(runtimeId: string): Promise<void> {
-    this.runtimeSubscriptions.add(runtimeId)
-    await this.start()
-
-    if (this.connection?.state === HubConnectionState.Connected) {
-      await this.connection.invoke('SubscribeRuntime', runtimeId)
-    }
-  }
-
-  async unsubscribeRuntime(runtimeId: string): Promise<void> {
-    this.runtimeSubscriptions.delete(runtimeId)
-
-    if (this.connection?.state === HubConnectionState.Connected) {
-      await this.connection.invoke('UnsubscribeRuntime', runtimeId)
-    }
   }
 
   async subscribeLibrarian(): Promise<void> {

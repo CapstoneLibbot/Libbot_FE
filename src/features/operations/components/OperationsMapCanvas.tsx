@@ -51,6 +51,7 @@ export function OperationsMapCanvas({
   const [submittingPose, setSubmittingPose] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const draggingPoseAnchorRef = useRef<{ x: number; y: number } | null>(null)
+  const holdDriveTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     if (!previewUrl) {
@@ -168,10 +169,42 @@ export function OperationsMapCanvas({
   }
 
   const selectedRobot = robots.find((r) => r.id === selectedRobotId)
-  const driveBurst = (lx: number, az: number) => {
-    if (!selectedRobotId) return
-    void signalRClient.sendManualVelocity(selectedRobotId, lx, 0, az)
-  }
+  const driveBurst = useCallback(
+    (lx: number, az: number) => {
+      if (!selectedRobotId) return
+      void signalRClient.sendManualVelocity(selectedRobotId, lx, 0, az)
+    },
+    [selectedRobotId],
+  )
+
+  const stopHoldDrive = useCallback(() => {
+    if (holdDriveTimerRef.current !== null) {
+      window.clearInterval(holdDriveTimerRef.current)
+      holdDriveTimerRef.current = null
+    }
+    driveBurst(0, 0)
+  }, [driveBurst])
+
+  const startHoldDrive = useCallback(
+    (lx: number, az: number) => {
+      if (holdDriveTimerRef.current !== null) {
+        window.clearInterval(holdDriveTimerRef.current)
+      }
+      driveBurst(lx, az)
+      holdDriveTimerRef.current = window.setInterval(() => {
+        driveBurst(lx, az)
+      }, 100)
+    },
+    [driveBurst],
+  )
+
+  useEffect(() => {
+    return () => {
+      if (holdDriveTimerRef.current !== null) {
+        window.clearInterval(holdDriveTimerRef.current)
+      }
+    }
+  }, [])
 
   return (
     <div className="relative flex flex-1 items-center justify-center overflow-auto bg-slate-100 p-4">
@@ -293,8 +326,11 @@ export function OperationsMapCanvas({
             <div />
             <button
               type="button"
-              onMouseDown={() => driveBurst(0.3, 0)}
-              onMouseUp={() => driveBurst(0, 0)}
+              onMouseDown={() => startHoldDrive(0.3, 0)}
+              onMouseUp={stopHoldDrive}
+              onMouseLeave={stopHoldDrive}
+              onTouchStart={() => startHoldDrive(0.3, 0)}
+              onTouchEnd={stopHoldDrive}
               className="rounded-lg bg-slate-800 py-2 hover:bg-slate-700"
             >
               Tiến
@@ -302,8 +338,11 @@ export function OperationsMapCanvas({
             <div />
             <button
               type="button"
-              onMouseDown={() => driveBurst(0, 0.6)}
-              onMouseUp={() => driveBurst(0, 0)}
+              onMouseDown={() => startHoldDrive(0, 0.6)}
+              onMouseUp={stopHoldDrive}
+              onMouseLeave={stopHoldDrive}
+              onTouchStart={() => startHoldDrive(0, 0.6)}
+              onTouchEnd={stopHoldDrive}
               className="rounded-lg bg-slate-800 py-2 hover:bg-slate-700"
             >
               Xoay trái
@@ -318,8 +357,11 @@ export function OperationsMapCanvas({
             </button>
             <button
               type="button"
-              onMouseDown={() => driveBurst(0, -0.6)}
-              onMouseUp={() => driveBurst(0, 0)}
+              onMouseDown={() => startHoldDrive(0, -0.6)}
+              onMouseUp={stopHoldDrive}
+              onMouseLeave={stopHoldDrive}
+              onTouchStart={() => startHoldDrive(0, -0.6)}
+              onTouchEnd={stopHoldDrive}
               className="rounded-lg bg-slate-800 py-2 hover:bg-slate-700"
             >
               Xoay phải
@@ -327,8 +369,11 @@ export function OperationsMapCanvas({
             <div />
             <button
               type="button"
-              onMouseDown={() => driveBurst(-0.25, 0)}
-              onMouseUp={() => driveBurst(0, 0)}
+              onMouseDown={() => startHoldDrive(-0.25, 0)}
+              onMouseUp={stopHoldDrive}
+              onMouseLeave={stopHoldDrive}
+              onTouchStart={() => startHoldDrive(-0.25, 0)}
+              onTouchEnd={stopHoldDrive}
               className="rounded-lg bg-slate-800 py-2 hover:bg-slate-700"
             >
               Lùi

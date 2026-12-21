@@ -234,6 +234,10 @@ export default function OperationsPage() {
                           typeof payload.navigationReady === 'boolean'
                             ? payload.navigationReady
                             : r.session?.navigationReady ?? false,
+                        isCharging:
+                          typeof payload.isCharging === 'boolean'
+                            ? payload.isCharging
+                            : r.session?.isCharging ?? false,
                       },
                     }
                   })(),
@@ -254,6 +258,9 @@ export default function OperationsPage() {
     const offJob = signalRClient.subscribe('JobStatusChanged', () => {
       scheduleRefresh(400)
     })
+    const offAutoCharge = signalRClient.subscribe('AutoChargeStarted', () => {
+      scheduleRefresh(300)
+    })
     const offSession = signalRClient.subscribe('RobotSessionUpdated', () => {
       scheduleRefresh(800)
     })
@@ -262,6 +269,7 @@ export default function OperationsPage() {
       if (refreshTimer) window.clearTimeout(refreshTimer)
       offTel()
       offJob()
+      offAutoCharge()
       offSession()
       void signalRClient.unsubscribeMap(selectedMapId)
       if (selectedRobotId) void signalRClient.unsubscribeRobot(selectedRobotId)

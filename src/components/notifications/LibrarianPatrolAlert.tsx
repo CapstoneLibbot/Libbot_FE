@@ -65,7 +65,10 @@ export default function LibrarianPatrolAlert() {
         {alert.endpointName && <p className="text-xs text-[#687386]">Endpoint: {alert.endpointName}</p>}
         {imageUrl && <img src={imageUrl} alt="Ảnh bằng chứng tuần tra" className="max-h-40 w-full object-cover" />}
         {alert.jobId && (
-          <Link className="inline-block text-sm font-semibold text-primary underline" to={`/tasks/${alert.jobId}`}>
+          <Link
+            className="inline-block text-sm font-semibold text-primary underline"
+            to={alert.reportId ? `/reports/patrol/${alert.reportId}` : '/reports'}
+          >
             Mở báo cáo tuần tra
           </Link>
         )}
