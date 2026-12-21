@@ -17,6 +17,7 @@ import AccountDetail from '../pages/Account/AccountDetail'
 import AccountProfile from '../pages/Account/AccountProfile'
 import OperationsPage from '../features/operations/OperationsPage'
 import RobotManagementPage from '../pages/robots/RobotManagementPage'
+import Robot3DStudioPage from '../pages/robots/Robot3DStudioPage'
 import AisleDetail from '../pages/aisles/AisleDetail'
 import AisleList from '../pages/aisles/AisleList'
 import FloorList from '../pages/floors/FloorList'
@@ -198,6 +199,10 @@ function AppRouter() {
           <Route
             path="/robots"
             element={<RobotManagementPage />}
+          />
+          <Route
+            path="/robots/3d"
+            element={<Robot3DStudioPage />}
           />
 
           <Route

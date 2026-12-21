@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import {
   Battery,
   Bot,
+  Box,
   KeyRound,
   MoreHorizontal,
   Plus,
@@ -215,16 +217,26 @@ export default function RobotManagementPage() {
             </p>
           </div>
 
-          {pageTab === 'robots' && (
-            <button
-              type="button"
-              onClick={() => setCreateOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-primary/90"
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to="/robots/3d"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"
             >
-              <Plus className="h-4 w-4" />
-              Thêm robot
-            </button>
-          )}
+              <Box className="h-4 w-4 text-sky-600" />
+              Xem 3D Studio
+            </Link>
+
+            {pageTab === 'robots' && (
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-primary/90"
+              >
+                <Plus className="h-4 w-4" />
+                Thêm robot
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Top Tabs */}
