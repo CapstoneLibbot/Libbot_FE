@@ -39,3 +39,11 @@ export function getErrorMessage(error: unknown, fallback = 'Đã có lỗi xảy
 
   return error instanceof Error ? error.message : fallback
 }
+
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  const message = getErrorMessage(error, fallback)
+  if (message.toLowerCase().includes('the robot is already running another workflow')) {
+    return 'Robot đang thực hiện một quy trình khác.'
+  }
+  return message
+}

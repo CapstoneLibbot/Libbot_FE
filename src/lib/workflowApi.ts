@@ -1,4 +1,4 @@
-import { apiClient } from '@/features/maps/api/runtimeApi'
+import { httpClient } from '@/services/http/client'
 import { WorkflowStatus, type WorkflowStepType, type WorkflowType } from '@/types/workflow'
 
 export type WorkflowStepWrite = {
@@ -93,7 +93,7 @@ export async function getWorkflowsPageFromApi(
   if (query.sortOrder) {
     params.sortOrder = query.sortOrder
   }
-  return (await apiClient.get<WorkflowListPage>('/workflows', { params })).data
+  return httpClient.get<WorkflowListPage>('/workflows', { params })
 }
 
 export async function getWorkflowsFromApi(): Promise<WorkflowListItem[]> {
@@ -121,25 +121,25 @@ export type WorkflowMetadata = {
 }
 
 export async function getWorkflowMetadataFromApi(): Promise<WorkflowMetadata> {
-  return (await apiClient.get<WorkflowMetadata>('/workflows/metadata')).data
+  return httpClient.get<WorkflowMetadata>('/workflows/metadata')
 }
 
 export async function getWorkflowFromApi(id: string): Promise<WorkflowRecord> {
-  const response = await apiClient.get<WorkflowRecord | WorkflowApiRecord>(`/workflows/${encodeURIComponent(id)}`)
-  return toWorkflowRecord(response.data)
+  const data = await httpClient.get<WorkflowRecord | WorkflowApiRecord>(`/workflows/${encodeURIComponent(id)}`)
+  return toWorkflowRecord(data)
 }
 
 export async function createWorkflowInApi(workflow: WorkflowWrite): Promise<WorkflowRecord> {
-  const response = await apiClient.post<WorkflowRecord | WorkflowApiRecord>('/workflows', workflow)
-  return toWorkflowRecord(response.data)
+  const data = await httpClient.post<WorkflowRecord | WorkflowApiRecord>('/workflows', workflow)
+  return toWorkflowRecord(data)
 }
 
 export async function updateWorkflowInApi(id: string, workflow: WorkflowWrite): Promise<WorkflowRecord> {
-  const response = await apiClient.put<WorkflowRecord | WorkflowApiRecord>(
+  const data = await httpClient.put<WorkflowRecord | WorkflowApiRecord>(
     `/workflows/${encodeURIComponent(id)}`,
     workflow,
   )
-  return toWorkflowRecord(response.data)
+  return toWorkflowRecord(data)
 }
 
 type WorkflowApiRecord = Omit<WorkflowRecord, 'tasks' | 'isActive' | 'status'> & {

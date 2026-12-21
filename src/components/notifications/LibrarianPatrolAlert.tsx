@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, X } from 'lucide-react'
 import { Link } from 'react-router'
-import { apiClient } from '@/features/maps/api/runtimeApi'
+import { httpClient } from '@/services/http/client'
 import { signalRClient } from '@/features/maps/services/signalRClient'
 import type { LibrarianNotificationEvent } from '@/features/operations/types'
 
@@ -47,9 +47,9 @@ export default function LibrarianPatrolAlert() {
     setImageUrl(null)
     if (!alert?.jobId || !alert.evidenceId) return
     let active = true
-    void apiClient.get<{ downloadUrl: string }>(`/workflow-data/patrol/evidence/${encodeURIComponent(alert.evidenceId)}/download-url`, {
+    void httpClient.get<{ downloadUrl: string }>(`/api/workflow-data/patrol/evidence/${encodeURIComponent(alert.evidenceId)}/download-url`, {
       params: { jobId: alert.jobId },
-    }).then((response) => { if (active) setImageUrl(response.data.downloadUrl) })
+    }).then((data) => { if (active) setImageUrl(data.downloadUrl) })
       .catch(() => { if (active) setImageUrl(null) })
     return () => { active = false }
   }, [alert?.jobId, alert?.evidenceId])

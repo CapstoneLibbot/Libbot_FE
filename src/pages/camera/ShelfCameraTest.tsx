@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Camera, CheckCircle2, Pause, Play, RefreshCw, ScanSearch, ShieldAlert } from 'lucide-react'
 import {
-  getRobotRuntimes,
   inspectRobotShelf,
   type ShelfInspectionResult,
 } from '@/features/maps/api/runtimeApi'
+import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
+import type { RobotSummaryRecord } from '@/features/robots/types/robotAdmin'
 import RealtimeCamera from '@/features/maps/components/RealtimeCamera'
-import type { RobotRuntime } from '@/features/maps/types/runtime'
 
 function ShelfCameraTest() {
-  const [runtime, setRuntime] = useState<RobotRuntime | null>(null)
+  const [robot, setRobot] = useState<RobotSummaryRecord | null>(null)
   const [loadingRuntime, setLoadingRuntime] = useState(true)
   const [liveDetect, setLiveDetect] = useState(true)
   const [inspecting, setInspecting] = useState(false)
@@ -20,11 +20,11 @@ function ShelfCameraTest() {
   const loadRuntime = useCallback(async () => {
     setLoadingRuntime(true)
     try {
-      const list = await getRobotRuntimes()
-      const real = list.find((r) => r.id.toLowerCase() === 'real') ?? list[0] ?? null
-      setRuntime(real)
+      const list = await robotAdminApi.listRobots({ provisioningState: 'ACTIVE' })
+      const preferred = list.find((r) => r.connection_state === 'ONLINE') ?? list[0] ?? null
+      setRobot(preferred)
     } catch {
-      setRuntime(null)
+      setRobot(null)
     } finally {
       setLoadingRuntime(false)
     }
@@ -34,14 +34,14 @@ function ShelfCameraTest() {
     void loadRuntime()
   }, [loadRuntime])
 
-  const connected = Boolean(runtime?.connected && !runtime?.stale)
+  const connected = Boolean(robot && robot.connection_state === 'ONLINE')
 
   const runSingleInspect = useCallback(async () => {
-    if (inFlightRef.current) return
+    if (inFlightRef.current || !robot) return
     inFlightRef.current = true
     setInspecting(true)
     try {
-      const data = await inspectRobotShelf('real', true)
+      const data = await inspectRobotShelf(robot.id, true)
       if (data.status !== 'ok') {
         setError(data.message ?? 'Không thể phân tích khung hình từ camera robot.')
       } else {
@@ -59,7 +59,7 @@ function ShelfCameraTest() {
       inFlightRef.current = false
       setInspecting(false)
     }
-  }, [])
+  }, [robot])
 
   // Continuous realtime loop: trigger next frame ~250ms after previous completes
   useEffect(() => {
@@ -183,11 +183,11 @@ function ShelfCameraTest() {
             ) : (
               <div>
                 <RealtimeCamera
-                  runtimeId="real"
+                  runtimeId={robot?.id ?? ''}
                   connected={connected}
                   mappingActive={false}
                   scanActive={inspecting || liveDetect}
-                  title="Camera Robot Thật"
+                  title="Camera Robot"
                   activityLabel={liveDetect ? 'Đang khởi động nhận diện realtime...' : 'Đang phát video gốc'}
                 />
               </div>

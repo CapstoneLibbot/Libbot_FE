@@ -5,7 +5,6 @@ import { unwrapBaseResponse } from '@/services/http/unwrapBaseResponse'
 import type {
   LiveOccupancyGrid,
   Pose2D,
-  RobotRuntime,
   SavedMap,
 } from '../types/runtime'
 
@@ -24,66 +23,11 @@ apiClient.interceptors.response.use((response) => ({
   data: unwrapBaseResponse(response.data),
 }))
 
-export type RobotBatteryConfig = {
-  id: string
-  accountId: string
-  robotId: string
-  batteryThreshold: number
-  isActive: boolean
-}
-
-export async function getRobotRuntimes(): Promise<RobotRuntime[]> {
-  return (await apiClient.get<RobotRuntime[]>('/robot-runtimes')).data
-}
-
-export async function createRobotBatteryConfig(
-  accountId: string,
-  robotId: string,
-  batteryThreshold: number,
-): Promise<RobotBatteryConfig> {
-  return (await apiClient.post<RobotBatteryConfig>('/robot-battery-configs', {
-    accountId,
-    robotId,
-    batteryThreshold,
-  })).data
-}
-
-export async function getActiveRobotBatteryConfig(): Promise<RobotBatteryConfig | null> {
-  const response = await apiClient.get<RobotBatteryConfig | null>('/robot-battery-configs/active')
-  return response.status === 204 ? null : response.data
-}
-
-export async function getLatestRobotMapGrid(): Promise<LiveOccupancyGrid | null> {
-  const response = await apiClient.get<LiveOccupancyGrid | null>(
-    '/robot-runtimes/real/map',
-  )
-
-  return response.status === 204 ? null : response.data
-}
-
-export async function armRuntime(runtimeId: string) {
-  return (
-    await apiClient.post<{
-      runtimeId: string
-      leaseId: string
-      expiresAt: string
-    }>(`/robot-runtimes/${runtimeId}/arm`)
-  ).data
-}
-
-export async function disarmRuntime(runtimeId: string): Promise<void> {
-  await apiClient.delete(`/robot-runtimes/${runtimeId}/arm`)
-}
-
 export async function setInitialPose(
   runtimeId: string,
   pose: Pose2D,
-  armLeaseId?: string | null,
 ): Promise<void> {
-  await apiClient.post(`/robot-runtimes/${encodeURIComponent(runtimeId)}/initial-pose`, {
-    ...pose,
-    armLeaseId,
-  })
+  await apiClient.post(`/robots/${encodeURIComponent(runtimeId)}/initial-pose`, pose)
 }
 
 export async function sendNavigationGoal(
@@ -413,7 +357,7 @@ export type ShelfInspectionResult = {
 }
 
 export async function inspectRobotShelf(
-  runtimeId = 'real',
+  runtimeId: string,
   withOverlay = true,
 ): Promise<ShelfInspectionResult> {
   const response = await apiClient.post<ShelfInspectionResult>(

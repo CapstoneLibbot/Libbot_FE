@@ -1,6 +1,6 @@
 import { authenticatedFetch } from '@/services/http/authTokens'
 
-export type InventoryRuntime = 'real'
+export type InventoryRuntime = string
 
 export interface InventoryScanRequest {
   jobId: string

@@ -161,7 +161,8 @@ function ShelfReportDetailsDialog({
 
 function inventoryResultLabel(status: string) {
   const normalized = status.toUpperCase()
-  if (normalized === 'AVAILABLE' || normalized === 'VERIFIED' || normalized === 'MISSING') return 'Đúng vị trí'
+  if (normalized === 'AVAILABLE' || normalized === 'VERIFIED') return 'Đúng vị trí'
+  if (normalized === 'MISSING') return 'Thiếu'
   if (normalized === 'MISPLACED') return 'Sai vị trí'
   if (normalized === 'FAIL' || normalized === 'FAILED') return 'Lỗi'
   return status

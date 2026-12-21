@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Barcode, Boxes, Check, CircleAlert, RefreshCw, Search, TriangleAlert } from 'lucide-react'
 import { inventoryApi } from '@/lib/inventoryApi'
-import type { InventoryRuntime, InventoryScanResult } from '@/lib/inventoryApi'
+import type { InventoryScanResult } from '@/lib/inventoryApi'
+import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
 import { shelfApi } from '@/lib/shelfApi'
 import type { InventoryShelfRecord } from '@/lib/shelfApi'
 import { formatProjectDateTime } from '@/lib/dateTime'
@@ -11,7 +12,7 @@ const jobPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 
 function InventoryPage() {
   const [jobId, setJobId] = useState('')
-  const [runtimeId] = useState<InventoryRuntime>('real')
+  const [runtimeId, setRuntimeId] = useState('')
   const [shelfName, setShelfName] = useState('')
   const [shelves, setShelves] = useState<InventoryShelfRecord[]>([])
   const [shelfLoading, setShelfLoading] = useState(true)
@@ -36,7 +37,16 @@ function InventoryPage() {
     }
   }
 
-  useEffect(() => { void loadShelves() }, [])
+  useEffect(() => {
+    void loadShelves()
+    void robotAdminApi
+      .listRobots({ provisioningState: 'ACTIVE' })
+      .then((list) => {
+        const online = list.find((r) => r.connection_state === 'ONLINE') ?? list[0]
+        if (online) setRuntimeId(online.id)
+      })
+      .catch(() => undefined)
+  }, [])
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()

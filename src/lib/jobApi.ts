@@ -18,7 +18,6 @@ export type BackendJob = {
   robotId: string | null
   robotName: string | null
   runtimeId: string | null
-  execution_mode?: string | null
   scopeContext?: Record<string, unknown> | null
   scope_context?: Record<string, unknown> | null
 }
@@ -88,7 +87,6 @@ export type JobExecutionState = {
   jobId?: string
   executionId?: string | null
   runtimeId?: string | null
-  execution_mode?: string | null
   status: string
   currentStep?: string | null
   currentStepName?: string | null

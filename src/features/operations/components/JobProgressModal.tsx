@@ -17,6 +17,7 @@ import {
   type JobProgressStep,
   type SnapshotJob,
 } from '../operationsApi'
+import { signalRClient } from '@/features/maps/services/signalRClient'
 import {
   JOB_STATUS_META,
   JOB_STEP_STATUS_META,
@@ -109,10 +110,27 @@ export function JobProgressModal({ job, onClose, onCancelled }: JobProgressModal
     }
     void loadProgress(job.id, true)
     if (!isJobActiveStatus(job.status)) return
-    const timer = window.setInterval(() => {
-      void loadProgress(job.id, false)
-    }, 2000)
-    return () => window.clearInterval(timer)
+
+    let refreshTimer: number | null = null
+    const scheduleRefresh = () => {
+      if (refreshTimer) window.clearTimeout(refreshTimer)
+      refreshTimer = window.setTimeout(() => void loadProgress(job.id, false), 250)
+    }
+
+    const offStep = signalRClient.subscribe<Record<string, unknown>>('JobStepChanged', (payload) => {
+      if (payload?.jobId && String(payload.jobId) !== job.id) return
+      scheduleRefresh()
+    })
+    const offStatus = signalRClient.subscribe<Record<string, unknown>>('JobStatusChanged', (payload) => {
+      if (payload?.jobId && String(payload.jobId) !== job.id) return
+      scheduleRefresh()
+    })
+
+    return () => {
+      if (refreshTimer) window.clearTimeout(refreshTimer)
+      offStep()
+      offStatus()
+    }
   }, [job?.id, job?.status, loadProgress])
 
   const effectiveStatus = progress?.status ?? job?.status ?? ''

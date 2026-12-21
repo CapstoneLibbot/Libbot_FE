@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { Activity, ArrowLeft, Code2, GitFork, Save } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import { apiErrorMessage } from '@/features/operations/api'
+import { apiErrorMessage } from '@/services/http/error'
 import {
   addStepToWorkflow,
   applyStepUpdateToWorkflow,

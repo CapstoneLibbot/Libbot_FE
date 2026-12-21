@@ -3,7 +3,8 @@ import { AlertTriangle, Boxes, CheckCircle2, FileBarChart, RefreshCw, XCircle } 
 import { useSearchParams } from 'react-router'
 import { inventoryApi } from '@/lib/inventoryApi'
 import { apiGet } from '@/lib/jobApi'
-import type { InventoryReportResult, InventoryRuntime } from '@/lib/inventoryApi'
+import type { InventoryReportResult } from '@/lib/inventoryApi'
+import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
 import { formatProjectDateTime } from '@/lib/dateTime'
 
 const inputClassName = 'h-10 w-full border border-[#d7d9e2] bg-white px-3 text-sm text-[#17181c] outline-none placeholder:text-[#89909d] focus:border-primary'
@@ -13,7 +14,7 @@ const jobPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 function InventoryResultsPage() {
   const [searchParams] = useSearchParams()
   const [jobId, setJobId] = useState('')
-  const [runtimeId] = useState<InventoryRuntime>('real')
+  const [runtimeId, setRuntimeId] = useState('')
   const [scopeType, setScopeType] = useState<'SHELF' | 'AREA'>('SHELF')
   const [reportType, setReportType] = useState<'INVENTORY' | 'MISPLACED_BOOK_DETECTION'>('INVENTORY')
   const [report, setReport] = useState<InventoryReportResult | null>(null)
@@ -22,6 +23,16 @@ function InventoryResultsPage() {
   const [submitting, setSubmitting] = useState(false)
   const [reviewing, setReviewing] = useState<'accept' | 'reject' | null>(null)
   const [reviewMessage, setReviewMessage] = useState('')
+
+  useEffect(() => {
+    void robotAdminApi
+      .listRobots({ provisioningState: 'ACTIVE' })
+      .then((list) => {
+        const online = list.find((r) => r.connection_state === 'ONLINE') ?? list[0]
+        if (online) setRuntimeId(online.id)
+      })
+      .catch(() => undefined)
+  }, [])
 
   useEffect(() => {
     const requestedJobId = searchParams.get('jobId')
