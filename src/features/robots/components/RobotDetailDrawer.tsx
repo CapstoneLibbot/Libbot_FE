@@ -304,11 +304,10 @@ export function RobotDetailDrawer({
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key as typeof activeTab)}
-              className={`border-b-2 px-3 py-3 text-sm font-medium transition ${
-                activeTab === tab.key
+              className={`border-b-2 px-3 py-3 text-sm font-medium transition ${activeTab === tab.key
                   ? 'border-primary text-primary'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
+                }`}
             >
               {tab.label}
             </button>
@@ -383,16 +382,14 @@ export function RobotDetailDrawer({
                   <div className="mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-xs">
                     <div className="flex flex-wrap gap-3">
                       <span
-                        className={`font-medium ${
-                          readiness.chargerCount >= 1 ? 'text-emerald-700' : 'text-rose-600'
-                        }`}
+                        className={`font-medium ${readiness.chargerCount >= 1 ? 'text-emerald-700' : 'text-rose-600'
+                          }`}
                       >
                         Trạm sạc: {readiness.chargerCount}
                       </span>
                       <span
-                        className={`font-medium ${
-                          readiness.parkCount >= 1 ? 'text-emerald-700' : 'text-rose-600'
-                        }`}
+                        className={`font-medium ${readiness.parkCount >= 1 ? 'text-emerald-700' : 'text-rose-600'
+                          }`}
                       >
                         Điểm đỗ (Chờ): {readiness.parkCount}
                       </span>
@@ -557,7 +554,7 @@ export function RobotDetailDrawer({
                     {UI_ACTION_LABELS.FACTORY_RESET}
                   </h4>
                   <p className="mt-0.5 text-xs text-slate-600">
-                    Thu hồi khóa kết nối cũ, xóa cấu hình trên robot và đưa về trạng thái chờ kết nối lại từ đầu (vẫn giữ lịch sử nhiệm vụ).
+                    Thu hồi khóa kết nối cũ, xóa cấu hình trên robot và đưa về trạng thái chờ kết nối lại từ đầu.
                   </p>
                 </div>
                 <button
@@ -638,13 +635,12 @@ export function RobotDetailDrawer({
                 <div className="flex items-center justify-between gap-3 py-2.5">
                   <span className="text-slate-500">Đồng bộ bản đồ</span>
                   <span
-                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                      !robot.desired_active_map_id
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${!robot.desired_active_map_id
                         ? 'border-slate-200 bg-white text-slate-500'
                         : robot.desired_active_map_id === robot.reported_active_map_id
                           ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                           : 'border-amber-200 bg-amber-50 text-amber-700'
-                    }`}
+                      }`}
                   >
                     {!robot.desired_active_map_id
                       ? 'Chưa gán bản đồ'
@@ -656,11 +652,10 @@ export function RobotDetailDrawer({
                 <div className="flex items-center justify-between gap-3 py-2.5">
                   <span className="text-slate-500">Hệ thống dẫn đường</span>
                   <span
-                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                      robot.navigation_ready
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${robot.navigation_ready
                         ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                         : 'border-slate-200 bg-white text-slate-500'
-                    }`}
+                      }`}
                   >
                     {robot.navigation_ready ? 'Sẵn sàng' : 'Chưa sẵn sàng'}
                   </span>
@@ -668,11 +663,10 @@ export function RobotDetailDrawer({
                 <div className="flex items-center justify-between gap-3 py-2.5">
                   <span className="text-slate-500">Chế độ quét bản đồ</span>
                   <span
-                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                      robot.mapping_active
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${robot.mapping_active
                         ? 'border-sky-200 bg-sky-50 text-sky-700'
                         : 'border-slate-200 bg-white text-slate-500'
-                    }`}
+                      }`}
                   >
                     {robot.mapping_active ? 'Đang quét' : 'Không hoạt động'}
                   </span>

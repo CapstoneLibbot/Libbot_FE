@@ -242,11 +242,10 @@ export default function ListMap() {
                     key={floor.id}
                     type="button"
                     onClick={() => setSelectedFloorId(floor.id)}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition ${
-                      selectedFloorId === floor.id
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition ${selectedFloorId === floor.id
                         ? 'bg-primary text-white shadow-xs'
                         : 'text-slate-700 hover:bg-slate-100'
-                    }`}
+                      }`}
                   >
                     <span className="inline-flex items-center gap-2 font-medium">
                       <Layers3 className="h-4 w-4 opacity-80" />
@@ -265,18 +264,17 @@ export default function ListMap() {
               {[
                 { key: '', label: 'Tất cả' },
                 { key: 'READY', label: 'Sẵn sàng' },
-                { key: 'DRAFT', label: 'Bản nháp (Chưa quét)' },
+                { key: 'DRAFT', label: 'Bản nháp' },
                 { key: 'ARCHIVED', label: 'Đã lưu trữ' },
               ].map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
                   onClick={() => setStatusFilter(tab.key)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                    statusFilter === tab.key
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${statusFilter === tab.key
                       ? 'bg-slate-900 text-white'
                       : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
+                    }`}
                 >
                   {tab.label}
                 </button>

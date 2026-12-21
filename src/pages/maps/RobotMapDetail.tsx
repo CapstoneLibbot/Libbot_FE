@@ -835,9 +835,9 @@ export default function RobotMapDetail() {
                 highlightedEndpointId={highlightedEndpointId}
                 highlightedZoneId={highlightedZoneId}
                 highlightedShelfId={highlightedShelfId}
-                onSelectEndpoint={handleEndpointClickOnMap}
-                onSelectZone={startEditZone}
-                onSelectShelfAnchor={startEditAnchor}
+                onSelectEndpoint={toolMode === 'VIEW' ? handleEndpointClickOnMap : undefined}
+                onSelectZone={toolMode === 'VIEW' ? startEditZone : undefined}
+                onSelectShelfAnchor={toolMode === 'VIEW' ? startEditAnchor : undefined}
                 robots={Object.entries(robotPoses).map(([rid, pose]) => ({
                   id: rid,
                   pose,

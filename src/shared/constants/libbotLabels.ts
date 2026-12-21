@@ -51,7 +51,7 @@ export const LOCALIZATION_STATE_META: Record<string, UiBadgeMeta> = {
 
 export const MAP_STATUS_META: Record<string, UiBadgeMeta> = {
   DRAFT: {
-    label: 'Bản nháp (Chưa quét)',
+    label: 'Bản nháp',
     toneClass: 'bg-amber-50 text-amber-700 border-amber-200',
   },
   READY: {
