@@ -187,42 +187,56 @@ export default function OperationsPage() {
             robots: prev.robots.map((r) =>
               r.id !== rid
                 ? r
-                : {
-                    ...r,
-                    connectionState: 'ONLINE',
-                    localizationState:
-                      (payload.localizationState as string | undefined) ?? r.localizationState,
-                    session: {
-                      ...(r.session ?? {
-                        pose: null,
-                        twist: null,
-                        battery: null,
-                        navigationState: null,
-                        navigationReady: false,
-                        mappingActive: false,
-                        navigationActive: false,
-                        activeGoalId: null,
-                        plannedPath: null,
-                        error: null,
-                      }),
-                      pose: (payload.pose as SnapshotRobot['session'] extends infer S
-                        ? S extends { pose: infer P }
-                          ? P
-                          : never
-                        : never) ?? r.session?.pose ?? null,
-                      battery:
-                        typeof payload.battery === 'number'
-                          ? payload.battery
-                          : r.session?.battery ?? null,
-                      plannedPath: Array.isArray(payload.plannedPath)
-                        ? (payload.plannedPath as Array<{ x: number; y: number }>)
-                        : r.session?.plannedPath ?? null,
-                      navigationReady:
-                        typeof payload.navigationReady === 'boolean'
-                          ? payload.navigationReady
-                          : r.session?.navigationReady ?? false,
-                    },
-                  },
+                : (() => {
+                    const nextNavigationState =
+                      typeof payload.navigationState === 'string'
+                        ? payload.navigationState
+                        : r.session?.navigationState ?? null
+                    const nextPlannedPath =
+                      nextNavigationState === 'IDLE'
+                        ? null
+                        : 'plannedPath' in payload
+                          ? Array.isArray(payload.plannedPath) && payload.plannedPath.length > 0
+                            ? (payload.plannedPath as Array<{ x: number; y: number }>)
+                            : null
+                          : r.session?.plannedPath ?? null
+
+                    return {
+                      ...r,
+                      connectionState: 'ONLINE',
+                      localizationState:
+                        (payload.localizationState as string | undefined) ?? r.localizationState,
+                      session: {
+                        ...(r.session ?? {
+                          pose: null,
+                          twist: null,
+                          battery: null,
+                          navigationState: null,
+                          navigationReady: false,
+                          mappingActive: false,
+                          navigationActive: false,
+                          activeGoalId: null,
+                          plannedPath: null,
+                          error: null,
+                        }),
+                        pose: (payload.pose as SnapshotRobot['session'] extends infer S
+                          ? S extends { pose: infer P }
+                            ? P
+                            : never
+                          : never) ?? r.session?.pose ?? null,
+                        battery:
+                          typeof payload.battery === 'number'
+                            ? payload.battery
+                            : r.session?.battery ?? null,
+                        navigationState: nextNavigationState,
+                        plannedPath: nextPlannedPath,
+                        navigationReady:
+                          typeof payload.navigationReady === 'boolean'
+                            ? payload.navigationReady
+                            : r.session?.navigationReady ?? false,
+                      },
+                    }
+                  })(),
             ),
           }
         })

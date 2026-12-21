@@ -171,6 +171,24 @@ export const robotAdminApi = {
       `/api/robots/${id}/stream-token`,
       { method: 'POST' },
     ),
+
+  getMobileDeviceStatus: (id: string) =>
+    requestJson<{
+      isPaired: boolean
+      deviceId?: string | null
+      deviceName?: string | null
+      pairedAtUtc?: string | null
+    }>(`/api/robots/${id}/mobile-device`),
+
+  createMobilePairingCode: (id: string) =>
+    requestJson<{
+      pairingCode: string
+      expiresAtUtc: string
+      robotId: string
+    }>(`/api/robots/${id}/mobile-pairing-code`, { method: 'POST' }),
+
+  revokeMobileDevices: (id: string) =>
+    requestJson<void>(`/api/robots/${id}/mobile-device`, { method: 'DELETE' }),
 }
 
 export function downloadDeviceJsonFile(deviceJson: DeviceJsonPayload, serialNumber?: string): void {

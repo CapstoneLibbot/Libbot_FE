@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { robotAdminApi } from '../api/robotAdminApi'
+import { RobotMobilePairingCard } from './RobotMobilePairingCard'
 import type {
   FloorMapSummary,
   FloorOption,
@@ -465,6 +466,11 @@ export function RobotDetailDrawer({
                   </button>
                 </div>
               </div>
+
+              <RobotMobilePairingCard
+                robotId={robot.id}
+                isDecommissioned={robot.provisioning_state === 'DECOMMISSIONED'}
+              />
             </>
           )}
 

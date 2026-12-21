@@ -14,6 +14,7 @@ type SignalREventName =
   | 'JobStepChanged'
   | 'AutoChargeStarted'
   | 'LibrarianNotification'
+  | 'MobileDeviceStatusChanged'
 
 type SignalREventHandler<T> = (payload: T) => void
 
@@ -67,6 +68,9 @@ class SignalRClient {
       })
       this.connection.on('LibrarianNotification', (payload) => {
         this.emit('LibrarianNotification', payload)
+      })
+      this.connection.on('MobileDeviceStatusChanged', (payload) => {
+        this.emit('MobileDeviceStatusChanged', payload)
       })
       this.connection.onreconnected(() => {
         this.runtimeSubscriptions.forEach((runtimeId) => {
