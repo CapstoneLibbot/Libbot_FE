@@ -12,7 +12,7 @@ const jobPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 
 function InventoryPage() {
   const [jobId, setJobId] = useState('')
-  const [runtimeId, setRuntimeId] = useState('')
+  const [robotId, setRobotId] = useState('')
   const [shelfName, setShelfName] = useState('')
   const [shelves, setShelves] = useState<InventoryShelfRecord[]>([])
   const [shelfLoading, setShelfLoading] = useState(true)
@@ -43,7 +43,7 @@ function InventoryPage() {
       .listRobots({ provisioningState: 'ACTIVE' })
       .then((list) => {
         const online = list.find((r) => r.connection_state === 'ONLINE') ?? list[0]
-        if (online) setRuntimeId(online.id)
+        if (online) setRobotId(online.id)
       })
       .catch(() => undefined)
   }, [])
@@ -55,7 +55,7 @@ function InventoryPage() {
     try {
       const result = await inventoryApi.recordScan({
         jobId: jobId.trim(),
-        runtimeId,
+        robotId,
         qrCode: qrCode.trim(),
         levelNumber,
         ...(shelfName.trim() ? { shelfCode: shelfName.trim() } : {}),

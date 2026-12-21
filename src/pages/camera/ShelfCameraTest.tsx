@@ -183,7 +183,7 @@ function ShelfCameraTest() {
             ) : (
               <div>
                 <RealtimeCamera
-                  runtimeId={robot?.id ?? ''}
+                  robotId={robot?.id ?? ''}
                   connected={connected}
                   mappingActive={false}
                   scanActive={inspecting || liveDetect}

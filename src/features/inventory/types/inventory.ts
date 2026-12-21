@@ -1,10 +1,10 @@
-export type InventoryRuntime = string
+export type InventoryRobotId = string
 export type InventoryScopeType = 'SHELF'
 export type InventoryReportType = 'INVENTORY' | 'MISPLACED_BOOK_DETECTION'
 
 export interface InventoryScanRequest {
   missionId: string
-  runtimeId: InventoryRuntime
+  robotId: InventoryRobotId
   barcode: string
   shelfCode?: string
 }
@@ -16,13 +16,13 @@ export interface InventoryScanResult {
   known: boolean
   misplaced: boolean
   expectedShelfCode: string | null
-  runtimeId: InventoryRuntime
+  robotId: InventoryRobotId
   scannedAt: string
 }
 
 export interface InventoryIssueRequest {
   missionId: string
-  runtimeId: InventoryRuntime
+  robotId: InventoryRobotId
   barcode: string
   issueType: 'MISPLACED'
   scannedAt: string
@@ -30,7 +30,7 @@ export interface InventoryIssueRequest {
 
 export interface InventoryReportRequest {
   missionId: string
-  runtimeId: InventoryRuntime
+  robotId: InventoryRobotId
   scopeType: InventoryScopeType
   reportType: InventoryReportType
 }
@@ -38,7 +38,7 @@ export interface InventoryReportRequest {
 export interface InventoryReportResult {
   reportId: string
   reportType: string
-  runtimeId: InventoryRuntime
+  robotId: InventoryRobotId
   totalBooksScanned: number
   totalMisplaced: number
   totalMissing: number

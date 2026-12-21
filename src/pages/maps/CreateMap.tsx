@@ -393,7 +393,7 @@ export default function CreateMap() {
                 </button>
               </div>
               <RealtimeCamera
-                runtimeId={selectedRobot.id}
+                robotId={selectedRobot.id}
                 connected={selectedRobot.connection_state === 'ONLINE'}
                 mappingActive={scanning}
               />

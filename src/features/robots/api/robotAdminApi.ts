@@ -231,7 +231,7 @@ export function inspectRobotShelf(
   withOverlay = true,
 ): Promise<ShelfInspectionResult> {
   return httpClient.post<ShelfInspectionResult>(
-    `/api/robot-runtimes/${encodeURIComponent(robotId)}/camera/inspect-shelf`,
+    `/api/robots/${encodeURIComponent(robotId)}/camera/inspect-shelf`,
     null,
     { params: { withOverlay }, timeout: 25000 },
   )

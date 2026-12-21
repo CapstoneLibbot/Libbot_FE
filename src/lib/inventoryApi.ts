@@ -1,10 +1,10 @@
 import { authenticatedFetch } from '@/services/http/authTokens'
 
-export type InventoryRuntime = string
+export type InventoryRobotId = string
 
 export interface InventoryScanRequest {
   jobId: string
-  runtimeId: InventoryRuntime
+  robotId: InventoryRobotId
   qrCode: string
   shelfCode?: string
   levelNumber?: 1 | 2
@@ -19,14 +19,14 @@ export interface InventoryScanResult {
   known: boolean
   misplaced: boolean
   expectedShelfCode: string | null
-  runtimeId: InventoryRuntime
+  robotId: InventoryRobotId
   scannedAt: string
   status?: string
 }
 
 export interface InventoryReportRequest {
   jobId: string
-  runtimeId: InventoryRuntime
+  robotId: InventoryRobotId
   scopeType: 'SHELF' | 'AREA'
   reportType: 'INVENTORY' | 'MISPLACED_BOOK_DETECTION'
 }
@@ -34,7 +34,7 @@ export interface InventoryReportRequest {
 export interface InventoryReportResult {
   reportId: string
   reportType: string
-  runtimeId: InventoryRuntime
+  robotId: InventoryRobotId
   jobId?: string
   totalShelves?: number
   totalBooksScanned: number
@@ -109,7 +109,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 export const inventoryApi = {
   recordScan: (request: InventoryScanRequest) =>
     post<InventoryScanResult>('/api/workflow-data/inventory/scan', request),
-  getScans: async (jobId: string, _runtimeId?: InventoryRuntime) => {
+  getScans: async (jobId: string) => {
     const response = await authenticatedFetch(
       `/api/workflow-data/inventory/scans/${encodeURIComponent(jobId)}`,
     )
@@ -127,7 +127,7 @@ export const inventoryApi = {
   },
   generateReport: (request: InventoryReportRequest) =>
     post<InventoryReportResult>('/api/workflow-data/inventory/reports', request),
-  getReport: async (jobId: string, _runtimeId?: InventoryRuntime) => {
+  getReport: async (jobId: string) => {
     const response = await authenticatedFetch(`/api/workflow-data/inventory/reports/${encodeURIComponent(jobId)}`)
     if (!response.ok) {
       let message = `Request failed (${response.status})`

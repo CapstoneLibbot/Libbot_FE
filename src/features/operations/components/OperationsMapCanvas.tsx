@@ -305,7 +305,7 @@ export function OperationsMapCanvas({
             </button>
           </div>
           <RealtimeCamera
-            runtimeId={selectedRobot.id}
+            robotId={selectedRobot.id}
             connected={selectedRobot.connectionState === 'ONLINE'}
             mappingActive={Boolean(selectedRobot.session?.mappingActive)}
           />

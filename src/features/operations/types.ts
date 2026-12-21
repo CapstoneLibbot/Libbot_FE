@@ -1,4 +1,4 @@
-export type DispatchRuntimeId = string
+export type DispatchRobotId = string
 
 export type DispatchWorkflowStep = {
   id: string
@@ -36,13 +36,13 @@ export type Job = {
   createdAt: string
   startedAt?: string | null
   completedAt?: string | null
-  runtimeId?: DispatchRuntimeId | null
+  robotId?: DispatchRobotId | null
 }
 
 export type JobExecution = {
   jobId: string
   executionId?: string
-  runtimeId: DispatchRuntimeId
+  robotId: DispatchRobotId
   status: string
   currentStep?: string | null
   currentStepName?: string | null
@@ -57,7 +57,7 @@ export type JobExecution = {
 export type AutoChargeStartedEvent = {
   jobId: string
   executionId?: string | null
-  runtimeId: DispatchRuntimeId
+  robotId: DispatchRobotId
   workflowId?: string | null
   batteryPercent: number
   chargerEndpointId?: string | null
@@ -67,7 +67,7 @@ export type AutoChargeStartedEvent = {
 
 export type LibrarianNotificationEvent = {
   type: string
-  runtimeId?: DispatchRuntimeId
+  robotId?: DispatchRobotId
   jobId?: string
   executionId?: string
   batteryPercent?: number
@@ -78,7 +78,7 @@ export type LibrarianNotificationEvent = {
 export type CreateJobInput = {
   workflowId: string
   priority: string
-  runtimeId: DispatchRuntimeId
+  robotId: DispatchRobotId
   initialContext: Record<string, unknown>
   name?: string
   description?: string

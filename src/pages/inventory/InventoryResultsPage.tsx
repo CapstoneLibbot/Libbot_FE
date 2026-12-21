@@ -14,7 +14,7 @@ const jobPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 function InventoryResultsPage() {
   const [searchParams] = useSearchParams()
   const [jobId, setJobId] = useState('')
-  const [runtimeId, setRuntimeId] = useState('')
+  const [robotId, setRobotId] = useState('')
   const [scopeType, setScopeType] = useState<'SHELF' | 'AREA'>('SHELF')
   const [reportType, setReportType] = useState<'INVENTORY' | 'MISPLACED_BOOK_DETECTION'>('INVENTORY')
   const [report, setReport] = useState<InventoryReportResult | null>(null)
@@ -29,7 +29,7 @@ function InventoryResultsPage() {
       .listRobots({ provisioningState: 'ACTIVE' })
       .then((list) => {
         const online = list.find((r) => r.connection_state === 'ONLINE') ?? list[0]
-        if (online) setRuntimeId(online.id)
+        if (online) setRobotId(online.id)
       })
       .catch(() => undefined)
   }, [])
@@ -62,7 +62,7 @@ function InventoryResultsPage() {
       const res = accept
         ? await inventoryApi.acceptReport(reportJobId)
         : await inventoryApi.rejectReport(reportJobId)
-      const refreshed = await inventoryApi.getReport(reportJobId, runtimeId)
+      const refreshed = await inventoryApi.getReport(reportJobId)
       setReport(refreshed)
       setReviewMessage(
         accept
@@ -84,7 +84,7 @@ function InventoryResultsPage() {
     try {
       const result = await inventoryApi.generateReport({
         jobId: jobId.trim(),
-        runtimeId,
+        robotId,
         scopeType,
         reportType,
       })

@@ -10,7 +10,7 @@ import {
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 type RealtimeCameraProps = {
-  runtimeId: string
+  robotId: string
   connected: boolean
   mappingActive: boolean
   scanActive?: boolean
@@ -22,7 +22,7 @@ type RealtimeCameraProps = {
 }
 
 export default function RealtimeCamera({
-  runtimeId,
+  robotId,
   connected,
   mappingActive,
   scanActive = false,
@@ -39,7 +39,7 @@ export default function RealtimeCamera({
   const [webrtcActive, setWebrtcActive] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const isRobotUuid = UUID_REGEX.test(runtimeId)
+  const isRobotUuid = UUID_REGEX.test(robotId)
 
   useEffect(() => {
     setOverlayActive(enableShelfOverlay)
@@ -52,7 +52,7 @@ export default function RealtimeCamera({
 
     const poll = async () => {
       try {
-        const res = await inspectRobotShelf(runtimeId, true)
+        const res = await inspectRobotShelf(robotId, true)
         if (!cancelled && res.status === 'ok') {
           setInspection(res)
         }
@@ -72,7 +72,7 @@ export default function RealtimeCamera({
       cancelled = true
       if (timerId !== undefined) window.clearTimeout(timerId)
     }
-  }, [connected, overlayActive, runtimeId])
+  }, [connected, overlayActive, robotId])
 
   useEffect(() => {
     if (!connected) {
@@ -85,7 +85,7 @@ export default function RealtimeCamera({
     setFailed(false)
 
     const startWebRtcWhep = async () => {
-      const { whepUrl } = await robotAdminApi.issueStreamToken(runtimeId)
+      const { whepUrl } = await robotAdminApi.issueStreamToken(robotId)
       if (controller.signal.aborted) return
 
       const pc = new RTCPeerConnection()
@@ -131,7 +131,7 @@ export default function RealtimeCamera({
       controller.abort()
       if (peerConnection) peerConnection.close()
     }
-  }, [connected, isRobotUuid, runtimeId, attempt])
+  }, [connected, isRobotUuid, robotId, attempt])
 
   const reconnect = () => {
     setFailed(false)
