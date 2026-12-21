@@ -1,14 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, MapPin, X } from 'lucide-react'
 import {
-  getSavedMapEndpoints,
-  getSavedMaps,
-  getSavedRobotMapDetails,
-  type SavedMapEndpoint,
-  type SavedRobotMapDetails,
-} from '@/features/maps/api/runtimeApi'
-import LiveOccupancyMap from '@/features/maps/components/LiveOccupancyMap'
-import type { SavedMap } from '@/features/maps/types/runtime'
+  mapAdminApi,
+  type MapDetailRecord,
+  type MapEndpointRecord,
+} from '@/features/maps/api/mapAdminApi'
+import { MapVectorOverlay } from '@/features/maps/components/MapVectorOverlay'
+import type { FloorMapSummary } from '@/features/robots/types/robotAdmin'
 
 export type SelectedMapTarget = {
   x: number
@@ -31,13 +29,16 @@ export function MapPointPickerModal({
   onClose,
   onConfirm,
 }: MapPointPickerModalProps) {
-  const [maps, setMaps] = useState<SavedMap[]>([])
+  const [maps, setMaps] = useState<FloorMapSummary[]>([])
   const [selectedMapId, setSelectedMapId] = useState<string>('')
-  const [mapDetails, setMapDetails] = useState<SavedRobotMapDetails | null>(null)
-  const [mapEndpoints, setMapEndpoints] = useState<SavedMapEndpoint[]>([])
+  const [mapDetails, setMapDetails] = useState<MapDetailRecord | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [imgSize, setImgSize] = useState<{ width: number; height: number } | null>(null)
+  const [mapEndpoints, setMapEndpoints] = useState<MapEndpointRecord[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [draft, setDraft] = useState<SelectedMapTarget>(initialTarget)
+  const imgRef = useRef<HTMLImageElement | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -45,12 +46,18 @@ export function MapPointPickerModal({
     let active = true
     setLoading(true)
     setError(null)
-    void getSavedMaps()
-      .then((list) => {
+    void mapAdminApi
+      .listFloors()
+      .then(async (floors) => {
+        const allMaps = (
+          await Promise.all(
+            floors.map((f) => mapAdminApi.listFloorMaps(f.id, 'READY').catch(() => [])),
+          )
+        ).flat()
         if (!active) return
-        setMaps(list)
-        if (list.length > 0 && !selectedMapId) {
-          setSelectedMapId(list[0].id)
+        setMaps(allMaps)
+        if (allMaps.length > 0 && !selectedMapId) {
+          setSelectedMapId(allMaps[0].id)
         }
       })
       .catch(() => {
@@ -62,21 +69,28 @@ export function MapPointPickerModal({
     return () => {
       active = false
     }
-  }, [open])
+  }, [open, initialTarget, selectedMapId])
 
   useEffect(() => {
     if (!open || !selectedMapId) return
     let active = true
+    let urlToRevoke: string | null = null
     setLoading(true)
     setError(null)
     void Promise.all([
-      getSavedRobotMapDetails(selectedMapId),
-      getSavedMapEndpoints(selectedMapId).catch(() => [] as SavedMapEndpoint[]),
+      mapAdminApi.getMap(selectedMapId),
+      mapAdminApi.getEndpoints(selectedMapId).catch(() => [] as MapEndpointRecord[]),
+      mapAdminApi.fetchPreviewUrl(selectedMapId).catch(() => null),
     ])
-      .then(([details, eps]) => {
-        if (!active) return
+      .then(([details, eps, url]) => {
+        if (!active) {
+          if (url) URL.revokeObjectURL(url)
+          return
+        }
+        urlToRevoke = url
         setMapDetails(details)
         setMapEndpoints(eps.filter((e) => e.isActive))
+        setPreviewUrl(url)
       })
       .catch(() => {
         if (active) setError('Không tải được dữ liệu bản đồ đã chọn.')
@@ -86,6 +100,7 @@ export function MapPointPickerModal({
       })
     return () => {
       active = false
+      if (urlToRevoke) URL.revokeObjectURL(urlToRevoke)
     }
   }, [open, selectedMapId])
 
@@ -103,21 +118,40 @@ export function MapPointPickerModal({
     [mapEndpoints, draft.endpointId],
   )
 
-  const displayedEndpoints = useMemo(() => {
-    if (draft.endpointId) return mapEndpoints
-    return [
-      ...mapEndpoints,
-      {
-        id: '__picked_point__',
-        name: 'Điểm đã chọn',
-        endpointType: 'WAYPOINT' as const,
-        positionX: draft.x,
-        positionY: draft.y,
-        theta: draft.theta,
-        isActive: true,
-      },
-    ]
-  }, [mapEndpoints, draft])
+  const resolution = mapDetails?.resolution || 0.05
+  const originX = mapDetails?.originX ?? 0
+  const originY = mapDetails?.originY ?? 0
+  const width = imgSize?.width ?? mapDetails?.width ?? 0
+  const height = imgSize?.height ?? mapDetails?.height ?? 0
+
+  const handleImageClick = (e: React.MouseEvent<HTMLImageElement>) => {
+    const img = imgRef.current
+    if (!img || width <= 0 || height <= 0) return
+    const rect = img.getBoundingClientRect()
+    const px = ((e.clientX - rect.left) / rect.width) * width
+    const py = ((e.clientY - rect.top) / rect.height) * height
+
+    // Snap to nearby endpoint (within 14px) if clicked
+    const nearest = mapEndpoints.find((ep) => {
+      const epx = (ep.positionX - originX) / resolution
+      const epy = height - (ep.positionY - originY) / resolution
+      return Math.hypot(epx - px, epy - py) <= 14
+    })
+    if (nearest) {
+      setDraft({
+        x: nearest.positionX,
+        y: nearest.positionY,
+        theta: nearest.theta,
+        endpointId: nearest.id,
+        endpointName: nearest.name,
+      })
+      return
+    }
+
+    const wx = Number((originX + px * resolution).toFixed(2))
+    const wy = Number((originY + (height - py) * resolution).toFixed(2))
+    setDraft({ x: wx, y: wy, theta: 0 })
+  }
 
   if (!open) return null
 
@@ -165,40 +199,58 @@ export function MapPointPickerModal({
           </div>
         </div>
 
-        <div className="relative flex-1 overflow-auto bg-[#0f172a] p-4">
+        <div className="relative flex flex-1 items-center justify-center overflow-auto bg-[#0f172a] p-4">
           {error ? (
             <div className="flex h-80 items-center justify-center text-sm text-[#fca5a5]">{error}</div>
-          ) : loading && !mapDetails ? (
+          ) : loading && !previewUrl ? (
             <div className="flex h-80 items-center justify-center text-sm text-[#94a3b8]">
               Đang tải bản đồ...
             </div>
-          ) : (
-            <div className="mx-auto max-w-3xl">
-              <LiveOccupancyMap
-                grid={mapDetails?.grid ?? null}
-                endpoints={displayedEndpoints}
-                showEndpoints
-                selectedEndpointId={draft.endpointId ?? '__picked_point__'}
-                endpointPlacementMode
-                onEndpointSelect={(id) => {
-                  const ep = mapEndpoints.find((item) => item.id === id)
-                  if (!ep) return
-                  setDraft({
-                    x: ep.positionX,
-                    y: ep.positionY,
-                    theta: ep.theta,
-                    endpointId: ep.id,
-                    endpointName: ep.name,
+          ) : previewUrl ? (
+            <div className="relative inline-block max-h-[65vh] overflow-hidden rounded-lg border border-slate-700 bg-white">
+              <img
+                ref={imgRef}
+                src={previewUrl}
+                alt={mapDetails?.name ?? 'Bản đồ'}
+                onLoad={(e) =>
+                  setImgSize({
+                    width: e.currentTarget.naturalWidth,
+                    height: e.currentTarget.naturalHeight,
                   })
-                }}
-                onEndpointPlace={(placement) => {
-                  setDraft({
-                    x: Number(placement.positionX.toFixed(2)),
-                    y: Number(placement.positionY.toFixed(2)),
-                    theta: Number(placement.theta.toFixed(3)),
-                  })
-                }}
+                }
+                onClick={handleImageClick}
+                className="block max-h-[65vh] w-auto cursor-crosshair select-none"
+                style={{ imageRendering: 'pixelated' }}
               />
+              {width > 0 && height > 0 && (
+                <MapVectorOverlay
+                  width={width}
+                  height={height}
+                  resolution={resolution}
+                  originX={originX}
+                  originY={originY}
+                  zones={[]}
+                  endpoints={mapEndpoints}
+                  onSelectEndpoint={(ep) =>
+                    setDraft({
+                      x: ep.positionX,
+                      y: ep.positionY,
+                      theta: ep.theta,
+                      endpointId: ep.id,
+                      endpointName: ep.name,
+                    })
+                  }
+                  draftPose={
+                    !draft.endpointId
+                      ? { x: draft.x, y: draft.y, theta: draft.theta, color: '#2563eb' }
+                      : null
+                  }
+                />
+              )}
+            </div>
+          ) : (
+            <div className="flex h-80 items-center justify-center text-sm text-[#94a3b8]">
+              Bản đồ chưa có ảnh xem trước.
             </div>
           )}
         </div>

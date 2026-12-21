@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, RefreshCw, ScanSearch } from 'lucide-react'
 
-import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
-import { inspectRobotShelf, type ShelfInspectionResult } from '../api/runtimeApi'
+import {
+  inspectRobotShelf,
+  robotAdminApi,
+  type ShelfInspectionResult,
+} from '@/features/robots/api/robotAdminApi'
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 

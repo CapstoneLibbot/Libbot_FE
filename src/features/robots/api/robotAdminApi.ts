@@ -1,4 +1,5 @@
 import { authenticatedFetch } from '@/services/http/authTokens'
+import { httpClient } from '@/services/http/client'
 import { unwrapBaseResponse } from '@/services/http/unwrapBaseResponse'
 import type {
   DeviceJsonPayload,
@@ -189,6 +190,51 @@ export const robotAdminApi = {
 
   revokeMobileDevices: (id: string) =>
     requestJson<void>(`/api/robots/${id}/mobile-device`, { method: 'DELETE' }),
+}
+
+export interface ShelfInspectionBook {
+  book_index: number
+  level_number: number
+  bbox: [number, number, number, number]
+  center_x: number
+  center_y: number
+  is_tilted: boolean
+  tilt_angle_deg: number
+  qr_code: string | null
+  status: 'OK' | 'MISSING_QR' | 'QR_ONLY'
+}
+
+export interface ShelfInspectionResult {
+  status: string
+  sequence?: number
+  tiers?: {
+    frame_width: number
+    frame_height: number
+    divider_y: number
+    divider_source: string
+  }
+  books?: ShelfInspectionBook[]
+  summary?: {
+    total_books: number
+    ok_count: number
+    missing_qr_count: number
+    tilted_count: number
+    tier_1_count: number
+    tier_2_count: number
+  }
+  image_base64?: string
+  message?: string
+}
+
+export function inspectRobotShelf(
+  robotId: string,
+  withOverlay = true,
+): Promise<ShelfInspectionResult> {
+  return httpClient.post<ShelfInspectionResult>(
+    `/api/robot-runtimes/${encodeURIComponent(robotId)}/camera/inspect-shelf`,
+    null,
+    { params: { withOverlay }, timeout: 25000 },
+  )
 }
 
 export function downloadDeviceJsonFile(deviceJson: DeviceJsonPayload, serialNumber?: string): void {

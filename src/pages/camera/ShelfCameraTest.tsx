@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Camera, CheckCircle2, Pause, Play, RefreshCw, ScanSearch, ShieldAlert } from 'lucide-react'
 import {
   inspectRobotShelf,
+  robotAdminApi,
   type ShelfInspectionResult,
-} from '@/features/maps/api/runtimeApi'
-import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
+} from '@/features/robots/api/robotAdminApi'
 import type { RobotSummaryRecord } from '@/features/robots/types/robotAdmin'
 import RealtimeCamera from '@/features/maps/components/RealtimeCamera'
 

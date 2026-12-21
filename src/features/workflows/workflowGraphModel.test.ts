@@ -41,7 +41,7 @@ describe('updateStepNumberInWorkflow', () => {
     expect(payload).not.toHaveProperty('tasks')
     expect(JSON.stringify(payload)).not.toContain('"S1"')
     expect(JSON.stringify(payload)).not.toContain('"S2"')
-    expect(payload.status).toBe(2)
+    expect(payload.status).toBe('Active')
   })
 
   describe('workflow detail step editing', () => {
@@ -71,7 +71,7 @@ describe('updateStepNumberInWorkflow', () => {
       expect(step.name).toBe('Updated move')
       expect(step.description).toBe('Updated description')
       expect(params.speed_mode).toBe('PATROL')
-      expect(params.target).toBe('${target}')
+      expect(params.target).toBeNull()
       expect(params.time).toBeUndefined()
       expect(configuration).toMatchObject({
         sequence: originalConfiguration.sequence,
@@ -200,7 +200,7 @@ describe('updateStepNumberInWorkflow', () => {
     const params = serializedWait?.configuration.params as Record<string, unknown>
 
     expect(payload.code).toBe(workflow.code ?? '')
-    expect(payload.status).toBe(1)
+    expect(payload.status).toBe('Draft')
     expect(serializedWait?.name).toBe(waitStep.name)
     expect(serializedWait?.configuration.name).toBe(waitStep.name)
     expect(params).toEqual({ time: 8 })
