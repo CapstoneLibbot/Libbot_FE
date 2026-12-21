@@ -146,7 +146,7 @@ export const operationsApi = {
     const res = await httpClient.get<{ items?: FloorOption[] } | FloorOption[]>(
       '/api/floors?page=1&pageSize=100&sortBy=floorNumber&sortOrder=asc',
     )
-    return Array.isArray(res) ? res : res.items ?? []
+    return Array.isArray(res) ? res : res?.items ?? []
   },
 
   listReadyMaps: (floorId: string) =>
@@ -215,7 +215,7 @@ export const operationsApi = {
         createdAtUtc: string
       }>
     }>(`/api/jobs?page=1&pageSize=30&mapId=${encodeURIComponent(mapId)}`)
-    return (res.items ?? []).map((item) => ({
+    return (res?.items ?? []).map((item) => ({
       id: item.id,
       name: item.name,
       status: item.status,
@@ -260,9 +260,9 @@ export const operationsApi = {
         | Array<{ id: string; name: string; aisleId: string }>
       >('/api/shelves'),
     ])
-    const aisleList = Array.isArray(aislesRes) ? aislesRes : aislesRes.items ?? []
+    const aisleList = Array.isArray(aislesRes) ? aislesRes : aislesRes?.items ?? []
     const aisleIds = new Set(aisleList.map((a) => a.id))
-    const allShelves = Array.isArray(shelvesRes) ? shelvesRes : shelvesRes.items ?? []
+    const allShelves = Array.isArray(shelvesRes) ? shelvesRes : shelvesRes?.items ?? []
     return aisleIds.size > 0 ? allShelves.filter((s) => aisleIds.has(s.aisleId)) : allShelves
   },
 

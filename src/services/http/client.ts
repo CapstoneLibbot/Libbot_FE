@@ -36,6 +36,11 @@ rawAxios.interceptors.request.use((config) => {
 // Response Interceptor: Tự động unwrap BaseResponse (hỗ trợ cả camelCase và PascalCase từ backend .NET)
 rawAxios.interceptors.response.use(
   (response: AxiosResponse<BaseResponse<unknown>>) => {
+    // Nếu request đã đi qua nhánh retry 401 (client.request) thì response đã được unwrap ở lượt trong.
+    if (!response || typeof response !== 'object' || !('status' in response) || !('headers' in response)) {
+      return response
+    }
+
     const payload = response.data as any
 
     // Nếu dữ liệu trả về theo format BaseResponse chuẩn (Success / success)
