@@ -2,57 +2,78 @@ import { useCallback, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import {
   ArrowLeft,
+  ArrowRight,
+  Bot,
   Box,
   Camera,
   ChevronRight,
+  CircuitBoard,
   Cpu,
   Eye,
   EyeOff,
   Grid3x3,
   Info,
+  Layers,
   Maximize2,
   Minimize2,
   PanelRightClose,
   PanelRightOpen,
   RotateCcw,
   RotateCw,
-  Sparkles,
   Sun,
 } from 'lucide-react'
 import { Robot3DScene } from '@/features/robots/components/Robot3DScene'
 import {
-  CAMERA_PRESETS,
-  ROBOT_3D_METADATA,
-  ROBOT_HOTSPOTS,
   STUDIO_ENVIRONMENTS,
+  STUDIO_MODELS,
   type CameraPreset,
   type RobotHotspot,
+  type StudioModelId,
 } from '@/features/robots/data/robot3dShowcaseData'
+
+const MODEL_IDS: StudioModelId[] = ['robot', 'raspberry', 'stm32', 'l298n']
 
 export default function Robot3DStudioPage() {
   const navigate = useNavigate()
   const containerRef = useRef<HTMLDivElement | null>(null)
 
+  const [activeModelId, setActiveModelId] = useState<StudioModelId>('robot')
   const [envId, setEnvId] = useState(STUDIO_ENVIRONMENTS[0].id)
   const [autoRotate, setAutoRotate] = useState(true)
   const [showHotspots, setShowHotspots] = useState(true)
   const [showFloorGrid, setShowFloorGrid] = useState(false)
   const [showShadows, setShowShadows] = useState(true)
+  const [showEmbeddedBoard, setShowEmbeddedBoard] = useState(true)
   const [showInfoPanel, setShowInfoPanel] = useState(true)
   const [isFullscreen, setIsFullscreen] = useState(false)
 
-  const [activePresetId, setActivePresetId] = useState(CAMERA_PRESETS[0].id)
+  const activeModel = STUDIO_MODELS[activeModelId]
+  const activeEnvironment =
+    STUDIO_ENVIRONMENTS.find((env) => env.id === envId) ?? STUDIO_ENVIRONMENTS[0]
+
+  const [activePresetId, setActivePresetId] = useState(
+    activeModel.cameraPresets[0].id,
+  )
   const [activeHotspot, setActiveHotspot] = useState<RobotHotspot | null>(null)
   const [cameraPosition, setCameraPosition] = useState<[number, number, number]>(
-    CAMERA_PRESETS[0].position,
+    activeModel.cameraPresets[0].position,
   )
   const [cameraTarget, setCameraTarget] = useState<[number, number, number]>(
-    CAMERA_PRESETS[0].target,
+    activeModel.cameraPresets[0].target,
   )
   const [cameraTransitionKey, setCameraTransitionKey] = useState(0)
 
-  const activeEnvironment =
-    STUDIO_ENVIRONMENTS.find((env) => env.id === envId) ?? STUDIO_ENVIRONMENTS[0]
+  const handleSelectModel = useCallback((modelId: StudioModelId) => {
+    const nextModel = STUDIO_MODELS[modelId]
+    const overview = nextModel.cameraPresets[0]
+    setActiveModelId(modelId)
+    setActiveHotspot(null)
+    setActivePresetId(overview.id)
+    setAutoRotate(true)
+    setCameraPosition(overview.position)
+    setCameraTarget(overview.target)
+    setCameraTransitionKey((k) => k + 1)
+  }, [])
 
   const handleSelectCameraPreset = useCallback((preset: CameraPreset) => {
     setActivePresetId(preset.id)
@@ -75,14 +96,14 @@ export default function Robot3DStudioPage() {
   }, [])
 
   const handleResetView = useCallback(() => {
-    const overview = CAMERA_PRESETS[0]
+    const overview = activeModel.cameraPresets[0]
     setActivePresetId(overview.id)
     setActiveHotspot(null)
     setAutoRotate(true)
     setCameraPosition(overview.position)
     setCameraTarget(overview.target)
     setCameraTransitionKey((k) => k + 1)
-  }, [])
+  }, [activeModel])
 
   const handleToggleFullscreen = useCallback(async () => {
     if (!containerRef.current) return
@@ -105,7 +126,7 @@ export default function Robot3DStudioPage() {
       className="relative flex h-full min-h-[640px] w-full flex-col overflow-hidden text-slate-100 select-none"
       style={{ background: activeEnvironment.backdropStyle }}
     >
-      {/* Subtle ambient glow behind the robot */}
+      {/* Subtle ambient glow behind the model */}
       <div
         className="pointer-events-none absolute inset-0 opacity-40"
         style={{
@@ -116,7 +137,7 @@ export default function Robot3DStudioPage() {
 
       {/* Top Studio Bar */}
       <header className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => navigate('/robots')}
@@ -126,18 +147,53 @@ export default function Robot3DStudioPage() {
             <span>Quản lý Robot</span>
           </button>
 
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold tracking-wide text-white sm:text-base">
-              {ROBOT_3D_METADATA.name}
-            </span>
-            <span className="rounded-md border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-sky-300 uppercase">
-              {ROBOT_3D_METADATA.badge}
-            </span>
+          {/* Dual-Model Switcher */}
+          <div className="flex items-center gap-1 rounded-full border border-white/12 bg-black/40 p-1 backdrop-blur-xl">
+            {MODEL_IDS.map((modelId) => {
+              const cfg = STUDIO_MODELS[modelId]
+              const isSelected = modelId === activeModelId
+              const Icon = modelId === 'robot' ? Bot : CircuitBoard
+              return (
+                <button
+                  key={modelId}
+                  type="button"
+                  onClick={() => handleSelectModel(modelId)}
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition ${
+                    isSelected
+                      ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
+                      : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{cfg.shortLabel}</span>
+                </button>
+              )
+            })}
           </div>
+
+          <span className="hidden rounded-md border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-sky-300 uppercase xl:inline-block">
+            {activeModel.badge}
+          </span>
         </div>
 
         {/* Studio Quick Toggles */}
         <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/35 p-1 backdrop-blur-xl">
+          {activeModelId === 'robot' && (
+            <button
+              type="button"
+              onClick={() => setShowEmbeddedBoard((v) => !v)}
+              title="Hiện/ẩn các bo mạch (Raspberry Pi, STM32, L298N) bên trong xe"
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition ${
+                showEmbeddedBoard
+                  ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/30'
+                  : 'text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Bo mạch</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowHotspots((v) => !v)}
@@ -232,12 +288,13 @@ export default function Robot3DStudioPage() {
         {/* 3D Canvas */}
         <div className="relative h-full flex-1">
           <Robot3DScene
+            activeModel={activeModel}
             environment={activeEnvironment}
             autoRotate={autoRotate}
             showHotspots={showHotspots}
             showFloorGrid={showFloorGrid}
             showShadows={showShadows}
-            hotspots={ROBOT_HOTSPOTS}
+            showEmbeddedBoard={showEmbeddedBoard}
             activeHotspotId={activeHotspot?.id ?? null}
             onSelectHotspot={handleSelectHotspot}
             cameraTargetPosition={cameraPosition}
@@ -245,16 +302,20 @@ export default function Robot3DStudioPage() {
             cameraTransitionKey={cameraTransitionKey}
           />
 
-          {/* Top-left subtle telemetry card (inspired by HY3D topology card) */}
+          {/* Top-left subtle telemetry card */}
           <div className="pointer-events-none absolute top-3 left-4 z-10 hidden rounded-2xl border border-white/10 bg-black/35 px-4 py-3 text-xs backdrop-blur-xl sm:block sm:left-6">
             <div className="flex items-center gap-2 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
               <Box className="h-3.5 w-3.5 text-sky-400" />
               <span>Model Studio</span>
             </div>
             <div className="mt-2 grid grid-cols-2 gap-x-5 gap-y-1 text-[11px]">
+              <span className="text-slate-400">Mô hình</span>
+              <span className="text-right font-medium text-slate-200">
+                {activeModel.shortLabel}
+              </span>
               <span className="text-slate-400">Định dạng</span>
               <span className="text-right font-medium text-slate-200">
-                GLB · PBR
+                GLB · Draco/PBR
               </span>
               <span className="text-slate-400">Môi trường</span>
               <span className="text-right font-medium text-slate-200">
@@ -314,7 +375,7 @@ export default function Robot3DStudioPage() {
               {/* Camera Angle Presets */}
               <div className="hidden items-center gap-1 sm:flex">
                 <Camera className="mr-1 h-3.5 w-3.5 text-slate-400" />
-                {CAMERA_PRESETS.map((preset) => {
+                {activeModel.cameraPresets.map((preset) => {
                   const isActive = preset.id === activePresetId
                   return (
                     <button
@@ -340,47 +401,40 @@ export default function Robot3DStudioPage() {
         {showInfoPanel && (
           <aside className="relative z-20 flex w-full max-w-sm flex-col border-l border-white/10 bg-zinc-950/75 backdrop-blur-2xl max-lg:absolute max-lg:inset-y-0 max-lg:right-0">
             <div className="flex-1 space-y-5 overflow-y-auto p-5">
-              {/* Overview */}
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-medium text-sky-300">
-                    <Sparkles className="h-3 w-3" />
-                    Thông tin mẫu
-                  </span>
+              {(activeModelId !== 'robot' || true) && (
+                <div className="flex items-center justify-between gap-2 lg:hidden">
+                  {activeModelId !== 'robot' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectModel('robot')}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-slate-300 transition hover:bg-white/10 hover:text-white"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>Về Robot</span>
+                    </button>
+                  ) : (
+                    <span />
+                  )}
                   <button
                     type="button"
                     onClick={() => setShowInfoPanel(false)}
-                    className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
+                    className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
                   >
                     <PanelRightClose className="h-4 w-4" />
                   </button>
                 </div>
+              )}
 
-                <h1 className="mt-2.5 text-lg font-bold text-white">
-                  {ROBOT_3D_METADATA.name}
-                </h1>
-                <p className="mt-1 text-xs font-medium text-sky-300/90">
-                  {ROBOT_3D_METADATA.tagline}
-                </p>
-                <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                  {ROBOT_3D_METADATA.description}
-                </p>
-              </div>
-
-              {/* Specs Grid */}
-              <div className="grid grid-cols-2 gap-2.5">
-                {ROBOT_3D_METADATA.stats.map((stat) => (
-                  <div
-                    key={stat.label}
-                    className="rounded-xl border border-white/10 bg-white/[0.04] p-3"
-                  >
-                    <p className="text-[11px] text-slate-400">{stat.label}</p>
-                    <p className="mt-1 text-xs font-semibold text-white">
-                      {stat.value}
-                    </p>
-                  </div>
-                ))}
-              </div>
+              {activeModelId !== 'robot' && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectModel('robot')}
+                  className="hidden items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white lg:inline-flex"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Về Robot 3 tầng</span>
+                </button>
+              )}
 
               {/* Active Hotspot Detail */}
               {activeHotspot && (
@@ -420,6 +474,21 @@ export default function Robot3DStudioPage() {
                       </span>
                     ))}
                   </div>
+                  {activeHotspot.linkedModelId && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSelectModel(activeHotspot.linkedModelId!)
+                      }
+                      className="mt-3.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 text-xs font-semibold text-white shadow-md shadow-sky-500/25 transition hover:bg-sky-400"
+                    >
+                      <CircuitBoard className="h-3.5 w-3.5" />
+                      <span>
+                        {activeHotspot.linkedActionLabel ?? 'Xem chi tiết'}
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -428,7 +497,9 @@ export default function Robot3DStudioPage() {
                 <div className="mb-2.5 flex items-center justify-between">
                   <h2 className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-slate-300 uppercase">
                     <Cpu className="h-3.5 w-3.5 text-sky-400" />
-                    <span>Bộ phận chính ({ROBOT_HOTSPOTS.length})</span>
+                    <span>
+                      Bộ phận chính ({activeModel.hotspots.length})
+                    </span>
                   </h2>
                   <span className="text-[11px] text-slate-400">
                     Bấm để soi cận cảnh
@@ -436,7 +507,7 @@ export default function Robot3DStudioPage() {
                 </div>
 
                 <div className="space-y-2">
-                  {ROBOT_HOTSPOTS.map((hotspot) => {
+                  {activeModel.hotspots.map((hotspot) => {
                     const isActive = activeHotspot?.id === hotspot.id
                     return (
                       <button
@@ -481,8 +552,9 @@ export default function Robot3DStudioPage() {
               <div className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-[11px] text-slate-400">
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" />
                 <span>
-                  Nội dung mô tả và thông số trên đây là dữ liệu mẫu. Bạn có thể
-                  chỉnh sửa dễ dàng khi cần cập nhật thông tin thực tế.
+                  {activeModelId === 'robot'
+                    ? 'Bấm vào các điểm đánh số (tầng 1 & tầng 2) để soi chi tiết bo mạch Raspberry Pi, STM32 hoặc L298N.'
+                    : 'Bạn có thể kéo xoay, cuộn để phóng to từng linh kiện trên bo mạch hoặc quay lại xem tổng thể Robot 3 tầng.'}
                 </span>
               </div>
             </div>

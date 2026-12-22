@@ -16,16 +16,22 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import type {
   RobotHotspot,
   StudioEnvironmentPreset,
+  StudioModelConfig,
 } from '../data/robot3dShowcaseData'
-import { ROBOT_3D_METADATA } from '../data/robot3dShowcaseData'
+import {
+  DRACO_DECODER_PATH,
+  EMBEDDED_BOARDS,
+  STUDIO_MODELS,
+} from '../data/robot3dShowcaseData'
 
 interface Robot3DSceneProps {
+  activeModel: StudioModelConfig
   environment: StudioEnvironmentPreset
   autoRotate: boolean
   showHotspots: boolean
   showFloorGrid: boolean
   showShadows: boolean
-  hotspots: RobotHotspot[]
+  showEmbeddedBoard: boolean
   activeHotspotId: string | null
   onSelectHotspot: (hotspot: RobotHotspot | null) => void
   cameraTargetPosition: [number, number, number]
@@ -94,20 +100,10 @@ function ModelLoadingOverlay() {
   )
 }
 
-function RobotModel({
-  hotspots,
-  showHotspots,
-  activeHotspotId,
-  onSelectHotspot,
-}: {
-  hotspots: RobotHotspot[]
-  showHotspots: boolean
-  activeHotspotId: string | null
-  onSelectHotspot: (hotspot: RobotHotspot | null) => void
-}) {
-  const gltf = useGLTF(ROBOT_3D_METADATA.modelPath)
+function useNormalizedGLTF(modelPath: string, floorY = 0) {
+  const gltf = useGLTF(modelPath, DRACO_DECODER_PATH)
 
-  const preparedScene = useMemo(() => {
+  return useMemo(() => {
     const cloned = gltf.scene.clone(true)
     cloned.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
@@ -116,15 +112,83 @@ function RobotModel({
         mesh.receiveShadow = true
       }
     })
-    return cloned
-  }, [gltf.scene])
+
+    cloned.updateMatrixWorld(true)
+    const box = new THREE.Box3().setFromObject(cloned)
+    const center = new THREE.Vector3()
+    box.getCenter(center)
+
+    return {
+      scene: cloned,
+      offset: [-center.x, floorY - box.min.y, -center.z] as [
+        number,
+        number,
+        number,
+      ],
+    }
+  }, [gltf.scene, floorY])
+}
+
+function EmbeddedBoard({
+  modelPath,
+  position,
+  rotation,
+  scale,
+}: {
+  modelPath: string
+  position: [number, number, number]
+  rotation: [number, number, number]
+  scale: number
+}) {
+  const { scene, offset } = useNormalizedGLTF(modelPath, 0)
 
   return (
-    <group position={[0, 0, 0]}>
-      <primitive object={preparedScene} />
+    <group position={position} rotation={rotation} scale={scale}>
+      <primitive object={scene} position={offset} />
+    </group>
+  )
+}
+
+function StudioModelView({
+  activeModel,
+  showHotspots,
+  showEmbeddedBoard,
+  activeHotspotId,
+  onSelectHotspot,
+}: {
+  activeModel: StudioModelConfig
+  showHotspots: boolean
+  showEmbeddedBoard: boolean
+  activeHotspotId: string | null
+  onSelectHotspot: (hotspot: RobotHotspot | null) => void
+}) {
+  const { scene, offset } = useNormalizedGLTF(
+    activeModel.modelPath,
+    activeModel.displayTransform.floorY,
+  )
+
+  return (
+    <group
+      position={[0, 0, 0]}
+      rotation={activeModel.displayTransform.rotation}
+      scale={activeModel.displayTransform.scale}
+    >
+      <primitive object={scene} position={offset} />
+
+      {activeModel.id === 'robot' &&
+        showEmbeddedBoard &&
+        EMBEDDED_BOARDS.map((board) => (
+          <EmbeddedBoard
+            key={board.id}
+            modelPath={board.modelPath}
+            position={board.position}
+            rotation={board.rotation}
+            scale={board.scale}
+          />
+        ))}
 
       {showHotspots &&
-        hotspots.map((hotspot) => {
+        activeModel.hotspots.map((hotspot) => {
           const isActive = hotspot.id === activeHotspotId
           return (
             <Html
@@ -164,11 +228,15 @@ function CameraRig({
   targetLookAt,
   transitionKey,
   autoRotate,
+  minDistance,
+  maxDistance,
 }: {
   targetPosition: [number, number, number]
   targetLookAt: [number, number, number]
   transitionKey: number
   autoRotate: boolean
+  minDistance: number
+  maxDistance: number
 }) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null)
   const { camera } = useThree()
@@ -217,8 +285,8 @@ function CameraRig({
       dampingFactor={0.07}
       autoRotate={autoRotate}
       autoRotateSpeed={1.2}
-      minDistance={0.45}
-      maxDistance={3.6}
+      minDistance={minDistance}
+      maxDistance={maxDistance}
       minPolarAngle={0.08}
       maxPolarAngle={Math.PI / 2 - 0.03}
       onStart={() => {
@@ -296,12 +364,13 @@ function StudioLighting({
 }
 
 export function Robot3DScene({
+  activeModel,
   environment,
   autoRotate,
   showHotspots,
   showFloorGrid,
   showShadows,
-  hotspots,
+  showEmbeddedBoard,
   activeHotspotId,
   onSelectHotspot,
   cameraTargetPosition,
@@ -313,7 +382,7 @@ export function Robot3DScene({
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [1.05, 0.72, 1.15], fov: 38, near: 0.05, far: 50 }}
+        camera={{ position: [1.08, 0.78, 1.18], fov: 38, near: 0.05, far: 50 }}
         gl={{
           antialias: true,
           toneMapping: THREE.ACESFilmicToneMapping,
@@ -325,9 +394,10 @@ export function Robot3DScene({
         <StudioLighting environment={environment} />
 
         <Suspense fallback={<ModelLoadingOverlay />}>
-          <RobotModel
-            hotspots={hotspots}
+          <StudioModelView
+            activeModel={activeModel}
             showHotspots={showHotspots}
+            showEmbeddedBoard={showEmbeddedBoard}
             activeHotspotId={activeHotspotId}
             onSelectHotspot={onSelectHotspot}
           />
@@ -365,10 +435,15 @@ export function Robot3DScene({
           targetLookAt={cameraTargetLookAt}
           transitionKey={cameraTransitionKey}
           autoRotate={autoRotate}
+          minDistance={activeModel.cameraControls.minDistance}
+          maxDistance={activeModel.cameraControls.maxDistance}
         />
       </Canvas>
     </CanvasErrorBoundary>
   )
 }
 
-useGLTF.preload(ROBOT_3D_METADATA.modelPath)
+useGLTF.preload(STUDIO_MODELS.robot.modelPath, DRACO_DECODER_PATH)
+useGLTF.preload(STUDIO_MODELS.raspberry.modelPath, DRACO_DECODER_PATH)
+useGLTF.preload(STUDIO_MODELS.stm32.modelPath, DRACO_DECODER_PATH)
+useGLTF.preload(STUDIO_MODELS.l298n.modelPath, DRACO_DECODER_PATH)
