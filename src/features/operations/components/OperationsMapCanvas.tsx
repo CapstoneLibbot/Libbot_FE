@@ -209,7 +209,7 @@ export function OperationsMapCanvas({
   }, [])
 
   return (
-    <div className="relative flex flex-1 items-center justify-center overflow-auto bg-slate-100 p-4 pb-14">
+    <div className="relative flex flex-1 items-center justify-center overflow-auto bg-slate-100 p-3 pb-14">
       <div className="absolute bottom-3 left-1/2 z-10 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-3 rounded-full border border-slate-200 bg-white/95 px-4 py-1.5 text-[11px] text-slate-600 shadow-sm backdrop-blur">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
@@ -258,7 +258,7 @@ export function OperationsMapCanvas({
         </button>
       </div>
       {img ? (
-        <div className="relative inline-block h-[72vh] w-[72vh] max-h-full max-w-full overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
+        <div className="relative inline-block h-[80vh] w-[80vh] max-h-full max-w-full overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
           <canvas
             ref={canvasRef}
             onMouseDown={handleCanvasMouseDown}

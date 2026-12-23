@@ -535,7 +535,7 @@ export default function OperationsPage() {
             ) : (
               readyMaps.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.name} (Sẵn sàng)
+                  {m.name}
                 </option>
               ))
             )}
