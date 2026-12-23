@@ -167,6 +167,11 @@ export const robotAdminApi = {
       body: JSON.stringify({ mapId }),
     }),
 
+  stopMapping: (id: string) =>
+    requestJson<{ robotId: string }>(`/api/robots/${id}/mapping/stop`, {
+      method: 'POST',
+    }),
+
   issueStreamToken: (id: string) =>
     requestJson<{ robotId: string; streamToken: string; expiresAtUtc: string; whepUrl: string }>(
       `/api/robots/${id}/stream-token`,

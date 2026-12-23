@@ -217,8 +217,21 @@ export default function CreateMap() {
   }
 
   const handleDiscardDraft = async () => {
+    if (selectedRobotId && scanning) {
+      await robotAdminApi.stopMapping(selectedRobotId).catch(() => undefined)
+    }
     if (draftMapId) {
       await mapAdminApi.deleteMap(draftMapId).catch(() => undefined)
+    }
+    setScanning(false)
+    setGrid(null)
+    setDraftMapId('')
+    navigate('/maps')
+  }
+
+  const handleBack = async () => {
+    if (selectedRobotId && scanning) {
+      await robotAdminApi.stopMapping(selectedRobotId).catch(() => undefined)
     }
     navigate('/maps')
   }
@@ -235,7 +248,7 @@ export default function CreateMap() {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => navigate('/maps')}
+            onClick={handleBack}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
