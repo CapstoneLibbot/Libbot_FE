@@ -258,7 +258,7 @@ export const operationsApi = {
     description?: string
     stepOverrides?: Array<{
       sequence: number
-      targetEndpointId?: string
+      endpointId?: string
       maxSpeed?: number
       durationSec?: number
       channel?: string

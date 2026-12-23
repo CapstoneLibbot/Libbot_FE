@@ -472,13 +472,13 @@ export default function OperationsPage() {
             if (!ov) return null
             const entry: {
               sequence: number
-              targetEndpointId?: string
+              endpointId?: string
               maxSpeed?: number
               durationSec?: number
               channel?: string
               content?: string
             } = { sequence: seq }
-            if (ov.targetEndpointId) entry.targetEndpointId = ov.targetEndpointId
+            if (ov.targetEndpointId) entry.endpointId = ov.targetEndpointId
             if (ov.maxSpeed && ov.maxSpeed.trim() !== '') entry.maxSpeed = Number(ov.maxSpeed)
             if (ov.durationSec && ov.durationSec.trim() !== '') entry.durationSec = Number(ov.durationSec)
             if (ov.channel) entry.channel = ov.channel
