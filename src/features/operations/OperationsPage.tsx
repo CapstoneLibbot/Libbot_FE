@@ -66,7 +66,18 @@ export default function OperationsPage() {
   const [selectedShelfIds, setSelectedShelfIds] = useState<string[]>([])
   const [selectedEndpointIds, setSelectedEndpointIds] = useState<string[]>([])
   const [selectedBookId, setSelectedBookId] = useState('')
-  const [customStepTargets, setCustomStepTargets] = useState<Record<number, string>>({})
+  const [customStepOverrides, setCustomStepOverrides] = useState<
+    Record<
+      number,
+      {
+        targetEndpointId?: string
+        maxSpeed?: string
+        durationSec?: string
+        channel?: string
+        content?: string
+      }
+    >
+  >({})
 
   const [showCamera, setShowCamera] = useState(false)
   const [showManualDrive, setShowManualDrive] = useState(false)
@@ -331,6 +342,16 @@ export default function OperationsPage() {
       .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
   }, [isCustomWf, selectedWorkflow])
 
+  const customOverridableSteps = useMemo(() => {
+    if (!isCustomWf || !selectedWorkflow?.steps) return []
+    return selectedWorkflow.steps
+      .filter((step) => {
+        const stype = (step.type ?? '').toUpperCase()
+        return typeof step.sequence === 'number' && (stype === 'MOVE' || stype === 'WAIT' || stype === 'NOTIFY')
+      })
+      .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+  }, [isCustomWf, selectedWorkflow])
+
   const customFixedMapMismatch = useMemo(() => {
     if (!isCustomWf || !selectedWorkflow?.steps || !selectedMapId) return false
     return selectedWorkflow.steps.some((step) => {
@@ -345,7 +366,8 @@ export default function OperationsPage() {
   useEffect(() => {
     setSelectedShelfIds([])
     setSelectedEndpointIds([])
-    setCustomStepTargets({})
+    setSelectedBookId('')
+    setCustomStepOverrides({})
   }, [selectedWorkflowId, selectedMapId])
 
   const anchoredShelfIds = useMemo(
@@ -375,9 +397,21 @@ export default function OperationsPage() {
     }
     if (
       isCustomWf &&
-      customRuntimeMoveSteps.some((s) => !customStepTargets[s.sequence ?? -1])
+      customRuntimeMoveSteps.some((s) => !customStepOverrides[s.sequence ?? -1]?.targetEndpointId)
     ) {
       return 'Vui lòng chọn điểm đến cho tất cả bước di chuyển trong quy trình.'
+    }
+    if (isCustomWf) {
+      for (const step of customOverridableSteps) {
+        const ov = customStepOverrides[step.sequence ?? -1]
+        if (!ov) continue
+        if (ov.maxSpeed && (!(Number(ov.maxSpeed) > 0) || !Number.isFinite(Number(ov.maxSpeed)))) {
+          return `Bước ${step.sequence}: Tốc độ tối đa phải là số dương (m/s).`
+        }
+        if (ov.durationSec && (Number(ov.durationSec) < 0 || !Number.isFinite(Number(ov.durationSec)))) {
+          return `Bước ${step.sequence}: Thời gian chờ phải >= 0 giây.`
+        }
+      }
     }
     return null
   }, [
@@ -388,8 +422,9 @@ export default function OperationsPage() {
     isBookGuidanceWf,
     isCustomWf,
     customRuntimeMoveSteps,
+    customOverridableSteps,
     customFixedMapMismatch,
-    customStepTargets,
+    customStepOverrides,
     selectedShelfIds,
     selectedEndpointIds,
     selectedBookId,
@@ -401,48 +436,65 @@ export default function OperationsPage() {
     setError('')
     setNotice('')
     try {
-      const endpointsById = new Map((snapshot?.endpoints ?? []).map((ep) => [ep.id, ep]))
-      const scopeContext: Record<string, unknown> = { map_id: selectedMapId }
       if (isInventoryWf) {
-        scopeContext.floor_id = selectedFloorId
-        scopeContext.target_shelves = selectedShelfIds
-      }
-      if (isPatrolWf) scopeContext.target_endpoints = selectedEndpointIds
-      if (isFacilityGuidanceWf && selectedEndpointIds[0]) {
-        const ep = endpointsById.get(selectedEndpointIds[0])
-        scopeContext.endpoint_id = selectedEndpointIds[0]
-        if (ep) {
-          scopeContext.target = {
-            x: ep.positionX,
-            y: ep.positionY,
-            theta: ep.theta,
-          }
-        }
-      }
-      if (isBookGuidanceWf && selectedBookId) {
-        scopeContext.book_id = selectedBookId
-      }
-      if (isCustomWf && customRuntimeMoveSteps.length > 0) {
-        const targets: Record<string, string> = {}
-        for (const step of customRuntimeMoveSteps) {
-          const seq = step.sequence!
-          const endpointId = customStepTargets[seq]
-          if (endpointId) {
-            targets[String(seq)] = endpointId
-          }
-        }
-        scopeContext.targets = targets
-      }
+        await operationsApi.startInventoryJob({
+          robotId: selectedRobot.id,
+          mapId: selectedMapId,
+          shelfIds: selectedShelfIds,
+        })
+      } else if (isPatrolWf) {
+        await operationsApi.startPatrolJob({
+          robotId: selectedRobot.id,
+          mapId: selectedMapId,
+          endpointIds: selectedEndpointIds,
+        })
+      } else if (isBookGuidanceWf) {
+        await operationsApi.startBookGuidance({
+          bookId: selectedBookId,
+          robotId: selectedRobot.id,
+          mapId: selectedMapId,
+        })
+      } else if (isFacilityGuidanceWf) {
+        await operationsApi.startFacilityGuidance({
+          facilityId: selectedEndpointIds[0],
+          robotId: selectedRobot.id,
+        })
+      } else if (isReturnChargingWf) {
+        await operationsApi.startChargingJob({
+          robotId: selectedRobot.id,
+          mapId: selectedMapId,
+        })
+      } else {
+        const stepOverrides = customOverridableSteps
+          .map((step) => {
+            const seq = step.sequence!
+            const ov = customStepOverrides[seq]
+            if (!ov) return null
+            const entry: {
+              sequence: number
+              targetEndpointId?: string
+              maxSpeed?: number
+              durationSec?: number
+              channel?: string
+              content?: string
+            } = { sequence: seq }
+            if (ov.targetEndpointId) entry.targetEndpointId = ov.targetEndpointId
+            if (ov.maxSpeed && ov.maxSpeed.trim() !== '') entry.maxSpeed = Number(ov.maxSpeed)
+            if (ov.durationSec && ov.durationSec.trim() !== '') entry.durationSec = Number(ov.durationSec)
+            if (ov.channel) entry.channel = ov.channel
+            if (ov.content && ov.content.trim() !== '') entry.content = ov.content.trim()
+            return Object.keys(entry).length > 1 ? entry : null
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null)
 
-      const created = await operationsApi.createJob({
-        workflowId: selectedWorkflow.id,
-        priority: 'HIGH',
-        name: `${selectedWorkflow.name} — ${selectedRobot.name}`,
-        robotId: selectedRobot.id,
-        mapId: selectedMapId,
-        scopeContext,
-      })
-      await operationsApi.startJob(created.id)
+        await operationsApi.startGeneralJob({
+          workflowId: selectedWorkflow.id,
+          robotId: selectedRobot.id,
+          mapId: selectedMapId,
+          name: `${selectedWorkflow.name} — ${selectedRobot.name}`,
+          stepOverrides,
+        })
+      }
       setNotice('Đã giao nhiệm vụ cho robot.')
       setRightTab('jobs')
       await loadMapSnapshot()
@@ -769,38 +821,107 @@ export default function OperationsPage() {
                         </div>
                       )}
 
-                      {isCustomWf && customRuntimeMoveSteps.length > 0 && (
+                      {isCustomWf && customOverridableSteps.length > 0 && (
                         <div className="space-y-2 rounded-lg border border-slate-200 p-2 text-xs">
                           <p className="font-medium text-slate-700">
-                            Chọn điểm đến cho các bước di chuyển:
+                            Cấu hình tham số từng bước (tùy chọn ghi đè):
                           </p>
-                          {customRuntimeMoveSteps.map((step) => {
+                          {customOverridableSteps.map((step) => {
                             const seq = step.sequence!
+                            const stype = (step.type ?? '').toUpperCase()
+                            const ov = customStepOverrides[seq] ?? {}
+                            const isRuntimeMove = customRuntimeMoveSteps.some((m) => m.sequence === seq)
                             return (
-                              <label key={step.id} className="block space-y-1">
-                                <span className="text-[11px] text-slate-500">
-                                  Bước {seq}: {step.name}
+                              <div key={step.id} className="space-y-1.5 rounded border border-slate-100 bg-slate-50/70 p-2">
+                                <span className="block text-[11px] font-medium text-slate-700">
+                                  Bước {seq}: {step.name} ({stype})
                                 </span>
-                                <select
-                                  value={customStepTargets[seq] ?? ''}
-                                  onChange={(e) =>
-                                    setCustomStepTargets((prev) => ({
-                                      ...prev,
-                                      [seq]: e.target.value,
-                                    }))
-                                  }
-                                  className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
-                                >
-                                  <option value="">-- Chọn điểm trên bản đồ --</option>
-                                  {(snapshot?.endpoints ?? [])
-                                    .filter((ep) => ep.isActive)
-                                    .map((ep) => (
-                                      <option key={ep.id} value={ep.id}>
-                                        {ep.name}
-                                      </option>
-                                    ))}
-                                </select>
-                              </label>
+                                {stype === 'MOVE' && (
+                                  <div className="grid grid-cols-1 gap-1.5">
+                                    {isRuntimeMove && (
+                                      <select
+                                        value={ov.targetEndpointId ?? ''}
+                                        onChange={(e) =>
+                                          setCustomStepOverrides((prev) => ({
+                                            ...prev,
+                                            [seq]: { ...prev[seq], targetEndpointId: e.target.value },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                                      >
+                                        <option value="">-- Chọn điểm trên bản đồ --</option>
+                                        {(snapshot?.endpoints ?? [])
+                                          .filter((ep) => ep.isActive)
+                                          .map((ep) => (
+                                            <option key={ep.id} value={ep.id}>
+                                              {ep.name}
+                                            </option>
+                                          ))}
+                                      </select>
+                                    )}
+                                    <input
+                                      type="number"
+                                      step="0.05"
+                                      min="0.05"
+                                      placeholder="Tốc độ tối đa (m/s, mặc định theo workflow)"
+                                      value={ov.maxSpeed ?? ''}
+                                      onChange={(e) =>
+                                        setCustomStepOverrides((prev) => ({
+                                          ...prev,
+                                          [seq]: { ...prev[seq], maxSpeed: e.target.value },
+                                        }))
+                                      }
+                                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
+                                    />
+                                  </div>
+                                )}
+                                {stype === 'WAIT' && (
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.5"
+                                    placeholder="Thời gian chờ (giây, để trống dùng mặc định)"
+                                    value={ov.durationSec ?? ''}
+                                    onChange={(e) =>
+                                      setCustomStepOverrides((prev) => ({
+                                        ...prev,
+                                        [seq]: { ...prev[seq], durationSec: e.target.value },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
+                                  />
+                                )}
+                                {stype === 'NOTIFY' && (
+                                  <div className="space-y-1">
+                                    <select
+                                      value={ov.channel ?? ''}
+                                      onChange={(e) =>
+                                        setCustomStepOverrides((prev) => ({
+                                          ...prev,
+                                          [seq]: { ...prev[seq], channel: e.target.value },
+                                        }))
+                                      }
+                                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
+                                    >
+                                      <option value="">Kênh mặc định của workflow</option>
+                                      <option value="SPEAKER_TTS">Loa TTS (SPEAKER_TTS)</option>
+                                      <option value="LOG">Ghi log (LOG)</option>
+                                    </select>
+                                    <input
+                                      type="text"
+                                      placeholder="Nội dung thông báo (để trống dùng mặc định)"
+                                      value={ov.content ?? ''}
+                                      onChange={(e) =>
+                                        setCustomStepOverrides((prev) => ({
+                                          ...prev,
+                                          [seq]: { ...prev[seq], content: e.target.value },
+                                        }))
+                                      }
+                                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
+                                    />
+                                  </div>
+                                )}
+                              </div>
                             )
                           })}
                         </div>

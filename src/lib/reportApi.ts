@@ -38,6 +38,8 @@ export interface InventoryReportDetailItem {
   detectedShelf: string | null
   detectedLevelNumber: number | null
   status: 'Process' | 'Complete' | 'Fail'
+  reviewStatus?: string
+  isTilted?: boolean
   result: unknown
 }
 
@@ -85,7 +87,30 @@ export interface PatrolReportListItem {
   createdAtUtc: string
 }
 
+export interface PatrolReportEndpointItem {
+  id: string
+  sequence: number
+  endpointId: string | null
+  endpointName: string | null
+  status: 'CAPTURED' | 'FAILED' | string
+  failureReason: string | null
+  objectKey: string | null
+  imageUrl: string | null
+  capturedAtUtc: string | null
+}
+
 export interface PatrolReportDetail extends PatrolReportListItem {
+  robotId?: string | null
+  robotName?: string | null
+  mapId?: string | null
+  mapName?: string | null
+  totalEndpoints?: number
+  capturedCount?: number
+  failedCount?: number
+  startedAtUtc?: string | null
+  completedAtUtc?: string | null
+  durationSec?: number | null
+  items?: PatrolReportEndpointItem[]
   data: {
     images?: { evidence_id?: string; object_key?: string; category?: string; endpoint_name?: string; observed_at?: string }[]
     observations?: {
@@ -203,8 +228,35 @@ export const reportApi = {
     ),
   getPatrolReport: (reportId: string) =>
     get<PatrolReportDetail>(`/api/reports/patrol/${encodeURIComponent(reportId)}`),
+  getPatrolReportByJobId: (jobId: string) =>
+    get<PatrolReportDetail>(`/api/workflow-data/patrol/reports/${encodeURIComponent(jobId)}`),
   findPatrolReportIdByJobId: (jobId: string) =>
     findReportIdByJobId(jobId, (p, ps) => reportApi.getPatrolReports(p, ps)),
+  reviewInventoryItems: async (
+    jobId: string,
+    body: {
+      decision: 'APPROVE' | 'REJECT'
+      detailIds?: string[]
+      shelfId?: string
+      levelNumber?: number
+      note?: string
+    },
+  ) => {
+    const response = await authenticatedFetch(
+      `${API_BASE_URL}/api/workflow-data/inventory/reports/${encodeURIComponent(jobId)}/review-items`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    )
+    const text = await response.text()
+    const payload = text ? JSON.parse(text) : {}
+    if (!response.ok) {
+      throw new Error((payload as { message?: string }).message ?? `Request failed (${response.status})`)
+    }
+    return unwrapBaseResponse<{ updatedCount?: number }>(payload)
+  },
   getPatrolImageUrl: (jobId: string, evidenceId: string) =>
     get<{ downloadUrl: string }>(`/api/workflow-data/patrol/evidence/${encodeURIComponent(evidenceId)}/download-url?jobId=${encodeURIComponent(jobId)}`),
   getJobsHistory: (page: number, pageSize = 20, filters?: JobHistoryFilters) =>

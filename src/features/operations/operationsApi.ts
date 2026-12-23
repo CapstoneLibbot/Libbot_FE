@@ -229,6 +229,82 @@ export const operationsApi = {
   getJobProgress: (jobId: string) =>
     httpClient.get<JobProgressResponse>(`/api/jobs/${jobId}/progress`),
 
+  startInventoryJob: (payload: {
+    robotId: string
+    mapId: string
+    shelfIds: string[]
+    name?: string
+    description?: string
+  }) => httpClient.post<{ jobId: string; status: string }>('/api/inventory/jobs', payload),
+
+  startPatrolJob: (payload: {
+    robotId: string
+    mapId: string
+    endpointIds: string[]
+    name?: string
+    description?: string
+  }) => httpClient.post<{ jobId: string; status: string }>('/api/patrol/jobs', payload),
+
+  startChargingJob: (payload: {
+    robotId: string
+    mapId: string
+  }) => httpClient.post<{ jobId: string; status: string }>('/api/charging/jobs', payload),
+
+  startGeneralJob: (payload: {
+    workflowId: string
+    robotId: string
+    mapId: string
+    name?: string
+    description?: string
+    stepOverrides?: Array<{
+      sequence: number
+      targetEndpointId?: string
+      maxSpeed?: number
+      durationSec?: number
+      channel?: string
+      content?: string
+    }>
+  }) => httpClient.post<{ jobId: string; status: string }>('/api/jobs/general', payload),
+
+  startBookGuidance: async (payload: {
+    bookId: string
+    robotId: string
+    mapId: string
+  }) => {
+    const detail = await httpClient.get<{
+      bookItems?: Array<{
+        id: string
+        status?: string
+        location?: { endpoint?: { endpointId?: string; mapId?: string } | null } | null
+      }>
+    }>(`/api/book-guidance/books/${encodeURIComponent(payload.bookId)}`)
+    const items = detail?.bookItems ?? []
+    const onMap = items.find(
+      (i) =>
+        (i.status ?? '').toUpperCase() === 'AVAILABLE' &&
+        i.location?.endpoint?.mapId?.toLowerCase() === payload.mapId.toLowerCase(),
+    )
+    const fallback = items.find((i) => (i.status ?? '').toUpperCase() === 'AVAILABLE')
+    const chosen = onMap ?? fallback
+    if (!chosen) {
+      throw new Error('Không có bản sao sách sẵn sàng trên bản đồ này.')
+    }
+    return httpClient.post<{ jobId: string; status: string }>('/api/book-guidance/start', {
+      bookId: payload.bookId,
+      bookItemId: chosen.id,
+      robotId: payload.robotId,
+    })
+  },
+
+  startFacilityGuidance: (payload: {
+    facilityId: string
+    robotId: string
+  }) =>
+    httpClient.post<{ jobId: string; status: string }>('/api/facility-guidance/start', payload),
+
+  cancelJob: (jobId: string, force = false) =>
+    httpClient.post<{ status?: string }>(`/api/jobs/${jobId}/cancel${force ? '?force=true' : ''}`, {}),
+
   createJob: (payload: {
     workflowId: string
     priority: string
@@ -240,9 +316,6 @@ export const operationsApi = {
 
   startJob: (jobId: string) =>
     httpClient.post<{ jobId: string; status: string }>(`/api/jobs/${jobId}/start`, {}),
-
-  cancelJob: (jobId: string, force = false) =>
-    httpClient.post<{ status?: string }>(`/api/jobs/${jobId}/cancel${force ? '?force=true' : ''}`, {}),
 
   setInitialPose: (robotId: string, pose: { x: number; y: number; yaw: number }) =>
     httpClient.post(`/api/robots/${robotId}/initial-pose`, pose),

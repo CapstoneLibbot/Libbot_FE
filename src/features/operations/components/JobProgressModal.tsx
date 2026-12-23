@@ -152,6 +152,51 @@ export function JobProgressModal({ job, onClose, onCancelled }: JobProgressModal
     })
   }, [progress?.steps, isActive])
 
+  const groupedSteps = useMemo(() => {
+    type StepGroup = { key: string; title?: string; kind?: 'shelf' | 'endpoint'; steps: JobProgressStep[] }
+    const groups: StepGroup[] = []
+    const byKey = new Map<string, StepGroup>()
+
+    for (const step of visibleSteps) {
+      const params = (step.input?.params as Record<string, unknown> | undefined) ?? step.input ?? {}
+      const payload = (params.payload as Record<string, unknown> | undefined) ?? {}
+      const shelfId = String(params.shelf_id ?? payload.shelf_id ?? '').trim()
+      const endpointId = String(params.endpoint_id ?? payload.endpoint_id ?? '').trim()
+      const shelfCode = String(params.shelf_code ?? '').trim()
+      const endpointName = String(params.endpoint_name ?? '').trim()
+
+      let groupKey = ''
+      let groupTitle = ''
+      let kind: 'shelf' | 'endpoint' | undefined
+
+      if (shelfId) {
+        groupKey = `shelf:${shelfId}`
+        groupTitle = shelfCode ? `Kệ ${shelfCode}` : step.name?.replace(/^(Di chuyển tới kệ|Quét kệ|Đối soát kệ|Ghi nhận lỗi kệ)\s*/i, 'Kệ ') || 'Kệ sách'
+        kind = 'shelf'
+      } else if (endpointId && ((step.stepType ?? '').toUpperCase() === 'CAPTURE_IMAGE' || step.name?.includes('điểm'))) {
+        groupKey = `ep:${endpointId}`
+        const seqPrefix = params.sequence ? `#${params.sequence} ` : ''
+        groupTitle = `Điểm ${seqPrefix}${endpointName || ''}`.trim()
+        kind = 'endpoint'
+      }
+
+      if (groupKey) {
+        let g = byKey.get(groupKey)
+        if (!g) {
+          g = { key: groupKey, title: groupTitle, kind, steps: [] }
+          byKey.set(groupKey, g)
+          groups.push(g)
+        } else if (groupTitle && (!g.title || g.title === 'Kệ sách' || g.title === 'Điểm')) {
+          g.title = groupTitle
+        }
+        g.steps.push(step)
+      } else {
+        groups.push({ key: `step:${step.id || step.sequence}`, steps: [step] })
+      }
+    }
+    return groups
+  }, [visibleSteps])
+
   if (!job) return null
 
   const statusMeta = getMetaLabel(JOB_STATUS_META, effectiveStatus)
@@ -297,132 +342,159 @@ export function JobProgressModal({ job, onClose, onCancelled }: JobProgressModal
           ) : visibleSteps.length === 0 ? (
             <p className="text-sm text-slate-500">Chưa có dữ liệu từng bước.</p>
           ) : (
-            <div className="space-y-2.5">
-              {visibleSteps.map((step) => {
-                const st = (step.status ?? 'PENDING').toUpperCase()
-                const isCurrent = st === 'RUNNING' || (isActive && currentSeq === step.sequence)
-                const isDone = st === 'COMPLETED'
-                const isFail = st === 'FAILED'
-                const isSkipped = st === 'SKIPPED'
-                const isExpanded = expandedSeqs[step.sequence] ?? isFail
-                const stepMeta = getMetaLabel(JOB_STEP_STATUS_META, isCurrent ? 'RUNNING' : st)
-                const inputHint = summarizeInput(step)
+            <div className="space-y-3">
+              {groupedSteps.map((group) => {
+                const renderStepCard = (step: JobProgressStep) => {
+                  const st = (step.status ?? 'PENDING').toUpperCase()
+                  const isCurrent = st === 'RUNNING' || (isActive && currentSeq === step.sequence)
+                  const isDone = st === 'COMPLETED'
+                  const isFail = st === 'FAILED'
+                  const isSkipped = st === 'SKIPPED'
+                  const isExpanded = expandedSeqs[step.sequence] ?? isFail
+                  const stepMeta = getMetaLabel(JOB_STEP_STATUS_META, isCurrent ? 'RUNNING' : st)
+                  const inputHint = summarizeInput(step)
+                  const iterations = getIterationCount(step.events)
 
-                const iterations = getIterationCount(step.events)
-
-                return (
-                  <div
-                    key={step.id || step.sequence}
-                    className={`overflow-hidden rounded-xl border transition ${
-                      isCurrent
-                        ? 'border-sky-300 bg-sky-50/40'
-                        : isFail
-                          ? 'border-rose-200 bg-rose-50/30'
-                          : isDone
-                            ? 'border-emerald-200/70 bg-white'
-                            : 'border-slate-200 bg-white'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => toggleStep(step.sequence, isExpanded)}
-                      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50/60"
+                  return (
+                    <div
+                      key={step.id || step.sequence}
+                      className={`overflow-hidden rounded-xl border transition ${
+                        isCurrent
+                          ? 'border-sky-300 bg-sky-50/40'
+                          : isFail
+                            ? 'border-rose-200 bg-rose-50/30'
+                            : isDone
+                              ? 'border-emerald-200/70 bg-white'
+                              : 'border-slate-200 bg-white'
+                      }`}
                     >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="shrink-0">
-                          {isCurrent ? (
-                            <CircleDot className="h-4 w-4 animate-pulse text-sky-600" />
-                          ) : isDone ? (
-                            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                          ) : isFail ? (
-                            <XCircle className="h-4 w-4 text-rose-600" />
-                          ) : isSkipped ? (
-                            <SkipForward className="h-4 w-4 text-slate-300" />
-                          ) : (
-                            <Clock className="h-4 w-4 text-slate-300" />
-                          )}
+                      <button
+                        type="button"
+                        onClick={() => toggleStep(step.sequence, isExpanded)}
+                        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50/60"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="shrink-0">
+                            {isCurrent ? (
+                              <CircleDot className="h-4 w-4 animate-pulse text-sky-600" />
+                            ) : isDone ? (
+                              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                            ) : isFail ? (
+                              <XCircle className="h-4 w-4 text-rose-600" />
+                            ) : isSkipped ? (
+                              <SkipForward className="h-4 w-4 text-slate-300" />
+                            ) : (
+                              <Clock className="h-4 w-4 text-slate-300" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-slate-900">
+                              Bước {step.sequence} • {getStepTitle(step)}
+                            </p>
+                            {inputHint && (
+                              <p className="truncate text-xs text-slate-500">{inputHint}</p>
+                            )}
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-slate-900">
-                            Bước {step.sequence} • {getStepTitle(step)}
-                          </p>
-                          {inputHint && (
-                            <p className="truncate text-xs text-slate-500">{inputHint}</p>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {iterations > 1 && (
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                              {iterations} lượt
+                            </span>
                           )}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        {iterations > 1 && (
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
-                            {iterations} lượt
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${stepMeta.toneClass}`}
+                          >
+                            {stepMeta.label}
                           </span>
-                        )}
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${stepMeta.toneClass}`}
-                        >
-                          {stepMeta.label}
-                        </span>
-                        {isExpanded ? (
-                          <ChevronDown className="h-4 w-4 text-slate-400" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4 text-slate-400" />
-                        )}
-                      </div>
-                    </button>
-
-                    {isExpanded && (
-                      <div className="space-y-3 border-t border-slate-100 bg-slate-50/70 px-4 py-3 text-xs">
-                        {step.error && (
-                          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">
-                            <span className="font-semibold">Lỗi: </span>
-                            {step.error}
-                          </div>
-                        )}
-
-                        {step.input && (
-                          <div>
-                            <p className="mb-1 font-semibold text-slate-600">Dữ liệu đầu vào (Input)</p>
-                            <pre className="max-h-32 overflow-auto rounded-lg border border-slate-200 bg-white p-2 font-mono text-[11px] text-slate-700">
-                              {JSON.stringify(step.input, null, 2)}
-                            </pre>
-                          </div>
-                        )}
-
-                        {step.latestOutput && (
-                          <div>
-                            <p className="mb-1 font-semibold text-slate-600">Kết quả gần nhất (Output)</p>
-                            <pre className="max-h-32 overflow-auto rounded-lg border border-slate-200 bg-white p-2 font-mono text-[11px] text-slate-700">
-                              {JSON.stringify(step.latestOutput, null, 2)}
-                            </pre>
-                          </div>
-                        )}
-
-                        <div>
-                          <p className="mb-1 font-semibold text-slate-600">
-                            Nhật ký thực thi ({step.events.length})
-                          </p>
-                          {step.events.length === 0 ? (
-                            <p className="text-slate-400">Chưa có sự kiện ghi nhận cho bước này.</p>
+                          {isExpanded ? (
+                            <ChevronDown className="h-4 w-4 text-slate-400" />
                           ) : (
-                            <div className="space-y-1.5">
-                              {step.events.map((ev, i) => (
-                                <div
-                                  key={ev.id || i}
-                                  className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
-                                >
-                                  <span className="font-medium text-slate-700">
-                                    {getEventLabel(ev.eventType)}
-                                  </span>
-                                  <span className="text-[11px] text-slate-400">
-                                    {formatViDateTime(ev.eventTimeUtc)}
-                                  </span>
-                                </div>
-                              ))}
+                            <ChevronRight className="h-4 w-4 text-slate-400" />
+                          )}
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="space-y-3 border-t border-slate-100 bg-slate-50/70 px-4 py-3 text-xs">
+                          {step.error && (
+                            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">
+                              <span className="font-semibold">Lỗi: </span>
+                              {step.error}
                             </div>
                           )}
+
+                          {step.input && (
+                            <div>
+                              <p className="mb-1 font-semibold text-slate-600">Dữ liệu đầu vào (Input)</p>
+                              <pre className="max-h-32 overflow-auto rounded-lg border border-slate-200 bg-white p-2 font-mono text-[11px] text-slate-700">
+                                {JSON.stringify(step.input, null, 2)}
+                              </pre>
+                            </div>
+                          )}
+
+                          {step.latestOutput && (
+                            <div>
+                              <p className="mb-1 font-semibold text-slate-600">Kết quả gần nhất (Output)</p>
+                              <pre className="max-h-32 overflow-auto rounded-lg border border-slate-200 bg-white p-2 font-mono text-[11px] text-slate-700">
+                                {JSON.stringify(step.latestOutput, null, 2)}
+                              </pre>
+                            </div>
+                          )}
+
+                          <div>
+                            <p className="mb-1 font-semibold text-slate-600">
+                              Nhật ký thực thi ({step.events.length})
+                            </p>
+                            {step.events.length === 0 ? (
+                              <p className="text-slate-400">Chưa có sự kiện ghi nhận cho bước này.</p>
+                            ) : (
+                              <div className="space-y-1.5">
+                                {step.events.map((ev, i) => (
+                                  <div
+                                    key={ev.id || i}
+                                    className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                                  >
+                                    <span className="font-medium text-slate-700">
+                                      {getEventLabel(ev.eventType)}
+                                    </span>
+                                    <span className="text-[11px] text-slate-400">
+                                      {formatViDateTime(ev.eventTimeUtc)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      )}
+                    </div>
+                  )
+                }
+
+                if (!group.title) {
+                  return renderStepCard(group.steps[0])
+                }
+
+                const anyRunning = group.steps.some(
+                  (s) => (s.status ?? '').toUpperCase() === 'RUNNING' || (isActive && currentSeq === s.sequence),
+                )
+                const anyFailed = group.steps.some((s) => (s.status ?? '').toUpperCase() === 'FAILED')
+                const allDone = group.steps.every((s) => (s.status ?? '').toUpperCase() === 'COMPLETED')
+                const groupStatus = anyRunning ? 'RUNNING' : anyFailed ? 'FAILED' : allDone ? 'COMPLETED' : 'PENDING'
+                const groupMeta = getMetaLabel(JOB_STEP_STATUS_META, groupStatus)
+
+                return (
+                  <div key={group.key} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-800">
+                        {group.title}
+                      </span>
+                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${groupMeta.toneClass}`}>
+                        {groupMeta.label}
+                      </span>
+                    </div>
+                    <div className="space-y-2">{group.steps.map(renderStepCard)}</div>
                   </div>
                 )
               })}

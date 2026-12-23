@@ -45,7 +45,7 @@ export function InventoryReportView({
     </div>
     {selectedShelf && (
       <ShelfReportDetailsDialog
-        shelf={selectedShelf}
+        shelf={shelfReports.find((s) => s.key === selectedShelf.key) ?? selectedShelf}
         onClose={() => setSelectedShelf(null)}
         onUpdateMisplacedItem={onUpdateMisplacedItem}
         isUpdatingMisplaced={isUpdatingMisplaced}
@@ -117,23 +117,27 @@ function ShelfReportDetailsDialog({
       <div className="max-h-[calc(85vh-73px)] overflow-auto">
         {updateError && <p role="alert" className="border-b border-rose-200 bg-rose-50 px-5 py-2 text-sm text-rose-700">{updateError}</p>}
         <table className="w-full min-w-[940px] text-left text-sm">
-          <thead className="sticky top-0 bg-[#fafafd] text-xs uppercase text-[#687386]"><tr><th className="px-5 py-3 font-medium">Mã QR</th><th className="px-4 py-3 font-medium">Kết quả</th><th className="px-4 py-3 font-medium">Vị trí dự kiến</th><th className="px-4 py-3 font-medium">Vị trí phát hiện</th><th className="px-4 py-3 font-medium">Thao tác</th></tr></thead>
+          <thead className="sticky top-0 bg-[#fafafd] text-xs uppercase text-[#687386]"><tr><th className="px-5 py-3 font-medium">Mã QR</th><th className="px-4 py-3 font-medium">Kết quả</th><th className="px-4 py-3 font-medium">Nghiêng</th><th className="px-4 py-3 font-medium">Vị trí dự kiến</th><th className="px-4 py-3 font-medium">Vị trí phát hiện</th><th className="px-4 py-3 font-medium">Duyệt</th><th className="px-4 py-3 font-medium">Thao tác</th></tr></thead>
           <tbody className="divide-y divide-[#edf0f4]">
             {shelf.details.map((detail) => {
-              const updated = updatedDetailIds.has(detail.id)
-              const resultStatus = updated ? 'AVAILABLE' : inventoryDetailResultStatus(detail) || detail.status
-              const canUpdate = !updated
-                && inventoryDetailResultStatus(detail) === 'MISPLACED'
+              const updated = updatedDetailIds.has(detail.id) || (detail.reviewStatus ?? '').toUpperCase() === 'APPROVED'
+              const rejected = (detail.reviewStatus ?? '').toUpperCase() === 'REJECTED'
+              const resultStatus = updated ? (inventoryDetailResultStatus(detail) === 'MISPLACED' ? 'AVAILABLE' : inventoryDetailResultStatus(detail) || detail.status) : inventoryDetailResultStatus(detail) || detail.status
+              const canApprove = !updated && !rejected
+                && (detail.reviewStatus ? detail.reviewStatus.toUpperCase() === 'PENDING_REVIEW' : inventoryDetailResultStatus(detail) === 'MISPLACED')
                 && Boolean(detail.bookItemId)
-                && Boolean(detail.detectedShelfLevelId)
               return (
                 <tr key={detail.id}>
                   <td className="px-5 py-3 font-mono text-xs">{detail.qrCode || 'Không đọc được QR'}</td>
                   <td className="px-4 py-3"><StatusBadge status={inventoryResultLabel(resultStatus)} /></td>
-                  <td className="px-4 py-3">{shelfLabel(updated ? detail.detectedShelf : detail.expectedShelf, updated ? detail.detectedLevelNumber : detail.expectedLevelNumber)}</td>
+                  <td className="px-4 py-3 text-xs">{detail.isTilted ? <span className="font-medium text-amber-700">Nghiêng</span> : '—'}</td>
+                  <td className="px-4 py-3">{shelfLabel(updated && detail.detectedShelf ? detail.detectedShelf : detail.expectedShelf, updated && detail.detectedLevelNumber ? detail.detectedLevelNumber : detail.expectedLevelNumber)}</td>
                   <td className="px-4 py-3">{shelfLabel(detail.detectedShelf, detail.detectedLevelNumber)}</td>
+                  <td className="px-4 py-3 text-xs">
+                    {updated ? <span className="font-medium text-emerald-700">Đã duyệt</span> : rejected ? <span className="font-medium text-rose-700">Từ chối</span> : <span className="text-amber-700">Chờ duyệt</span>}
+                  </td>
                   <td className="px-4 py-3">
-                    {canUpdate ? (
+                    {canApprove ? (
                       <button
                         type="button"
                         disabled={isUpdatingMisplaced || updatingDetailId !== null}
@@ -143,10 +147,10 @@ function ShelfReportDetailsDialog({
                         {updatingDetailId === detail.id
                           ? <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                           : <MapPin className="h-3.5 w-3.5" />}
-                        {updatingDetailId === detail.id ? 'Đang cập nhật…' : 'Cập nhật vị trí'}
+                        {updatingDetailId === detail.id ? 'Đang duyệt…' : 'Duyệt cập nhật'}
                       </button>
                     ) : updated ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700"><CheckCircle2 className="h-4 w-4" />Đã cập nhật</span>
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700"><CheckCircle2 className="h-4 w-4" />Đã duyệt</span>
                     ) : '—'}
                   </td>
                 </tr>
@@ -169,22 +173,68 @@ function inventoryResultLabel(status: string) {
 }
 
 export function PatrolReportView({ report }: { report: PatrolReportDetail }) {
-  const images = report.data?.images ?? []
+  const items = report.items ?? []
+  const legacyImages = report.data?.images ?? []
+  const totalEndpoints = report.totalEndpoints ?? items.length
+  const capturedCount = report.capturedCount ?? (items.length > 0 ? items.filter((i) => i.status === 'CAPTURED').length : legacyImages.length)
+  const failedCount = report.failedCount ?? items.filter((i) => i.status === 'FAILED').length
+
   return <>
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e6eb] px-5 py-4">
-      <div><h2 className="text-base font-semibold">Chi tiết báo cáo tuần tra</h2></div>
+      <div>
+        <h2 className="text-base font-semibold">Chi tiết báo cáo tuần tra{report.jobName ? ` — ${report.jobName}` : ''}</h2>
+        {(report.mapName || report.robotName) && (
+          <p className="mt-0.5 text-xs text-[#687386]">
+            {report.mapName ? `Bản đồ: ${report.mapName}` : ''}
+            {report.mapName && report.robotName ? ' • ' : ''}
+            {report.robotName ? `Robot: ${report.robotName}` : ''}
+          </p>
+        )}
+      </div>
       <div className="flex items-center gap-3"><StatusBadge status={String(report.status)} /><span className="text-xs text-[#596174]">{formatProjectDateTime(report.createdAtUtc)}</span></div>
     </header>
-    <div className="grid gap-3 p-4">
-      <Metric label="Ảnh đã chụp" value={images.length} />
+    <div className="grid gap-3 p-4 sm:grid-cols-3">
+      <Metric label="Tổng điểm tuần tra" value={totalEndpoints} />
+      <Metric label="Đã chụp thành công" value={capturedCount} tone="green" />
+      <Metric label="Điểm lỗi" value={failedCount} tone={failedCount > 0 ? 'red' : undefined} />
     </div>
     <div className="border-t border-[#e4e6eb] px-5 py-4">
-      <h3 className="mb-3 text-sm font-semibold">Ảnh tuần tra</h3>
-      {images.length === 0
-        ? <p className="text-sm text-[#687386]">Báo cáo này chưa có ảnh được lưu.</p>
-        : <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {images.map((image, index) => <PatrolReportImage key={image.evidence_id || index} jobId={report.jobId} image={image} />)}
-        </div>}
+      <h3 className="mb-3 text-sm font-semibold">Chi tiết từng điểm tuần tra (Cloudflare R2)</h3>
+      {items.length > 0 ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {items.map((item) => (
+            <figure key={item.id} className="overflow-hidden border border-[#e4e6eb] bg-[#fcfcfd]">
+              {item.imageUrl ? (
+                <a href={item.imageUrl} target="_blank" rel="noreferrer">
+                  <img
+                    src={item.imageUrl}
+                    alt={item.endpointName ? `Điểm #${item.sequence}: ${item.endpointName}` : `Điểm #${item.sequence}`}
+                    className="h-48 w-full object-cover"
+                  />
+                </a>
+              ) : (
+                <div className="flex h-48 items-center justify-center px-4 text-center text-sm text-[#687386]">
+                  {item.status === 'FAILED' ? (item.failureReason || 'Chụp ảnh thất bại.') : 'Chưa có ảnh.'}
+                </div>
+              )}
+              <figcaption className="space-y-1 px-3 py-2 text-xs text-[#596174]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#17181c]">#{item.sequence} {item.endpointName || 'Điểm tuần tra'}</span>
+                  <StatusBadge status={item.status} />
+                </div>
+                {item.capturedAtUtc && <p>{formatProjectDateTime(item.capturedAtUtc)}</p>}
+                {item.failureReason && <p className="text-rose-700">{item.failureReason}</p>}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      ) : legacyImages.length === 0 ? (
+        <p className="text-sm text-[#687386]">Báo cáo này chưa có ảnh được lưu.</p>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {legacyImages.map((image, index) => <PatrolReportImage key={image.evidence_id || index} jobId={report.jobId} image={image} />)}
+        </div>
+      )}
     </div>
   </>
 }

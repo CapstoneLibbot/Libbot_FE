@@ -6,7 +6,6 @@ import {
   PatrolReportView,
 } from '@/features/reports/ReportDetailViews'
 import { inventoryDetailResultStatus, reportApi, type InventoryReportDetail, type InventoryReportDetailItem, type PatrolReportDetail } from '@/lib/reportApi'
-import { bookItemApi } from '@/features/book-items/api/bookItemApi'
 
 const panelClass = 'border border-[#d9dce5] bg-white'
 
@@ -27,91 +26,62 @@ function ReportDetailPage() {
       && Boolean(detail.detectedShelfLevelId),
   ) ?? []
 
-  function applyUpdatedMisplacedItems(updatedDetailIds: Set<string>) {
-    setInventoryReport((current) => {
-      if (!current) return current
-
-      const newlyUpdated = current.details.filter((detail) =>
-        updatedDetailIds.has(detail.id) && inventoryDetailResultStatus(detail) === 'MISPLACED',
-      )
-      if (newlyUpdated.length === 0) return current
-
-      const newlyUpdatedIds = new Set(newlyUpdated.map((detail) => detail.id))
-      return {
-        ...current,
-        totalAvailable: current.totalAvailable + newlyUpdatedIds.size,
-        totalMisplaced: Math.max(0, current.totalMisplaced - newlyUpdatedIds.size),
-        details: current.details.map((detail) => newlyUpdatedIds.has(detail.id)
-          ? {
-              ...detail,
-              expectedShelfLevelId: detail.detectedShelfLevelId,
-              expectedShelf: detail.detectedShelf,
-              expectedLevelNumber: detail.detectedLevelNumber,
-              result: { ...(typeof detail.result === 'object' && detail.result !== null ? detail.result : {}), status: 'AVAILABLE' },
-            }
-          : detail),
-      }
-    })
-  }
-
-  async function persistMisplacedBookLocation(detail: InventoryReportDetailItem, inventoryUpdatedAtUtc: string) {
-    if (!detail.bookItemId || !detail.detectedShelfLevelId) {
-      throw new Error('Thiếu mã bản sách hoặc vị trí phát hiện để cập nhật.')
-    }
-
-    const bookItem = await bookItemApi.getBookItemById(detail.bookItemId)
-    await bookItemApi.updateBookItem(bookItem.id, {
-      bookId: bookItem.bookId,
-      barcode: bookItem.barcode,
-      expectedShelfLevelId: detail.detectedShelfLevelId,
-      currentShelfLevelId: detail.detectedShelfLevelId,
-      lastInventoryAtUtc: inventoryUpdatedAtUtc,
-      status: 'AVAILABLE',
-    })
-  }
-
-  async function updateMisplacedBookLocation(detail: InventoryReportDetailItem) {
-    if (updatingMisplaced || updatingItemId) {
-      throw new Error('Một yêu cầu cập nhật vị trí khác đang được xử lý.')
-    }
-    if (!inventoryReport) throw new Error('Không tìm thấy báo cáo kiểm kê.')
-
-    setUpdatingItemId(detail.id)
+  async function reviewInventoryDetailItems(
+    decision: 'APPROVE' | 'REJECT',
+    detailIds: string[],
+  ) {
+    if (!inventoryReport || detailIds.length === 0) return
+    setUpdatingItemId(detailIds.length === 1 ? detailIds[0] : 'batch')
     setUpdateMessage(null)
     try {
-      await persistMisplacedBookLocation(detail, inventoryReport.createdAtUtc)
-      applyUpdatedMisplacedItems(new Set([detail.id]))
+      await reportApi.reviewInventoryItems(inventoryReport.jobId, {
+        decision,
+        detailIds,
+      })
+      const refreshed = await reportApi.getInventoryReport(inventoryReport.reportId)
+      setInventoryReport(refreshed)
+      setUpdateMessage({
+        text:
+          decision === 'APPROVE'
+            ? `Đã duyệt ${detailIds.length} mục kiểm kê.`
+            : `Đã từ chối ${detailIds.length} mục kiểm kê.`,
+        isError: false,
+      })
     } finally {
       setUpdatingItemId(null)
     }
   }
 
+  async function updateMisplacedBookLocation(detail: InventoryReportDetailItem) {
+    if (updatingMisplaced || updatingItemId) {
+      throw new Error('Một yêu cầu khác đang được xử lý.')
+    }
+    await reviewInventoryDetailItems('APPROVE', [detail.id])
+  }
+
   async function updateMisplacedBooks() {
     if (!inventoryReport || misplacedItems.length === 0 || updatingMisplaced || updatingItemId) return
-
     setUpdatingMisplaced(true)
     setUpdateMessage(null)
-
-    const results = await Promise.allSettled(misplacedItems.map(async (detail) => {
-      await persistMisplacedBookLocation(detail, inventoryReport.createdAtUtc)
-      return detail.id
-    }))
-
-    const updatedDetailIds = new Set(
-      results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []),
-    )
-    const successCount = updatedDetailIds.size
-    const failureCount = results.length - successCount
-
-    if (successCount > 0) applyUpdatedMisplacedItems(updatedDetailIds)
-
-    setUpdateMessage({
-      text: failureCount === 0
-        ? `Đã cập nhật vị trí cho ${successCount} cuốn sách theo kết quả kiểm kê.`
-        : `Đã cập nhật ${successCount}/${results.length} cuốn sách; ${failureCount} cuốn chưa cập nhật được.`,
-      isError: failureCount > 0,
-    })
-    setUpdatingMisplaced(false)
+    try {
+      await reportApi.reviewInventoryItems(inventoryReport.jobId, {
+        decision: 'APPROVE',
+        detailIds: misplacedItems.map((item) => item.id),
+      })
+      const refreshed = await reportApi.getInventoryReport(inventoryReport.reportId)
+      setInventoryReport(refreshed)
+      setUpdateMessage({
+        text: `Đã duyệt cập nhật vị trí cho ${misplacedItems.length} cuốn sách.`,
+        isError: false,
+      })
+    } catch (cause) {
+      setUpdateMessage({
+        text: cause instanceof Error ? cause.message : 'Không thể duyệt các mục kiểm kê.',
+        isError: true,
+      })
+    } finally {
+      setUpdatingMisplaced(false)
+    }
   }
 
   useEffect(() => {
@@ -131,7 +101,19 @@ function ReportDetailPage() {
       ? reportApi.getInventoryReport(reportId).then((result) => {
           if (active) setInventoryReport(result)
         })
-      : reportApi.getPatrolReport(reportId).then((result) => {
+      : reportApi.getPatrolReport(reportId).then(async (result) => {
+          if (!active) return
+          if ((!result.items || result.items.length === 0) && result.jobId) {
+            try {
+              const rich = await reportApi.getPatrolReportByJobId(result.jobId)
+              if (active) {
+                setPatrolReport({ ...result, ...rich })
+                return
+              }
+            } catch {
+              // Fallback to base patrol report if workflow-data endpoint is unavailable
+            }
+          }
           if (active) setPatrolReport(result)
         })
 
