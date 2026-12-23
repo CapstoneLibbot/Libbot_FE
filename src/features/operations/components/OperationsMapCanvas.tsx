@@ -209,30 +209,51 @@ export function OperationsMapCanvas({
   }, [])
 
   return (
-    <div className="relative flex flex-1 items-center justify-center overflow-auto bg-slate-100 p-4">
-      <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white/90 px-2 py-1 text-xs shadow-sm backdrop-blur">
+    <div className="relative flex flex-1 items-center justify-center overflow-auto bg-slate-100 p-4 pb-14">
+      <div className="absolute bottom-3 left-1/2 z-10 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-3 rounded-full border border-slate-200 bg-white/95 px-4 py-1.5 text-[11px] text-slate-600 shadow-sm backdrop-blur">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
+          Trạm sạc
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
+          Điểm đỗ
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-slate-600" />
+          Điểm đi
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm border border-red-500 bg-red-500/20" />
+          Vùng cấm
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm border border-amber-500 bg-amber-500/25" />
+          Chạy chậm
+        </span>
+        <span className="h-3.5 w-px bg-slate-200" />
         <button
           type="button"
           onClick={() => setShowLabels((prev) => !prev)}
-          className={`inline-flex items-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
+          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-medium transition-colors ${
             showLabels
-              ? 'bg-slate-900 text-white'
-              : 'text-slate-600 hover:bg-slate-100'
+              ? 'border-blue-300 bg-blue-50 text-blue-700'
+              : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
           }`}
         >
-          <Tag className="h-3.5 w-3.5" />
-          Tên điểm
+          <Tag className="h-3 w-3" />
+          Hiện tên
         </button>
         <button
           type="button"
           onClick={() => setShowZones((prev) => !prev)}
-          className={`inline-flex items-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
+          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-medium transition-colors ${
             showZones
-              ? 'bg-slate-900 text-white'
-              : 'text-slate-600 hover:bg-slate-100'
+              ? 'border-blue-300 bg-blue-50 text-blue-700'
+              : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
           }`}
         >
-          <Layers className="h-3.5 w-3.5" />
+          <Layers className="h-3 w-3" />
           Vùng
         </button>
       </div>
