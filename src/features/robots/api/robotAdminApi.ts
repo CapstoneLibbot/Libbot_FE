@@ -173,6 +173,12 @@ export const robotAdminApi = {
       { method: 'POST' },
     ),
 
+  stopCameraStream: (id: string) =>
+    requestJson<{ robotId: string; streaming: boolean }>(
+      `/api/robots/${id}/stream-stop`,
+      { method: 'POST' },
+    ),
+
   getMobileDeviceStatus: (id: string) =>
     requestJson<{
       isPaired: boolean

@@ -82,34 +82,48 @@ export default function RealtimeCamera({
 
     const controller = new AbortController()
     let peerConnection: RTCPeerConnection | null = null
+    let started = false
     setFailed(false)
 
     const startWebRtcWhep = async () => {
       const { whepUrl } = await robotAdminApi.issueStreamToken(robotId)
+      started = true
       if (controller.signal.aborted) return
 
-      const pc = new RTCPeerConnection()
-      peerConnection = pc
-      pc.addTransceiver('video', { direction: 'recvonly' })
-      pc.ontrack = (event) => {
-        if (videoRef.current && event.streams[0]) {
-          videoRef.current.srcObject = event.streams[0]
-          setWebrtcActive(true)
-          setFailed(false)
+      for (let retry = 0; retry < 6; retry += 1) {
+        if (controller.signal.aborted) return
+        const pc = new RTCPeerConnection()
+        peerConnection = pc
+        pc.addTransceiver('video', { direction: 'recvonly' })
+        pc.ontrack = (event) => {
+          if (videoRef.current && event.streams[0]) {
+            videoRef.current.srcObject = event.streams[0]
+            setWebrtcActive(true)
+            setFailed(false)
+          }
         }
-      }
 
-      const offer = await pc.createOffer()
-      await pc.setLocalDescription(offer)
-      const whepRes = await fetch(whepUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/sdp' },
-        body: offer.sdp,
-        signal: controller.signal,
-      })
-      if (!whepRes.ok) throw new Error(`WHEP returned HTTP ${whepRes.status}.`)
-      const answerSdp = await whepRes.text()
-      await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp })
+        const offer = await pc.createOffer()
+        await pc.setLocalDescription(offer)
+        const whepRes = await fetch(whepUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/sdp' },
+          body: offer.sdp,
+          signal: controller.signal,
+        })
+        if (whepRes.ok) {
+          const answerSdp = await whepRes.text()
+          await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp })
+          return
+        }
+
+        pc.close()
+        peerConnection = null
+        if (whepRes.status !== 404 || retry === 5) {
+          throw new Error(`WHEP returned HTTP ${whepRes.status}.`)
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 700))
+      }
     }
 
     const consumeStream = async () => {
@@ -130,6 +144,9 @@ export default function RealtimeCamera({
     return () => {
       controller.abort()
       if (peerConnection) peerConnection.close()
+      if (started && isRobotUuid) {
+        void robotAdminApi.stopCameraStream(robotId).catch(() => {})
+      }
     }
   }, [connected, isRobotUuid, robotId, attempt])
 
