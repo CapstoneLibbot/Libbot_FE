@@ -444,7 +444,7 @@ function WorkflowDetail() {
               <div className="flex flex-col items-center text-center md:col-start-2 md:row-start-1">
                 <span className="text-xs font-medium text-[#64748b]">Loại quy trình</span>
                 <span className="mt-1 font-semibold text-[#334155]">
-                  {typeLabel} ({workflow.type})
+                  {typeLabel}
                 </span>
               </div>
 

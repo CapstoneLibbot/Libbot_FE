@@ -228,7 +228,7 @@ function WorkflowCreate() {
                 <div className="flex-1">
                   <span className="block text-xs font-medium text-[#475569]">Loại quy trình</span>
                   <div className="mt-1 flex h-9 items-center rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 text-xs font-semibold text-[#334155]">
-                    GENERAL — Quy trình tùy chỉnh
+                    Quy trình tùy chỉnh
                   </div>
                 </div>
                 <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-[#d7d9e2] bg-white px-3 text-xs font-medium text-[#334155]">
