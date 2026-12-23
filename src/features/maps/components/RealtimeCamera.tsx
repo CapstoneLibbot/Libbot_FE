@@ -8,6 +8,7 @@ import {
 } from '@/features/robots/api/robotAdminApi'
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const pendingStopTimers = new Map<string, number>()
 
 type RealtimeCameraProps = {
   robotId: string
@@ -76,8 +77,17 @@ export default function RealtimeCamera({
 
   useEffect(() => {
     if (!connected || !isRobotUuid) return
+    const existingTimer = pendingStopTimers.get(robotId)
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer)
+      pendingStopTimers.delete(robotId)
+    }
     return () => {
-      void robotAdminApi.stopCameraStream(robotId).catch(() => {})
+      const timer = window.setTimeout(() => {
+        pendingStopTimers.delete(robotId)
+        void robotAdminApi.stopCameraStream(robotId).catch(() => {})
+      }, 450)
+      pendingStopTimers.set(robotId, timer)
     }
   }, [connected, isRobotUuid, robotId])
 
@@ -105,6 +115,13 @@ export default function RealtimeCamera({
             videoRef.current.srcObject = event.streams[0]
             setWebrtcActive(true)
             setFailed(false)
+          }
+        }
+        pc.onconnectionstatechange = () => {
+          if (controller.signal.aborted) return
+          if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+            setWebrtcActive(false)
+            setFailed(true)
           }
         }
 
