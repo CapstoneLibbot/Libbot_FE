@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { MapEndpointRecord, MapZoneRecord, ShelfAnchorRecord } from '../api/mapAdminApi'
 
 export interface VectorRobotMarker {
@@ -30,6 +31,8 @@ interface MapVectorOverlayProps {
   robots?: VectorRobotMarker[]
   draftPose?: VectorDraftPose | null
   showLabels?: boolean
+  showZones?: boolean
+  compactEndpoints?: boolean
   highlightedEndpointId?: string | null
   highlightedZoneId?: string | null
   highlightedShelfId?: string | null
@@ -55,6 +58,8 @@ export function MapVectorOverlay({
   robots = [],
   draftPose = null,
   showLabels = true,
+  showZones = true,
+  compactEndpoints = false,
   highlightedEndpointId = null,
   highlightedZoneId = null,
   highlightedShelfId = null,
@@ -63,6 +68,7 @@ export function MapVectorOverlay({
   onSelectZone,
   onSelectShelfAnchor,
 }: MapVectorOverlayProps) {
+  const [hoveredEndpointId, setHoveredEndpointId] = useState<string | null>(null)
   if (width <= 0 || height <= 0 || resolution <= 0) return null
 
   const toSvg = (wx: number, wy: number) => ({
@@ -72,6 +78,7 @@ export function MapVectorOverlay({
 
   const robotRadius = Math.max(2.5 * SCALE, (0.3 / resolution) * SCALE)
   const endpointRadius = Math.max(1.8 * SCALE, (0.16 / resolution) * SCALE)
+  const compactDotRadius = Math.max(0.75 * SCALE, (0.065 / resolution) * SCALE)
   const labelFontSize = Math.max(11, Math.min(18, Math.round(width * SCALE * 0.018)))
 
   return (
@@ -93,7 +100,7 @@ export function MapVectorOverlay({
       </defs>
 
       {/* Zones */}
-      {zones.map((z) => {
+      {showZones && zones.map((z) => {
         const p1 = toSvg(z.minX, z.maxY)
         const p2 = toSvg(z.maxX, z.minY)
         const rx = Math.min(p1.x, p2.x)
@@ -122,7 +129,15 @@ export function MapVectorOverlay({
               y={ry}
               width={rw}
               height={rh}
-              fill={isKeepout ? 'rgba(239, 68, 68, 0.20)' : 'rgba(245, 158, 11, 0.24)'}
+              fill={
+                isKeepout
+                  ? compactEndpoints
+                    ? 'rgba(239, 68, 68, 0.12)'
+                    : 'rgba(239, 68, 68, 0.20)'
+                  : compactEndpoints
+                    ? 'rgba(245, 158, 11, 0.14)'
+                    : 'rgba(245, 158, 11, 0.24)'
+              }
               stroke={strokeColor}
               strokeWidth={isHighlighted ? 3 : 1.75}
               vectorEffect="non-scaling-stroke"
@@ -279,16 +294,33 @@ export function MapVectorOverlay({
         const deg = (-ep.theta * 180) / Math.PI
         const isPrimary = ep.endpointType === 'CHARGER' || ep.endpointType === 'PARK'
         const isHighlighted = highlightedEndpointId === ep.id
-        const r = isHighlighted
-          ? endpointRadius * 1.35
+        const isHovered = compactEndpoints && hoveredEndpointId === ep.id
+        const showDetailedMarker = !compactEndpoints || isHighlighted || isHovered
+        const showEpLabel = showLabels || isHighlighted || isHovered
+        const r = showDetailedMarker
+          ? isHighlighted
+            ? endpointRadius * 1.35
+            : isPrimary
+              ? endpointRadius * 1.1
+              : endpointRadius * 0.92
           : isPrimary
-            ? endpointRadius * 1.1
-            : endpointRadius * 0.92
+            ? compactDotRadius * 1.25
+            : compactDotRadius
         return (
           <g
             key={ep.id}
             transform={`translate(${p.x}, ${p.y})`}
-            className={onSelectEndpoint ? 'pointer-events-auto cursor-pointer' : undefined}
+            className={
+              onSelectEndpoint || compactEndpoints
+                ? 'pointer-events-auto cursor-pointer'
+                : undefined
+            }
+            onMouseEnter={compactEndpoints ? () => setHoveredEndpointId(ep.id) : undefined}
+            onMouseLeave={
+              compactEndpoints
+                ? () => setHoveredEndpointId((prev) => (prev === ep.id ? null : prev))
+                : undefined
+            }
             onClick={
               onSelectEndpoint
                 ? (e) => {
@@ -298,7 +330,7 @@ export function MapVectorOverlay({
                 : undefined
             }
           >
-            {isHighlighted && (
+            {(isHighlighted || isHovered) && (
               <circle
                 cx={0}
                 cy={0}
@@ -309,40 +341,53 @@ export function MapVectorOverlay({
                 vectorEffect="non-scaling-stroke"
               />
             )}
-            <g transform={`rotate(${deg})`}>
-              <circle
-                cx={0}
-                cy={0}
-                r={r}
-                fill={isHighlighted ? color : '#ffffff'}
-                stroke={color}
-                strokeWidth={isHighlighted ? 2.6 : 2}
-                vectorEffect="non-scaling-stroke"
-              />
-              <line
-                x1={0}
-                y1={0}
-                x2={r * 1.75}
-                y2={0}
-                stroke={color}
-                strokeWidth={2}
-                strokeLinecap="round"
-                vectorEffect="non-scaling-stroke"
-              />
-              {isHighlighted && (
+            {showDetailedMarker ? (
+              <g transform={`rotate(${deg})`}>
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={r}
+                  fill={isHighlighted ? color : '#ffffff'}
+                  stroke={color}
+                  strokeWidth={isHighlighted ? 2.6 : 2}
+                  vectorEffect="non-scaling-stroke"
+                />
                 <line
                   x1={0}
                   y1={0}
-                  x2={r * 0.85}
+                  x2={r * 1.75}
                   y2={0}
-                  stroke="#ffffff"
+                  stroke={color}
                   strokeWidth={2}
                   strokeLinecap="round"
                   vectorEffect="non-scaling-stroke"
                 />
-              )}
-            </g>
-            {showLabels && (() => {
+                {isHighlighted && (
+                  <line
+                    x1={0}
+                    y1={0}
+                    x2={r * 0.85}
+                    y2={0}
+                    stroke="#ffffff"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                )}
+              </g>
+            ) : (
+              <circle
+                cx={0}
+                cy={0}
+                r={r}
+                fill={color}
+                fillOpacity={isPrimary ? 0.92 : 0.72}
+                stroke="#ffffff"
+                strokeWidth={1.75}
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+            {showEpLabel && (() => {
               const fontSize = labelFontSize * 0.78
               const pillH = fontSize * 1.75
               const pillW = Math.min(width * SCALE * 0.35, Math.max(fontSize * 3.8, ep.name.length * fontSize * 0.62 + fontSize * 1.4))

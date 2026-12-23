@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { OctagonAlert, X } from 'lucide-react'
+import { Layers, OctagonAlert, Tag, X } from 'lucide-react'
 import RealtimeCamera from '@/features/maps/components/RealtimeCamera'
 import { MapVectorOverlay } from '@/features/maps/components/MapVectorOverlay'
 import { signalRClient } from '@/features/maps/services/signalRClient'
@@ -49,6 +49,8 @@ export function OperationsMapCanvas({
   const [img, setImg] = useState<HTMLImageElement | null>(null)
   const [poseDraft, setPoseDraft] = useState<{ x: number; y: number; yaw: number } | null>(null)
   const [submittingPose, setSubmittingPose] = useState(false)
+  const [showLabels, setShowLabels] = useState(false)
+  const [showZones, setShowZones] = useState(true)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const draggingPoseAnchorRef = useRef<{ x: number; y: number } | null>(null)
   const holdDriveTimerRef = useRef<number | null>(null)
@@ -208,6 +210,32 @@ export function OperationsMapCanvas({
 
   return (
     <div className="relative flex flex-1 items-center justify-center overflow-auto bg-slate-100 p-4">
+      <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white/90 px-2 py-1 text-xs shadow-sm backdrop-blur">
+        <button
+          type="button"
+          onClick={() => setShowLabels((prev) => !prev)}
+          className={`inline-flex items-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
+            showLabels
+              ? 'bg-slate-900 text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Tag className="h-3.5 w-3.5" />
+          Tên điểm
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowZones((prev) => !prev)}
+          className={`inline-flex items-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
+            showZones
+              ? 'bg-slate-900 text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Layers className="h-3.5 w-3.5" />
+          Vùng
+        </button>
+      </div>
       {img ? (
         <div className="relative inline-block h-[72vh] w-[72vh] max-h-full max-w-full overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
           <canvas
@@ -229,6 +257,9 @@ export function OperationsMapCanvas({
             originY={originY}
             zones={zones}
             endpoints={endpoints}
+            compactEndpoints
+            showLabels={showLabels}
+            showZones={showZones}
             plannedPath={selectedRobot?.session?.plannedPath ?? null}
             robots={robots
               .filter((r) => Boolean(r.session?.pose))
