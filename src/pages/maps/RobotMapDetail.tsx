@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   Crosshair,
+  Gamepad2,
   Maximize2,
   MousePointer2,
   Navigation,
@@ -23,6 +24,8 @@ import {
 } from '@/features/maps/api/mapAdminApi'
 import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
 import { MapVectorOverlay } from '@/features/maps/components/MapVectorOverlay'
+import { ManualDrivePad } from '@/features/operations/components/ManualDrivePad'
+import { operationsApi } from '@/features/operations/operationsApi'
 import { signalRClient } from '@/features/maps/services/signalRClient'
 import type { MapReadinessSummary, RobotSummaryRecord } from '@/features/robots/types/robotAdmin'
 import {
@@ -82,6 +85,7 @@ export default function RobotMapDetail() {
   const [epDraft, setEpDraft] = useState<{ x: number; y: number; theta: number } | null>(null)
   const [epWallCollision, setEpWallCollision] = useState(false)
   const [savingEp, setSavingEp] = useState(false)
+  const [showManualDrive, setShowManualDrive] = useState(false)
 
   // Zone draft & edit
   const [editingZoneId, setEditingZoneId] = useState<string | null>(null)
@@ -609,6 +613,20 @@ export default function RobotMapDetail() {
           <button
             type="button"
             disabled={!selectedRobotId}
+            onClick={() => setShowManualDrive((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${
+              showManualDrive
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Gamepad2 className="h-3.5 w-3.5" />
+            Lái thủ công
+          </button>
+
+          <button
+            type="button"
+            disabled={!selectedRobotId}
             onClick={handleUseCurrentRobotPose}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
@@ -847,6 +865,17 @@ export default function RobotMapDetail() {
           ) : (
             <p className="text-sm text-slate-500">Chưa có ảnh nền bản đồ.</p>
           )}
+
+          {showManualDrive && selectedRobotId && (
+            <ManualDrivePad
+              robotId={selectedRobotId}
+              robotName={robots.find((r) => r.id === selectedRobotId)?.name}
+              onClose={() => setShowManualDrive(false)}
+              onEmergencyStop={() => {
+                void operationsApi.manualStop(selectedRobotId)
+              }}
+            />
+          )}
         </div>
 
         {/* Right 25% Panel */}
@@ -972,8 +1001,57 @@ export default function RobotMapDetail() {
                   )}
                   {epDraft && (
                     <div className="space-y-2 text-xs text-slate-600">
-                      <div>
-                        Tọa độ: ({epDraft.x}, {epDraft.y}) • Góc: {epDraft.theta} rad
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-slate-700">Tọa độ & góc hướng</span>
+                        <button
+                          type="button"
+                          disabled={!selectedRobotId}
+                          onClick={handleUseCurrentRobotPose}
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                        >
+                          <Crosshair className="h-3 w-3" />
+                          Lấy từ robot
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <label className="space-y-0.5">
+                          <span className="block text-[10px] text-slate-500">X (m)</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={epDraft.x}
+                            onChange={(e) =>
+                              setEpDraft({ ...epDraft, x: Number(e.target.value) })
+                            }
+                            className="w-full rounded border border-slate-200 px-1.5 py-1 text-xs"
+                          />
+                        </label>
+                        <label className="space-y-0.5">
+                          <span className="block text-[10px] text-slate-500">Y (m)</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={epDraft.y}
+                            onChange={(e) =>
+                              setEpDraft({ ...epDraft, y: Number(e.target.value) })
+                            }
+                            className="w-full rounded border border-slate-200 px-1.5 py-1 text-xs"
+                          />
+                        </label>
+                        <label className="space-y-0.5">
+                          <span className="block text-[10px] text-slate-500">θ (rad)</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min={-3.142}
+                            max={3.142}
+                            value={epDraft.theta}
+                            onChange={(e) =>
+                              setEpDraft({ ...epDraft, theta: Number(e.target.value) })
+                            }
+                            className="w-full rounded border border-slate-200 px-1.5 py-1 text-xs"
+                          />
+                        </label>
                       </div>
                       <input
                         type="range"
