@@ -229,7 +229,7 @@ export function WorkflowStepInspector({
   if (stepEditOnly) {
     const configField =
       node.type === 'MOVE'
-        ? 'speed_mode'
+        ? 'max_speed'
         : node.type === 'WAIT'
           ? 'time'
           : node.type === 'NOTIFY'
@@ -332,7 +332,7 @@ export function WorkflowStepInspector({
             <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
               Tham số được phép chỉnh sửa
             </h4>
-            {configField === 'speed_mode' && (
+            {configField === 'max_speed' && (
               <div className="mt-3">
                 <div className="mb-3.5">
                   <span className={labelClassName}>Điểm đích (target)</span>
@@ -349,24 +349,27 @@ export function WorkflowStepInspector({
                     )}
                   </div>
                 </div>
-                <label htmlFor="move-speed" className={labelClassName}>Chế độ tốc độ</label>
+                <label htmlFor="move-speed" className={labelClassName}>Tốc độ tối đa (m/s)</label>
                 {isEditing ? (
-                  <div className="relative mt-1.5">
-                    <select
-                      id="move-speed"
-                      value={typeof configValue === 'string' ? configValue : 'NORMAL'}
-                      onChange={(event) => onChangeNode({ paramsPatch: { speed_mode: event.target.value } })}
-                      className={selectClassName}
-                    >
-                      <option value="SLOW_GUIDE">Dẫn đường chậm an toàn</option>
-                      <option value="NORMAL">Tốc độ tiêu chuẩn</option>
-                      <option value="PATROL">Tốc độ tuần tra</option>
-                    </select>
-                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
-                  </div>
+                  <input
+                    id="move-speed"
+                    type="number"
+                    min="0.05"
+                    max="1.5"
+                    step="0.05"
+                    placeholder="Mặc định theo robot"
+                    value={typeof configValue === 'number' ? configValue : ''}
+                    onChange={(event) => {
+                      const raw = event.target.value.trim()
+                      onChangeNode({
+                        paramsPatch: { max_speed: raw === '' ? null : Number(raw) },
+                      })
+                    }}
+                    className={`${inputClassName} mt-1.5`}
+                  />
                 ) : (
                   <p className="mt-1.5 min-h-9 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-sm text-[#334155]">
-                    {typeof configValue === 'string' ? configValue : '—'}
+                    {typeof configValue === 'number' ? `${configValue} m/s` : 'Mặc định theo robot'}
                   </p>
                 )}
               </div>
@@ -754,21 +757,24 @@ export function WorkflowStepInspector({
 
               <div>
                 <label htmlFor="move-speed" className={labelClassName}>
-                  Chế độ tốc độ
+                  Tốc độ tối đa (m/s)
                 </label>
-                <div className="relative mt-1.5">
-                  <select
-                    id="move-speed"
-                    value={typeof p.speed_mode === 'string' ? p.speed_mode : 'SLOW_GUIDE'}
-                    onChange={(e) => onChangeNode({ paramsPatch: { speed_mode: e.target.value } })}
-                    className={selectClassName}
-                  >
-                    <option value="SLOW_GUIDE">Dẫn đường chậm an toàn</option>
-                    <option value="NORMAL">Tốc độ tiêu chuẩn</option>
-                    <option value="PATROL">Tốc độ tuần tra</option>
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" />
-                </div>
+                <input
+                  id="move-speed"
+                  type="number"
+                  min="0.05"
+                  max="1.5"
+                  step="0.05"
+                  placeholder="Mặc định theo robot"
+                  value={typeof p.max_speed === 'number' ? p.max_speed : ''}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim()
+                    onChangeNode({
+                      paramsPatch: { max_speed: raw === '' ? null : Number(raw) },
+                    })
+                  }}
+                  className={`${inputClassName} mt-1.5`}
+                />
               </div>
 
             </div>

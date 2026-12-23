@@ -57,7 +57,7 @@ describe('updateStepNumberInWorkflow', () => {
         name: 'Updated move',
         description: 'Updated description',
         paramsPatch: {
-          speed_mode: 'PATROL',
+          max_speed: 0.35,
           target: { x: 9, y: 9, theta: 1 },
           time: 99,
         },
@@ -70,7 +70,7 @@ describe('updateStepNumberInWorkflow', () => {
 
       expect(step.name).toBe('Updated move')
       expect(step.description).toBe('Updated description')
-      expect(params.speed_mode).toBe('PATROL')
+      expect(params.max_speed).toBe(0.35)
       expect(params.target).toBeNull()
       expect(params.time).toBeUndefined()
       expect(configuration).toMatchObject({

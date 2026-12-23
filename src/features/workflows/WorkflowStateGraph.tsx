@@ -160,8 +160,8 @@ function getStepVisual(node: WorkflowStudioNode): StepVisualStyle {
 function getNodePreview(node: WorkflowStudioNode): string {
   const p = node.params
   if (node.type === 'MOVE') {
-    const speed = typeof p.speed_mode === 'string' ? p.speed_mode : 'SLOW_GUIDE'
-    return `Tốc độ ${speed}`
+    const maxSpeed = typeof p.max_speed === 'number' ? p.max_speed : null
+    return maxSpeed !== null ? `Tối đa ${maxSpeed} m/s` : 'Tốc độ mặc định'
   }
   if (node.type === 'NOTIFY') {
     const content = typeof p.content === 'string' ? p.content : typeof p.message === 'string' ? p.message : ''

@@ -320,7 +320,7 @@ export function applyStepDetailUpdateToWorkflow(
       const params = paramsAreNested ? { ...asObject(configuration.params) } : configuration
       const allowedParam =
         step.type.trim().toUpperCase() === 'MOVE'
-          ? 'speed_mode'
+          ? 'max_speed'
           : step.type.trim().toUpperCase() === 'WAIT'
             ? 'time'
             : step.type.trim().toUpperCase() === 'NOTIFY'
@@ -328,10 +328,21 @@ export function applyStepDetailUpdateToWorkflow(
               : undefined
 
       if (allowedParam && updates.paramsPatch && allowedParam in updates.paramsPatch) {
-        params[allowedParam] = updates.paramsPatch[allowedParam]
+        const nextVal = updates.paramsPatch[allowedParam]
+        if (nextVal === undefined || nextVal === null || nextVal === '') {
+          delete params[allowedParam]
+        } else {
+          params[allowedParam] = nextVal
+        }
       }
 
       if (paramsAreNested) configuration.params = params
+      if (step.type.trim().toUpperCase() === 'MOVE') {
+        delete params.speed_mode
+        delete params.obstacle_policy
+        delete configuration.speed_mode
+        delete configuration.obstacle_policy
+      }
       if (step.type.trim().toUpperCase() === 'WAIT' && allowedParam === 'time') {
         delete params.wait_for
         delete params.seconds
@@ -683,7 +694,7 @@ function defaultStepParams(stepType: string): Record<string, unknown> {
       return {
         target_mode: 'RUNTIME',
         target: null,
-        speed_mode: 'NORMAL',
+        max_speed: 0.35,
       }
     case 'WAIT':
       return {
