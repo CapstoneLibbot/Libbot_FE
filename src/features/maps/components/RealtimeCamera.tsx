@@ -75,6 +75,13 @@ export default function RealtimeCamera({
   }, [connected, overlayActive, robotId])
 
   useEffect(() => {
+    if (!connected || !isRobotUuid) return
+    return () => {
+      void robotAdminApi.stopCameraStream(robotId).catch(() => {})
+    }
+  }, [connected, isRobotUuid, robotId])
+
+  useEffect(() => {
     if (!connected) {
       setWebrtcActive(false)
       return
@@ -82,15 +89,13 @@ export default function RealtimeCamera({
 
     const controller = new AbortController()
     let peerConnection: RTCPeerConnection | null = null
-    let started = false
     setFailed(false)
 
     const startWebRtcWhep = async () => {
       const { whepUrl } = await robotAdminApi.issueStreamToken(robotId)
-      started = true
       if (controller.signal.aborted) return
 
-      for (let retry = 0; retry < 6; retry += 1) {
+      for (let retry = 0; retry < 12; retry += 1) {
         if (controller.signal.aborted) return
         const pc = new RTCPeerConnection()
         peerConnection = pc
@@ -119,10 +124,10 @@ export default function RealtimeCamera({
 
         pc.close()
         peerConnection = null
-        if (whepRes.status !== 404 || retry === 5) {
+        if (whepRes.status !== 404 || retry === 11) {
           throw new Error(`WHEP returned HTTP ${whepRes.status}.`)
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 700))
+        await new Promise((resolve) => window.setTimeout(resolve, 750))
       }
     }
 
@@ -144,9 +149,6 @@ export default function RealtimeCamera({
     return () => {
       controller.abort()
       if (peerConnection) peerConnection.close()
-      if (started && isRobotUuid) {
-        void robotAdminApi.stopCameraStream(robotId).catch(() => {})
-      }
     }
   }, [connected, isRobotUuid, robotId, attempt])
 
