@@ -117,7 +117,7 @@ function ShelfReportDetailsDialog({
       <div className="max-h-[calc(85vh-73px)] overflow-auto">
         {updateError && <p role="alert" className="border-b border-rose-200 bg-rose-50 px-5 py-2 text-sm text-rose-700">{updateError}</p>}
         <table className="w-full min-w-[940px] text-left text-sm">
-          <thead className="sticky top-0 bg-[#fafafd] text-xs uppercase text-[#687386]"><tr><th className="px-5 py-3 font-medium">Mã QR</th><th className="px-4 py-3 font-medium">Kết quả</th><th className="px-4 py-3 font-medium">Nghiêng</th><th className="px-4 py-3 font-medium">Vị trí dự kiến</th><th className="px-4 py-3 font-medium">Vị trí phát hiện</th><th className="px-4 py-3 font-medium">Duyệt</th><th className="px-4 py-3 font-medium">Thao tác</th></tr></thead>
+          <thead className="sticky top-0 bg-[#fafafd] text-xs uppercase text-[#687386]"><tr><th className="px-5 py-3 font-medium">Mã QR</th><th className="px-4 py-3 font-medium">Kết quả</th><th className="px-4 py-3 font-medium">Vị trí dự kiến</th><th className="px-4 py-3 font-medium">Vị trí phát hiện</th><th className="px-4 py-3 font-medium">Duyệt</th><th className="px-4 py-3 font-medium">Thao tác</th></tr></thead>
           <tbody className="divide-y divide-[#edf0f4]">
             {shelf.details.map((detail) => {
               const updated = updatedDetailIds.has(detail.id) || (detail.reviewStatus ?? '').toUpperCase() === 'APPROVED'
@@ -130,7 +130,6 @@ function ShelfReportDetailsDialog({
                 <tr key={detail.id}>
                   <td className="px-5 py-3 font-mono text-xs">{detail.qrCode || 'Không đọc được QR'}</td>
                   <td className="px-4 py-3"><StatusBadge status={inventoryResultLabel(resultStatus)} /></td>
-                  <td className="px-4 py-3 text-xs">{detail.isTilted ? <span className="font-medium text-amber-700">Nghiêng</span> : '—'}</td>
                   <td className="px-4 py-3">{shelfLabel(updated && detail.detectedShelf ? detail.detectedShelf : detail.expectedShelf, updated && detail.detectedLevelNumber ? detail.detectedLevelNumber : detail.expectedLevelNumber)}</td>
                   <td className="px-4 py-3">{shelfLabel(detail.detectedShelf, detail.detectedLevelNumber)}</td>
                   <td className="px-4 py-3 text-xs">
@@ -199,7 +198,7 @@ export function PatrolReportView({ report }: { report: PatrolReportDetail }) {
       <Metric label="Điểm lỗi" value={failedCount} tone={failedCount > 0 ? 'red' : undefined} />
     </div>
     <div className="border-t border-[#e4e6eb] px-5 py-4">
-      <h3 className="mb-3 text-sm font-semibold">Chi tiết từng điểm tuần tra (Cloudflare R2)</h3>
+      <h3 className="mb-3 text-sm font-semibold">Chi tiết từng điểm tuần tra</h3>
       {items.length > 0 ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {items.map((item) => (

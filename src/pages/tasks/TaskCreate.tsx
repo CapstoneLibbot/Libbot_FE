@@ -572,9 +572,9 @@ export default function TaskCreate() {
                   )}
 
                   {customOverridableSteps.length > 0 && (
-                    <div className="space-y-2.5 rounded-xl border border-slate-200 p-3 text-xs">
-                      <p className="font-medium text-slate-700">
-                        Cấu hình tham số từng bước (tùy chọn ghi đè):
+                    <div className="space-y-2.5 rounded-xl border border-slate-200 p-3.5 text-[13px]">
+                      <p className="font-semibold text-slate-800">
+                        Cấu hình tham số từng bước
                       </p>
                       {customOverridableSteps.map((step) => {
                         const seq = step.sequence!
@@ -582,9 +582,9 @@ export default function TaskCreate() {
                         const ov = customStepOverrides[seq] ?? {}
                         const isRuntimeMove = customRuntimeMoveSteps.some((m) => m.sequence === seq)
                         return (
-                          <div key={step.id} className="space-y-2 rounded-lg border border-slate-100 bg-slate-50/70 p-2.5">
-                            <span className="block text-[11px] font-medium text-slate-700">
-                              Bước {seq}: {step.name} ({stype})
+                          <div key={step.id} className="space-y-2 rounded-lg border border-slate-200/80 bg-slate-50/70 p-3">
+                            <span className="block text-[13px] font-medium text-slate-800">
+                              Bước {seq}: {step.name}
                             </span>
                             {stype === 'MOVE' && (
                               <div className="grid gap-2 sm:grid-cols-2">
@@ -607,20 +607,6 @@ export default function TaskCreate() {
                                     ))}
                                   </select>
                                 )}
-                                <input
-                                  type="number"
-                                  step="0.05"
-                                  min="0.05"
-                                  placeholder="Tốc độ tối đa (m/s, mặc định)"
-                                  value={ov.maxSpeed ?? ''}
-                                  onChange={(e) =>
-                                    setCustomStepOverrides((prev) => ({
-                                      ...prev,
-                                      [seq]: { ...prev[seq], maxSpeed: e.target.value },
-                                    }))
-                                  }
-                                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
-                                />
                               </div>
                             )}
                             {stype === 'WAIT' && (

@@ -253,11 +253,6 @@ export default function RealtimeCamera({
             <span className="rounded bg-emerald-950/85 px-2 py-0.5 text-emerald-300">
               {inspection.summary.ok_count} QR
             </span>
-            {inspection.summary.tilted_count > 0 && (
-              <span className="rounded bg-amber-950/85 px-2 py-0.5 text-amber-300">
-                {inspection.summary.tilted_count} nghiêng
-              </span>
-            )}
             {inspection.summary.missing_qr_count > 0 && (
               <span className="rounded bg-rose-950/85 px-2 py-0.5 text-rose-300">
                 {inspection.summary.missing_qr_count} thiếu QR

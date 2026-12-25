@@ -1,6 +1,5 @@
 export interface RobotCapabilities {
   has_camera: boolean
-  has_speaker: boolean
   has_auto_dock: boolean
 }
 

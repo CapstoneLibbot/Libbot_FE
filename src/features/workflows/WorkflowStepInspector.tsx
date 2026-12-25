@@ -349,29 +349,6 @@ export function WorkflowStepInspector({
                     )}
                   </div>
                 </div>
-                <label htmlFor="move-speed" className={labelClassName}>Tốc độ tối đa (m/s)</label>
-                {isEditing ? (
-                  <input
-                    id="move-speed"
-                    type="number"
-                    min="0.05"
-                    max="1.5"
-                    step="0.05"
-                    placeholder="Mặc định theo robot"
-                    value={typeof configValue === 'number' ? configValue : ''}
-                    onChange={(event) => {
-                      const raw = event.target.value.trim()
-                      onChangeNode({
-                        paramsPatch: { max_speed: raw === '' ? null : Number(raw) },
-                      })
-                    }}
-                    className={`${inputClassName} mt-1.5`}
-                  />
-                ) : (
-                  <p className="mt-1.5 min-h-9 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-sm text-[#334155]">
-                    {typeof configValue === 'number' ? `${configValue} m/s` : 'Mặc định theo robot'}
-                  </p>
-                )}
               </div>
             )}
             {configField === 'time' && (
@@ -754,29 +731,6 @@ export function WorkflowStepInspector({
                   })()
                 )}
               </div>
-
-              <div>
-                <label htmlFor="move-speed" className={labelClassName}>
-                  Tốc độ tối đa (m/s)
-                </label>
-                <input
-                  id="move-speed"
-                  type="number"
-                  min="0.05"
-                  max="1.5"
-                  step="0.05"
-                  placeholder="Mặc định theo robot"
-                  value={typeof p.max_speed === 'number' ? p.max_speed : ''}
-                  onChange={(e) => {
-                    const raw = e.target.value.trim()
-                    onChangeNode({
-                      paramsPatch: { max_speed: raw === '' ? null : Number(raw) },
-                    })
-                  }}
-                  className={`${inputClassName} mt-1.5`}
-                />
-              </div>
-
             </div>
           )}
 

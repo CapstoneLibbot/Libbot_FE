@@ -145,7 +145,6 @@ function ReportDetailPage() {
             <h1 className="text-2xl font-bold">
               {reportType === 'inventory' ? 'Chi tiết báo cáo kiểm kê' : 'Chi tiết báo cáo tuần tra'}
             </h1>
-            <p className="mt-0.5 text-sm text-[#596174]">Mã báo cáo: {reportId}</p>
           </div>
         </header>
 

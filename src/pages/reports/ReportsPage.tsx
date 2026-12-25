@@ -21,7 +21,6 @@ import {
 import { mapAdminApi } from '@/features/maps/api/mapAdminApi'
 import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
 import type {
-  FloorMapSummary,
   FloorOption,
   RobotSummaryRecord,
 } from '@/features/robots/types/robotAdmin'
@@ -41,12 +40,10 @@ function ReportsPage() {
 
   const [page, setPage] = useState(1)
   const [floors, setFloors] = useState<FloorOption[]>([])
-  const [maps, setMaps] = useState<FloorMapSummary[]>([])
   const [robots, setRobots] = useState<RobotSummaryRecord[]>([])
 
   // Server-side filters
   const [floorId, setFloorId] = useState('')
-  const [mapId, setMapId] = useState('')
   const [robotId, setRobotId] = useState('')
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
@@ -71,18 +68,6 @@ function ReportsPage() {
       .catch(() => undefined)
   }, [])
 
-  useEffect(() => {
-    if (!floorId) {
-      setMaps([])
-      setMapId('')
-      return
-    }
-    mapAdminApi
-      .listFloorMaps(floorId)
-      .then((list) => setMaps(list))
-      .catch(() => setMaps([]))
-  }, [floorId])
-
   const loadData = useCallback(async () => {
     setLoading(true)
     setError('')
@@ -90,7 +75,6 @@ function ReportsPage() {
     const toUtc = toDate ? new Date(`${toDate}T23:59:59Z`).toISOString() : undefined
     const baseFilters = {
       robotId: robotId || undefined,
-      mapId: mapId || undefined,
       floorId: floorId || undefined,
       fromUtc,
       toUtc,
@@ -116,7 +100,7 @@ function ReportsPage() {
     } finally {
       setLoading(false)
     }
-  }, [tab, page, floorId, mapId, robotId, status, search, fromDate, toDate])
+  }, [tab, page, floorId, robotId, status, search, fromDate, toDate])
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -204,23 +188,6 @@ function ReportsPage() {
           </select>
 
           <select
-            value={mapId}
-            onChange={(e) => {
-              setMapId(e.target.value)
-              setPage(1)
-            }}
-            disabled={!floorId}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 disabled:bg-slate-50"
-          >
-            <option value="">Tất cả bản đồ</option>
-            {maps.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-
-          <select
             value={robotId}
             onChange={(e) => {
               setRobotId(e.target.value)
@@ -279,7 +246,6 @@ function ReportsPage() {
               type="button"
               onClick={() => {
                 setFloorId('')
-                setMapId('')
                 setRobotId('')
                 setFromDate('')
                 setToDate('')
@@ -327,7 +293,6 @@ function ReportsPage() {
                     <th className="px-4 py-3">Số kệ</th>
                     <th className="px-4 py-3">Đủ sách</th>
                     <th className="px-4 py-3">Thiếu / Sai vị trí</th>
-                    <th className="px-4 py-3">Sách nghiêng</th>
                     <th className="px-4 py-3">Thời gian</th>
                     <th className="px-4 py-3 text-right">Chi tiết</th>
                   </tr>
@@ -335,7 +300,7 @@ function ReportsPage() {
                 <tbody className="divide-y divide-slate-100">
                   {(inventoryReports?.items ?? []).length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                      <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
                         Chưa có báo cáo kiểm kê phù hợp.
                       </td>
                     </tr>
@@ -353,7 +318,6 @@ function ReportsPage() {
                           <span className="text-rose-600">Thiếu: {item.totalMissing}</span> •{' '}
                           <span className="text-amber-600">Sai: {item.totalMisplaced}</span>
                         </td>
-                        <td className="px-4 py-3 text-amber-700">{item.totalTilted ?? 0}</td>
                         <td className="px-4 py-3 text-xs text-slate-500">
                           {formatProjectDateTime(item.createdAtUtc)}
                         </td>
@@ -510,7 +474,7 @@ function ReportsPage() {
 
       <JobProgressModal
         job={selectedJob}
-        mapId={selectedJob?.mapId ?? mapId}
+        mapId={selectedJob?.mapId ?? ''}
         onClose={() => setSelectedJob(null)}
         onCancelled={loadData}
       />

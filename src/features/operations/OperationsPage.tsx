@@ -48,11 +48,30 @@ function getOperationalBadge(robot: SnapshotRobot): string {
   return 'Sẵn sàng'
 }
 
+const OPERATIONS_FLOOR_STORAGE_KEY = 'libbot.operations.selectedFloorId'
+const OPERATIONS_MAP_STORAGE_KEY = 'libbot.operations.selectedMapId'
+
+function readStorage(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function writeStorage(key: string, value: string) {
+  try {
+    if (value) localStorage.setItem(key, value)
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export default function OperationsPage() {
   const [floors, setFloors] = useState<FloorOption[]>([])
-  const [selectedFloorId, setSelectedFloorId] = useState('')
+  const [selectedFloorId, setSelectedFloorId] = useState(() => readStorage(OPERATIONS_FLOOR_STORAGE_KEY))
   const [readyMaps, setReadyMaps] = useState<FloorMapSummary[]>([])
-  const [selectedMapId, setSelectedMapId] = useState('')
+  const [selectedMapId, setSelectedMapId] = useState(() => readStorage(OPERATIONS_MAP_STORAGE_KEY))
 
   const [snapshot, setSnapshot] = useState<OperationsSnapshot | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -96,7 +115,13 @@ export default function OperationsPage() {
     ])
       .then(([floorList, wfList]) => {
         setFloors(floorList)
-        if (floorList.length > 0) setSelectedFloorId(floorList[0].id)
+        if (floorList.length > 0) {
+          const savedFloorId = readStorage(OPERATIONS_FLOOR_STORAGE_KEY)
+          const initialFloorId = floorList.some((f) => f.id === savedFloorId)
+            ? savedFloorId
+            : floorList[0].id
+          setSelectedFloorId(initialFloorId)
+        }
         const activeWfs = Array.isArray(wfList)
           ? wfList.filter((w) => String(w.status ?? '').toUpperCase() === 'ACTIVE')
           : []
@@ -107,6 +132,14 @@ export default function OperationsPage() {
         setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu vận hành.')
       })
   }, [])
+
+  useEffect(() => {
+    if (selectedFloorId) writeStorage(OPERATIONS_FLOOR_STORAGE_KEY, selectedFloorId)
+  }, [selectedFloorId])
+
+  useEffect(() => {
+    if (selectedMapId) writeStorage(OPERATIONS_MAP_STORAGE_KEY, selectedMapId)
+  }, [selectedMapId])
 
   // Load READY maps + shelves when floor changes
   useEffect(() => {
@@ -124,7 +157,12 @@ export default function OperationsPage() {
         if (cancelled) return
         setReadyMaps(maps)
         setShelves(floorShelves)
-        setSelectedMapId(maps[0]?.id ?? '')
+        const savedMapId = readStorage(OPERATIONS_MAP_STORAGE_KEY)
+        const nextMapId =
+          savedMapId && maps.some((m) => m.id === savedMapId)
+            ? savedMapId
+            : (maps[0]?.id ?? '')
+        setSelectedMapId(nextMapId)
       })
       .catch(() => {
         if (!cancelled) setReadyMaps([])
@@ -552,9 +590,9 @@ export default function OperationsPage() {
         </div>
       </div>
 
-      {/* Main Split: 75% Map / 25% Context Panel */}
+      {/* Main Split: Map & Context Panel */}
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
-        <div className="flex min-h-0 lg:col-span-9">
+        <div className="flex min-h-0 lg:col-span-8">
           <OperationsMapCanvas
             previewUrl={previewUrl}
             resolution={snapshot?.map.resolution || 0.05}
@@ -586,8 +624,8 @@ export default function OperationsPage() {
           />
         </div>
 
-        {/* Right 25% Panel */}
-        <div className="flex min-h-0 flex-col border-l border-slate-200 bg-white lg:col-span-3">
+        {/* Right Panel */}
+        <div className="flex min-h-0 flex-col border-l border-slate-200 bg-white lg:col-span-4">
           {/* Tabs: Robot / Jobs */}
           <div className="grid grid-cols-2 border-b border-slate-200 text-sm font-medium">
             <button
@@ -698,7 +736,7 @@ export default function OperationsPage() {
                       </button>
                     </div>
 
-                    {/* Localization status */}
+                    {/* Localization status & manual pose placement */}
                     {selectedRobot.localizationState === 'LOCALIZING' ? (
                       <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs text-sky-800">
                         <Loader2 className="h-4 w-4 animate-spin shrink-0" />
@@ -719,11 +757,24 @@ export default function OperationsPage() {
                           {UI_ACTION_LABELS.SET_INITIAL_POSE}
                         </button>
                       </div>
-                    ) : null}
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setPlacingInitialPose((v) => !v)}
+                        className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-medium ${
+                          placingInitialPose
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Crosshair className="h-3.5 w-3.5" />
+                        {placingInitialPose ? 'Đang chọn vị trí trên bản đồ...' : UI_ACTION_LABELS.SET_INITIAL_POSE}
+                      </button>
+                    )}
 
                     {/* Task Dispatcher */}
-                    <div className="space-y-3 rounded-xl border border-slate-200 p-3">
-                      <h3 className="text-xs font-semibold text-slate-900 uppercase">
+                    <div className="space-y-3.5 rounded-xl border border-slate-200 p-4">
+                      <h3 className="text-xs font-semibold tracking-wide text-slate-900 uppercase">
                         Giao nhiệm vụ
                       </h3>
                       <select
@@ -733,7 +784,7 @@ export default function OperationsPage() {
                           setSelectedShelfIds([])
                           setSelectedEndpointIds([])
                         }}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-800"
                       >
                         {workflows.map((wf) => (
                           <option key={wf.id} value={wf.id}>
@@ -812,8 +863,8 @@ export default function OperationsPage() {
                       )}
 
                       {isCustomWf && selectedWorkflow?.steps && selectedWorkflow.steps.length > 0 && (
-                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 text-[11px] text-slate-600">
-                          <span className="font-semibold text-slate-700">Các bước: </span>
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs leading-relaxed text-slate-600">
+                          <span className="font-semibold text-slate-800">Các bước: </span>
                           {[...selectedWorkflow.steps]
                             .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
                             .map((s) => `${s.sequence}. ${s.name}`)
@@ -822,9 +873,9 @@ export default function OperationsPage() {
                       )}
 
                       {isCustomWf && customOverridableSteps.length > 0 && (
-                        <div className="space-y-2 rounded-lg border border-slate-200 p-2 text-xs">
-                          <p className="font-medium text-slate-700">
-                            Cấu hình tham số từng bước (tùy chọn ghi đè):
+                        <div className="space-y-2.5 rounded-lg border border-slate-200 p-3 text-[13px]">
+                          <p className="font-semibold text-slate-800">
+                            Cấu hình tham số từng bước
                           </p>
                           {customOverridableSteps.map((step) => {
                             const seq = step.sequence!
@@ -832,12 +883,12 @@ export default function OperationsPage() {
                             const ov = customStepOverrides[seq] ?? {}
                             const isRuntimeMove = customRuntimeMoveSteps.some((m) => m.sequence === seq)
                             return (
-                              <div key={step.id} className="space-y-1.5 rounded border border-slate-100 bg-slate-50/70 p-2">
-                                <span className="block text-[11px] font-medium text-slate-700">
-                                  Bước {seq}: {step.name} ({stype})
+                              <div key={step.id} className="space-y-2 rounded-lg border border-slate-200/80 bg-slate-50/70 p-3">
+                                <span className="block text-[13px] font-medium text-slate-800">
+                                  Bước {seq}: {step.name}
                                 </span>
                                 {stype === 'MOVE' && (
-                                  <div className="grid grid-cols-1 gap-1.5">
+                                  <div className="grid grid-cols-1 gap-2">
                                     {isRuntimeMove && (
                                       <select
                                         value={ov.targetEndpointId ?? ''}
@@ -847,7 +898,7 @@ export default function OperationsPage() {
                                             [seq]: { ...prev[seq], targetEndpointId: e.target.value },
                                           }))
                                         }
-                                        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-800"
                                       >
                                         <option value="">-- Chọn điểm trên bản đồ --</option>
                                         {(snapshot?.endpoints ?? [])
@@ -859,20 +910,6 @@ export default function OperationsPage() {
                                           ))}
                                       </select>
                                     )}
-                                    <input
-                                      type="number"
-                                      step="0.05"
-                                      min="0.05"
-                                      placeholder="Tốc độ tối đa (m/s, mặc định theo workflow)"
-                                      value={ov.maxSpeed ?? ''}
-                                      onChange={(e) =>
-                                        setCustomStepOverrides((prev) => ({
-                                          ...prev,
-                                          [seq]: { ...prev[seq], maxSpeed: e.target.value },
-                                        }))
-                                      }
-                                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
-                                    />
                                   </div>
                                 )}
                                 {stype === 'WAIT' && (
@@ -880,7 +917,7 @@ export default function OperationsPage() {
                                     type="number"
                                     min="0"
                                     step="0.5"
-                                    placeholder="Thời gian chờ (giây, để trống dùng mặc định)"
+                                    placeholder="Thời gian chờ (giây)"
                                     value={ov.durationSec ?? ''}
                                     onChange={(e) =>
                                       setCustomStepOverrides((prev) => ({
@@ -888,11 +925,11 @@ export default function OperationsPage() {
                                         [seq]: { ...prev[seq], durationSec: e.target.value },
                                       }))
                                     }
-                                    className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
+                                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-800"
                                   />
                                 )}
                                 {stype === 'NOTIFY' && (
-                                  <div className="space-y-1">
+                                  <div className="space-y-2">
                                     <select
                                       value={ov.channel ?? ''}
                                       onChange={(e) =>
@@ -901,15 +938,15 @@ export default function OperationsPage() {
                                           [seq]: { ...prev[seq], channel: e.target.value },
                                         }))
                                       }
-                                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
+                                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-800"
                                     >
-                                      <option value="">Kênh mặc định của workflow</option>
-                                      <option value="SPEAKER_TTS">Loa TTS (SPEAKER_TTS)</option>
-                                      <option value="LOG">Ghi log (LOG)</option>
+                                      <option value="">Kênh mặc định</option>
+                                      <option value="SPEAKER_TTS">Loa TTS</option>
+                                      <option value="LOG">Ghi log</option>
                                     </select>
                                     <input
                                       type="text"
-                                      placeholder="Nội dung thông báo (để trống dùng mặc định)"
+                                      placeholder="Nội dung thông báo"
                                       value={ov.content ?? ''}
                                       onChange={(e) =>
                                         setCustomStepOverrides((prev) => ({
@@ -917,7 +954,7 @@ export default function OperationsPage() {
                                           [seq]: { ...prev[seq], content: e.target.value },
                                         }))
                                       }
-                                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
+                                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-800"
                                     />
                                   </div>
                                 )}
@@ -928,14 +965,14 @@ export default function OperationsPage() {
                       )}
 
                       {canDispatchReason && (
-                        <p className="text-[11px] text-amber-700">{canDispatchReason}</p>
+                        <p className="text-xs text-amber-700">{canDispatchReason}</p>
                       )}
 
                       <button
                         type="button"
                         disabled={dispatchBusy || Boolean(canDispatchReason)}
                         onClick={handleDispatchJob}
-                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary py-2.5 text-xs font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary py-2.5 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Play className="h-3.5 w-3.5" />
                         {dispatchBusy ? 'Đang khởi chạy...' : 'Bắt đầu nhiệm vụ'}

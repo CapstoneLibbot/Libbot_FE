@@ -219,10 +219,6 @@ function ShelfCameraTest() {
                 <p className="text-[11px] text-[#b91c1c]">Thiếu QR</p>
                 <p className="mt-0.5 text-lg font-bold text-[#b91c1c]">{summary?.missing_qr_count ?? 0}</p>
               </div>
-              <div className="rounded-md border border-[#fde68a] bg-[#fffbeb] p-2.5">
-                <p className="text-[11px] text-[#b45309]">Bị nghiêng</p>
-                <p className="mt-0.5 text-lg font-bold text-[#b45309]">{summary?.tilted_count ?? 0}</p>
-              </div>
               <div className="rounded-md border border-[#e2e8f0] bg-[#f8fafc] p-2.5">
                 <p className="text-[11px] text-[#64748b]">Tầng 2 (Trên)</p>
                 <p className="mt-0.5 text-lg font-bold text-[#17181c]">{summary?.tier_2_count ?? 0}</p>
@@ -241,13 +237,12 @@ function ShelfCameraTest() {
                     <th className="px-2.5 py-2">Tầng</th>
                     <th className="px-2.5 py-2">Mã QR</th>
                     <th className="px-2.5 py-2">Trạng thái</th>
-                    <th className="px-2.5 py-2">Nghiêng</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#e2e8f0] bg-white">
                   {books.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-3 py-6 text-center text-[#64748b]">
+                      <td colSpan={4} className="px-3 py-6 text-center text-[#64748b]">
                         {connected
                           ? 'Đưa camera hướng vào kệ sách để xem kết quả realtime...'
                           : 'Robot hiện đang offline.'}
@@ -276,15 +271,6 @@ function ShelfCameraTest() {
                               <CheckCircle2 className="h-3 w-3" />
                               OK
                             </span>
-                          )}
-                        </td>
-                        <td className="px-2.5 py-2">
-                          {book.is_tilted ? (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                              {book.tilt_angle_deg}°
-                            </span>
-                          ) : (
-                            <span className="text-[#64748b]">Thẳng</span>
                           )}
                         </td>
                       </tr>

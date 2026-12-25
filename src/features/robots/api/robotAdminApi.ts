@@ -83,6 +83,9 @@ export const robotAdminApi = {
     return requestJson<FloorMapSummary[]>(`/api/floors/${floorId}/maps${qs}`)
   },
 
+  getMap: (mapId: string) =>
+    requestJson<FloorMapSummary>(`/api/maps/${mapId}`),
+
   getMapReadiness: (mapId: string) =>
     requestJson<MapReadinessSummary>(`/api/maps/${mapId}/readiness`),
 

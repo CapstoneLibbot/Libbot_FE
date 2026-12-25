@@ -2,10 +2,8 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, Boxes, CheckCircle2, FileBarChart, RefreshCw, XCircle } from 'lucide-react'
 import { useSearchParams } from 'react-router'
 import { inventoryApi } from '@/lib/inventoryApi'
-import { apiGet } from '@/lib/jobApi'
 import type { InventoryReportResult } from '@/lib/inventoryApi'
 import { robotAdminApi } from '@/features/robots/api/robotAdminApi'
-import { formatProjectDateTime } from '@/lib/dateTime'
 
 const inputClassName = 'h-10 w-full border border-[#d7d9e2] bg-white px-3 text-sm text-[#17181c] outline-none placeholder:text-[#89909d] focus:border-primary'
 const selectClassName = `${inputClassName} appearance-none`
@@ -44,10 +42,6 @@ function InventoryResultsPage() {
       .catch((requestError) => setError(requestError instanceof Error ? requestError.message : 'Không thể tải báo cáo kiểm kê này.'))
   }, [searchParams])
 
-  const visualCheckStatus = report?.visualCheckStatus ?? report?.details?.visual_check_status
-  const leaningBookCount = report?.totalLeaningBookDetections
-    ?? report?.details?.leaning_book_observations?.length
-    ?? 0
   const missingQrCount = report?.details?.missing_qr_count
     ?? report?.details?.missing_qr_books?.length
     ?? 0
@@ -179,37 +173,18 @@ function InventoryResultsPage() {
             <div className="border border-[#d9dce5] bg-white px-4 py-4"><p className="text-xs font-medium uppercase text-[#687386]">QR trùng lặp</p><p className="mt-2 text-2xl font-semibold">{report.details?.ambiguous_qr_codes?.length ?? 0}</p></div>
             <div className="border border-[#f5d0fe] bg-white px-4 py-4"><p className="text-xs font-medium uppercase text-[#86198f]">Sách thiếu QR</p><p className="mt-2 text-2xl font-semibold text-[#a21caf]">{missingQrCount}</p></div>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border border-[#d9dce5] bg-white px-4 py-4">
-            <div>
-              <p className="text-xs font-medium uppercase text-[#687386]">Kiểm tra sách nghiêng/đổ</p>
-              <p className="mt-1 text-sm font-semibold">{visualCheckStatusLabel(visualCheckStatus)}</p>
-            </div>
-            <p className="text-sm text-[#596174]">Phát hiện: <span className="font-semibold text-[#17181c]">{leaningBookCount}</span></p>
-          </div>
           {report.details?.shelves && <div className="space-y-3">
             <h3 className="text-sm font-semibold">Lượt quét theo kệ và tầng</h3>
             {report.details.shelves.map((shelf) => {
-              const shelfStatus = shelf.visual_check_status ?? visualCheckStatus
-              const observations = report.details?.leaning_book_observations?.filter((item) => item.shelf_id === shelf.shelf_id) ?? []
               return <article key={shelf.shelf_id} className="border border-[#d9dce5] bg-white">
                 <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4e6eb] px-4 py-3">
                   <h4 className="text-sm font-semibold">{shelf.shelf_code}</h4>
-                  <span className="text-xs text-[#596174]">{visualCheckStatusLabel(shelfStatus)} · {shelf.leaning_book_count ?? observations.length} phát hiện</span>
                 </header>
                 <div className="grid gap-3 p-4 sm:grid-cols-2">
                   {shelf.levels.map((level) => <div key={level.shelf_level_id} className="border border-[#e4e6eb] bg-[#fbfbfc] p-3">
                     <p className="text-xs font-semibold uppercase text-[#687386]">Tầng {level.level_number}</p>
                     <p className="mt-2 break-all font-mono text-xs">{level.scanned_qr_codes.length ? level.scanned_qr_codes.join(', ') : 'Chưa phát hiện mã QR nào'}</p>
                   </div>)}
-                </div>
-                <div className="border-t border-[#e4e6eb] px-4 py-3">
-                  <h5 className="text-xs font-semibold uppercase text-[#687386]">Phát hiện sách nghiêng/đổ</h5>
-                  {observations.length > 0 ? <ul className="mt-2 space-y-1.5 text-xs text-[#596174]">
-                    {observations.map((item) => <li key={item.observation_id}>
-                      {item.is_tilted === false ? 'Thẳng' : 'Có sách nghiêng'} · độ tin cậy {(item.confidence * 100).toFixed(0)}% · {formatProjectDateTime(item.observed_at_utc)}
-                      <InventoryEvidenceImage jobId={reportJobId} observationId={item.observation_id} />
-                    </li>)}
-                  </ul> : <p className="mt-2 text-xs text-[#687386]">{emptyVisualCheckMessage(shelfStatus)}</p>}
                 </div>
               </article>
             })}
@@ -224,55 +199,6 @@ function InventoryResultsPage() {
       </div>
     </div>
   )
-}
-
-function InventoryEvidenceImage({ jobId, observationId }: { jobId: string; observationId: string }) {
-  const [url, setUrl] = useState<string | null>(null)
-  const [error, setError] = useState(false)
-  const [loading, setLoading] = useState(false)
-  async function loadImage() {
-    setLoading(true)
-    setError(false)
-    try {
-      const result = await apiGet<{ downloadUrl?: string; imageBase64?: string }>(
-        `/api/workflow-data/inventory/evidence/${encodeURIComponent(observationId)}/download-url?jobId=${encodeURIComponent(jobId)}`,
-      )
-      const nextUrl = result.downloadUrl ?? (result.imageBase64 ? `data:image/jpeg;base64,${result.imageBase64}` : null)
-      if (!nextUrl) throw new Error('Image unavailable')
-      setUrl(nextUrl)
-    } catch {
-      setError(true)
-    } finally {
-      setLoading(false)
-    }
-  }
-  return <div className="mt-1">
-    {url ? <img src={url} alt="Ảnh sách nghiêng" className="max-h-48 max-w-full object-contain" /> :
-      <button type="button" onClick={() => void loadImage()} disabled={loading || !jobId} className="text-primary underline">
-        {loading ? 'Đang tải ảnh…' : 'Xem ảnh'}
-      </button>}
-    {error && <span className="ml-2 text-rose-700">Không tải được ảnh.</span>}
-  </div>
-}
-
-function visualCheckStatusLabel(status: string | undefined) {
-  switch (status) {
-    case 'COMPLETED': return 'Đã kiểm tra'
-    case 'PARTIAL': return 'Kiểm tra một phần'
-    case 'UNAVAILABLE': return 'Không kiểm tra được'
-    case 'NOT_RUN': return 'Chưa chạy trong mô phỏng'
-    default: return 'Chưa có dữ liệu kiểm tra'
-  }
-}
-
-function emptyVisualCheckMessage(status: string | undefined) {
-  switch (status) {
-    case 'COMPLETED': return 'Không phát hiện sách nghiêng/đổ ở kệ này.'
-    case 'PARTIAL': return 'Lượt kiểm tra chưa hoàn tất; không có phát hiện nào được lưu.'
-    case 'UNAVAILABLE': return 'Camera hoặc detector không sẵn sàng trong lượt quét này.'
-    case 'NOT_RUN': return 'Chế độ mô phỏng không chạy detector hình ảnh.'
-    default: return 'Chưa có dữ liệu kiểm tra hình ảnh cho kệ này.'
-  }
 }
 
 function IssueList({ title, values }: { title: string; values: string[] }) {

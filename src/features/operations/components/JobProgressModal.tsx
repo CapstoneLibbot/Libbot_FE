@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { useNavigate } from 'react-router'
 import {
   CheckCircle2,
   ChevronDown,
@@ -18,6 +18,7 @@ import {
   type SnapshotJob,
 } from '../operationsApi'
 import { signalRClient } from '@/features/maps/services/signalRClient'
+import { reportApi } from '@/lib/reportApi'
 import {
   JOB_STATUS_META,
   JOB_STEP_STATUS_META,
@@ -86,7 +87,9 @@ export function JobProgressModal({ job, onClose, onCancelled }: JobProgressModal
   const [progress, setProgress] = useState<JobProgressResponse | null>(null)
   const [expandedSeqs, setExpandedSeqs] = useState<Record<number, boolean>>({})
   const [loading, setLoading] = useState(false)
+  const navigate = useNavigate()
   const [cancelling, setCancelling] = useState(false)
+  const [openingReport, setOpeningReport] = useState(false)
   const [error, setError] = useState('')
 
   const loadProgress = useCallback(async (jobId: string, initial: boolean) => {
@@ -138,6 +141,11 @@ export function JobProgressModal({ job, onClose, onCancelled }: JobProgressModal
   const isCancelling = effectiveStatus.toUpperCase() === 'CANCELLING'
   const isCancelled = effectiveStatus.toUpperCase() === 'CANCELLED'
   const isSuccess = isJobTerminalSuccess(effectiveStatus)
+  const workflowCodeUpper = (progress?.workflowCode ?? '').toUpperCase()
+  const isInventoryReportJob = workflowCodeUpper === 'BOOKSHELF_INVENTORY'
+  const isPatrolReportJob =
+    workflowCodeUpper === 'LIBRARY_PATROL' || workflowCodeUpper === 'PATROL'
+  const hasReport = isSuccess && (isInventoryReportJob || isPatrolReportJob)
 
   const visibleSteps = useMemo(() => {
     const steps = progress?.steps ?? []
@@ -221,6 +229,33 @@ export function JobProgressModal({ job, onClose, onCancelled }: JobProgressModal
       setError(err instanceof Error ? err.message : 'Không thể hủy nhiệm vụ.')
     } finally {
       setCancelling(false)
+    }
+  }
+
+  const handleOpenReport = async () => {
+    if (!job || openingReport || !hasReport) return
+    setOpeningReport(true)
+    try {
+      if (isInventoryReportJob) {
+        const reportId = await reportApi.findInventoryReportIdByJobId(job.id)
+        onClose()
+        navigate(reportId ? `/reports/inventory/${reportId}` : '/reports?tab=inventory')
+      } else if (isPatrolReportJob) {
+        let reportId: string | null = null
+        try {
+          const detail = await reportApi.getPatrolReportByJobId(job.id)
+          reportId = detail?.reportId ?? null
+        } catch {
+          reportId = await reportApi.findPatrolReportIdByJobId(job.id)
+        }
+        onClose()
+        navigate(reportId ? `/reports/patrol/${reportId}` : '/reports?tab=patrol')
+      }
+    } catch {
+      onClose()
+      navigate(isInventoryReportJob ? '/reports?tab=inventory' : '/reports?tab=patrol')
+    } finally {
+      setOpeningReport(false)
     }
   }
 
@@ -350,7 +385,7 @@ export function JobProgressModal({ job, onClose, onCancelled }: JobProgressModal
                   const isDone = st === 'COMPLETED'
                   const isFail = st === 'FAILED'
                   const isSkipped = st === 'SKIPPED'
-                  const isExpanded = expandedSeqs[step.sequence] ?? isFail
+                  const isExpanded = Boolean(expandedSeqs[step.sequence])
                   const stepMeta = getMetaLabel(JOB_STEP_STATUS_META, isCurrent ? 'RUNNING' : st)
                   const inputHint = summarizeInput(step)
                   const iterations = getIterationCount(step.events)
@@ -505,13 +540,15 @@ export function JobProgressModal({ job, onClose, onCancelled }: JobProgressModal
         {/* Footer */}
         <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
           <div>
-            {isSuccess && (
-              <Link
-                to="/reports"
-                className="text-sm font-medium text-primary hover:underline"
+            {hasReport && (
+              <button
+                type="button"
+                disabled={openingReport}
+                onClick={() => void handleOpenReport()}
+                className="text-sm font-medium text-primary hover:underline disabled:opacity-60"
               >
-                Xem báo cáo
-              </Link>
+                {openingReport ? 'Đang mở báo cáo...' : 'Xem báo cáo'}
+              </button>
             )}
           </div>
           <div className="flex items-center gap-2">

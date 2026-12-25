@@ -12,7 +12,6 @@ const DEFAULT_PAYLOAD: RobotModelUpsertPayload = {
   code: '',
   capabilities: {
     has_camera: true,
-    has_speaker: true,
     has_auto_dock: true,
   },
   default_params: {
@@ -116,9 +115,6 @@ export function RobotModelsTab({ models, onRefresh }: RobotModelsTabProps) {
                 {model.capabilities.has_camera && (
                   <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700">Camera</span>
                 )}
-                {model.capabilities.has_speaker && (
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700">Loa phát thanh</span>
-                )}
                 {model.capabilities.has_auto_dock && (
                   <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700">Tự động sạc</span>
                 )}
@@ -181,19 +177,6 @@ export function RobotModelsTab({ models, onRefresh }: RobotModelsTabProps) {
                       }
                     />
                     Camera
-                  </label>
-                  <label className="inline-flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={form.capabilities.has_speaker}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          capabilities: { ...form.capabilities, has_speaker: e.target.checked },
-                        })
-                      }
-                    />
-                    Loa phát thanh
                   </label>
                   <label className="inline-flex items-center gap-2">
                     <input

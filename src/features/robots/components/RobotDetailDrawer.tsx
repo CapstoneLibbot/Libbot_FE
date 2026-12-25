@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import {
   AlertTriangle,
@@ -81,6 +81,9 @@ export function RobotDetailDrawer({
   const [confirmAction, setConfirmAction] = useState<'reissue' | 'reset' | 'decommission' | null>(null)
   const [actionBusy, setActionBusy] = useState(false)
 
+  const activeMapId = robot?.desired_active_map_id ?? robot?.reported_active_map_id ?? ''
+  const syncedRobotMapKeyRef = useRef<string>('')
+
   useEffect(() => {
     if (!robot) return
     setNameDraft(robot.name)
@@ -93,10 +96,47 @@ export function RobotDetailDrawer({
     setParamNotice('')
     setMenuOpen(false)
     setConfirmAction(null)
-    if (!selectedFloorId && floors.length > 0) {
-      setSelectedFloorId(floors[0].id)
+  }, [robot?.id])
+
+  useEffect(() => {
+    if (!robot) {
+      syncedRobotMapKeyRef.current = ''
+      return
     }
-  }, [robot?.id, floors])
+    const syncKey = `${robot.id}:${activeMapId}`
+    if (syncedRobotMapKeyRef.current === syncKey) return
+    if (floors.length === 0) return
+
+    let cancelled = false
+    if (!activeMapId) {
+      syncedRobotMapKeyRef.current = syncKey
+      setSelectedFloorId((prev) =>
+        prev && floors.some((f) => f.id === prev) ? prev : floors[0].id,
+      )
+      return
+    }
+    robotAdminApi
+      .getMap(activeMapId)
+      .then((map) => {
+        if (cancelled) return
+        syncedRobotMapKeyRef.current = syncKey
+        if (map?.floorId && floors.some((f) => f.id === map.floorId)) {
+          setSelectedFloorId(map.floorId)
+          setSelectedMapId(activeMapId)
+        } else {
+          setSelectedFloorId(floors[0].id)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          syncedRobotMapKeyRef.current = syncKey
+          setSelectedFloorId((prev) => prev || floors[0].id)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [robot?.id, activeMapId, floors])
 
   useEffect(() => {
     if (!selectedFloorId) {
@@ -110,11 +150,15 @@ export function RobotDetailDrawer({
       .then((list) => {
         if (cancelled) return
         setFloorMaps(list)
-        if (list.length > 0 && !list.some((m) => m.id === selectedMapId)) {
-          setSelectedMapId(list[0].id)
-        } else if (list.length === 0) {
+        if (list.length === 0) {
           setSelectedMapId('')
           setReadiness(null)
+        } else {
+          setSelectedMapId((prev) => {
+            if (prev && list.some((m) => m.id === prev)) return prev
+            if (activeMapId && list.some((m) => m.id === activeMapId)) return activeMapId
+            return list[0].id
+          })
         }
       })
       .catch(() => {
@@ -126,7 +170,7 @@ export function RobotDetailDrawer({
     return () => {
       cancelled = true
     }
-  }, [selectedFloorId])
+  }, [selectedFloorId, activeMapId])
 
   useEffect(() => {
     if (!selectedMapId) {

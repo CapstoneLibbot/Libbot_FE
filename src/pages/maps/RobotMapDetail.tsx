@@ -67,7 +67,24 @@ export default function RobotMapDetail() {
   // Editor state
   const [panelTab, setPanelTab] = useState<'readiness' | 'points' | 'zones' | 'shelves'>('readiness')
   const [toolMode, setToolMode] = useState<ToolMode>('VIEW')
-  const [showLabels, setShowLabels] = useState(true)
+  const [showLabels, setShowLabels] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('libbot.mapDetail.showLabels')
+      if (raw === 'true') return true
+      if (raw === 'false') return false
+      return true
+    } catch {
+      return true
+    }
+  })
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('libbot.mapDetail.showLabels', String(showLabels))
+    } catch {
+      // ignore storage errors
+    }
+  }, [showLabels])
   const [highlightedEndpointId, setHighlightedEndpointId] = useState<string | null>(null)
   const [highlightedZoneId, setHighlightedZoneId] = useState<string | null>(null)
   const [highlightedShelfId, setHighlightedShelfId] = useState<string | null>(null)
@@ -1284,7 +1301,7 @@ export default function RobotMapDetail() {
                     ) : (
                       readiness?.shelves?.map((s) => (
                         <option key={s.shelfId} value={s.shelfId}>
-                          {s.aisleName} — {s.shelfName} {s.anchored ? '(Đã gắn)' : '(Chưa gắn)'}
+                          {s.shelfName} {s.anchored ? '(Đã gắn)' : '(Chưa gắn)'}
                         </option>
                       ))
                     )}

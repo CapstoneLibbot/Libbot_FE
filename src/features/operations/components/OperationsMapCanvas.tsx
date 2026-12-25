@@ -27,6 +27,20 @@ interface OperationsMapCanvasProps {
   onEmergencyStop: () => void
 }
 
+const SHOW_LABELS_STORAGE_KEY = 'libbot.operations.showLabels'
+const SHOW_ZONES_STORAGE_KEY = 'libbot.operations.showZones'
+
+function readBooleanStorage(key: string, fallback: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw === 'true') return true
+    if (raw === 'false') return false
+    return fallback
+  } catch {
+    return fallback
+  }
+}
+
 export function OperationsMapCanvas({
   previewUrl,
   resolution,
@@ -49,11 +63,31 @@ export function OperationsMapCanvas({
   const [img, setImg] = useState<HTMLImageElement | null>(null)
   const [poseDraft, setPoseDraft] = useState<{ x: number; y: number; yaw: number } | null>(null)
   const [submittingPose, setSubmittingPose] = useState(false)
-  const [showLabels, setShowLabels] = useState(false)
-  const [showZones, setShowZones] = useState(true)
+  const [showLabels, setShowLabels] = useState(() =>
+    readBooleanStorage(SHOW_LABELS_STORAGE_KEY, false),
+  )
+  const [showZones, setShowZones] = useState(() =>
+    readBooleanStorage(SHOW_ZONES_STORAGE_KEY, true),
+  )
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const draggingPoseAnchorRef = useRef<{ x: number; y: number } | null>(null)
   const holdDriveTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SHOW_LABELS_STORAGE_KEY, String(showLabels))
+    } catch {
+      // ignore storage errors
+    }
+  }, [showLabels])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SHOW_ZONES_STORAGE_KEY, String(showZones))
+    } catch {
+      // ignore storage errors
+    }
+  }, [showZones])
 
   useEffect(() => {
     if (!previewUrl) {
