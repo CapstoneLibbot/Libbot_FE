@@ -127,7 +127,7 @@ export function OnboardingWizardModal({
                 }`}
               >
                 <Wifi className="h-3.5 w-3.5" />
-                Qua Wi-Fi của robot (Khuyên dùng)
+                Qua Wi-Fi của robot
               </button>
               <button
                 type="button"
@@ -139,7 +139,7 @@ export function OnboardingWizardModal({
                 }`}
               >
                 <Terminal className="h-3.5 w-3.5" />
-                Qua cáp / SSH (Kỹ thuật)
+                Qua cáp / SSH
               </button>
             </div>
 

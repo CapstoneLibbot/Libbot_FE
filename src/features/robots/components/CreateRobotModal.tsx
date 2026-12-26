@@ -12,7 +12,6 @@ interface CreateRobotModalProps {
 
 export function CreateRobotModal({ open, models, onClose, onCreated }: CreateRobotModalProps) {
   const [name, setName] = useState('')
-  const [serialNumber, setSerialNumber] = useState('')
   const [modelId, setModelId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -20,7 +19,6 @@ export function CreateRobotModal({ open, models, onClose, onCreated }: CreateRob
   useEffect(() => {
     if (open) {
       setName('')
-      setSerialNumber('')
       setModelId(models[0]?.id ?? '')
       setError('')
     }
@@ -28,10 +26,12 @@ export function CreateRobotModal({ open, models, onClose, onCreated }: CreateRob
 
   if (!open) return null
 
+  const selectedModel = models.find((m) => m.id === modelId)
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!name.trim() || !serialNumber.trim() || !modelId) {
-      setError('Vui lòng nhập đầy đủ Tên hiển thị, Số sê-ri và Dòng xe.')
+    if (!name.trim() || !modelId) {
+      setError('Vui lòng nhập đầy đủ Tên hiển thị và Dòng xe.')
       return
     }
     setBusy(true)
@@ -39,7 +39,6 @@ export function CreateRobotModal({ open, models, onClose, onCreated }: CreateRob
     try {
       const result = await robotAdminApi.createRobot({
         model_id: modelId,
-        serial_number: serialNumber.trim(),
         name: name.trim(),
       })
       onCreated(result)
@@ -80,19 +79,6 @@ export function CreateRobotModal({ open, models, onClose, onCreated }: CreateRob
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              Số sê-ri trên thân xe
-            </label>
-            <input
-              type="text"
-              value={serialNumber}
-              onChange={(e) => setSerialNumber(e.target.value)}
-              placeholder="Ví dụ: LIBBOT-M1-0001"
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">Dòng xe</label>
             <select
               value={modelId}
@@ -109,6 +95,15 @@ export function CreateRobotModal({ open, models, onClose, onCreated }: CreateRob
                 ))
               )}
             </select>
+            {selectedModel && (
+              <p className="mt-1.5 text-xs text-slate-500">
+                Số sê-ri sẽ được hệ thống tự động cấp theo quy tắc{' '}
+                <span className="font-mono font-medium text-slate-700">
+                  {selectedModel.code}-0001
+                </span>
+                .
+              </p>
+            )}
           </div>
 
           {error && <p className="text-xs text-rose-600">{error}</p>}

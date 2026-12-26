@@ -112,7 +112,6 @@ export const robotAdminApi = {
 
   createRobot: (payload: {
     model_id: string
-    serial_number: string
     name: string
     param_overrides?: Record<string, unknown> | null
   }) =>
