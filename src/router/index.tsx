@@ -36,6 +36,7 @@ import InventoryPage from '../pages/inventory/InventoryPage'
 import InventoryResultsPage from '../pages/inventory/InventoryResultsPage'
 import ReportsPage from '../pages/reports/ReportsPage'
 import ReportDetailPage from '../pages/reports/ReportDetailPage'
+import VisionInspectPage from '../pages/vision/VisionInspectPage'
 import ShelfCameraTest from '../pages/camera/ShelfCameraTest'
 import TaskCreate from '../pages/tasks/TaskCreate'
 import TaskList from '../pages/tasks/TaskList'
@@ -366,6 +367,11 @@ function AppRouter() {
           <Route
             path="/reports"
             element={<ReportsPage />}
+          />
+
+          <Route
+            path="/vision-test"
+            element={<VisionInspectPage />}
           />
 
           <Route
