@@ -43,6 +43,7 @@ import TaskList from '../pages/tasks/TaskList'
 import WorkflowCreate from '../pages/workflows/WorkflowCreate'
 import WorkflowDetail from '../pages/workflows/WorkflowDetail'
 import WorkflowList from '../pages/workflows/WorkflowList'
+import ScheduleList from '../pages/workflows/ScheduleList'
 import BookTransactionsHub from '../pages/book-transactions/BookTransactionsHub'
 import ReceiptCreate from '../pages/book-transactions/ReceiptCreate'
 import ReceiptDetail from '../pages/book-transactions/ReceiptDetail'
@@ -229,6 +230,11 @@ function AppRouter() {
           <Route
             path="/workflows/:id"
             element={<WorkflowDetail />}
+          />
+
+          <Route
+            path="/schedules"
+            element={<ScheduleList />}
           />
 
           <Route

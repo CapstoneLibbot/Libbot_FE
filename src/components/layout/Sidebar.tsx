@@ -3,6 +3,7 @@ import {
   Activity,
   BookOpen,
   Bot,
+  CalendarClock,
   ClipboardList,
   FileBarChart,
   Layers3,
@@ -63,6 +64,11 @@ const menuGroups: SidebarGroup[] = [
         label: 'Quy trình',
         icon: Activity,
         path: '/workflows',
+      },
+      {
+        label: 'Lịch chạy quy trình',
+        icon: CalendarClock,
+        path: '/schedules',
       },
       {
         label: 'Nhiệm vụ',
